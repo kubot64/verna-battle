@@ -8,6 +8,10 @@ const BattleState = preload("res://scripts/core/battle_state.gd")
 
 ## 出来事を1つ表示するごとの間（秒）
 const EVENT_DELAY := 0.35
+## 開眼を見せる間（秒）
+const AWAKEN_DELAY := 1.6
+## 開眼の表示の色
+const AWAKEN_COLOR := Color(1.0, 0.84, 0.3)
 ## ボタンの最小の大きさ（画面の基準は幅400）
 const BUTTON_MIN_SIZE := Vector2(110, 52)
 
@@ -24,10 +28,11 @@ var _enemy_box: VBoxContainer
 var _prompt: Label
 var _command_box: HFlowContainer
 var _log: RichTextLabel
+var _banner: Label
 
 
 func start(encounter_id: String) -> void:
-	battle = BattleState.new(GameData.data, RunState.rng)
+	battle = BattleState.new(GameData.data, RunState.rng, RunState.progress)
 	battle.setup(encounter_id)
 	_build_ui()
 	_log_line("%s が現れた" % battle.encounter_name)
@@ -72,7 +77,21 @@ func _build_ui() -> void:
 	_log.custom_minimum_size = Vector2(0, 200)
 	_log.scroll_following = true
 	_log.add_theme_font_size_override("normal_font_size", 14)
+	_log.bbcode_enabled = true
 	root.add_child(_log)
+
+	# 開眼したときに画面の真ん中に大きく出す表示
+	_banner = Label.new()
+	_banner.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_banner.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_banner.add_theme_font_size_override("font_size", 34)
+	_banner.add_theme_color_override("font_color", AWAKEN_COLOR)
+	_banner.add_theme_color_override("font_outline_color", Color(0, 0, 0))
+	_banner.add_theme_constant_override("outline_size", 10)
+	_banner.visible = false
+	add_child(_banner)
 
 	_add_header(_enemy_box, "敵")
 	_add_header(_party_box, "味方")
@@ -97,11 +116,14 @@ func _add_unit_label(unit, box: VBoxContainer) -> void:
 	_update_label(unit.uid)
 
 
-func _update_label(uid: String) -> void:
+## hp を渡すと、その値で表示する。計算はターンの最後まで先に済んでいるので、
+## 出来事を順に見せるときは出来事が持つ HP を使う
+func _update_label(uid: String, hp: int = -1) -> void:
 	var unit = _units[uid]
 	var label: Label = _labels[uid]
-	label.text = "%s　HP %d / %d" % [unit.name, unit.hp, unit.max_hp]
-	label.modulate = Color(1, 1, 1) if unit.is_alive() else Color(0.5, 0.5, 0.5)
+	var shown_hp: int = unit.hp if hp < 0 else hp
+	label.text = "%s　HP %d / %d" % [unit.name, shown_hp, unit.max_hp]
+	label.modulate = Color(1, 1, 1) if shown_hp > 0 else Color(0.5, 0.5, 0.5)
 
 
 func _add_button(text: String, on_pressed: Callable) -> void:
@@ -171,7 +193,9 @@ func _run_turn() -> void:
 	var events: Array = battle.resolve_turn(_commands)
 	for ev in events:
 		_show_event(ev)
-		await get_tree().create_timer(EVENT_DELAY).timeout
+		var delay := AWAKEN_DELAY if ev["type"] == "awaken" else EVENT_DELAY
+		await get_tree().create_timer(delay).timeout
+		_banner.visible = false
 
 	if battle.outcome == BattleState.Outcome.ONGOING:
 		_begin_command_input()
@@ -183,14 +207,19 @@ func _show_event(ev: Dictionary) -> void:
 	match ev["type"]:
 		"turn_start":
 			_log_line("-- ターン %d --" % ev["turn"])
+		"awaken":
+			_banner.text = "閃き！\n%s" % ev["skill_name"]
+			_banner.visible = true
+			_log_line("[color=#%s]★ %s は %s から %s を閃いた！[/color]" % [
+				AWAKEN_COLOR.to_html(false), ev["actor_name"], ev["from_name"], ev["skill_name"]])
 		"action":
 			_log_line("%s の %s → %s" % [ev["actor_name"], ev["skill_name"], ev["target_name"]])
 		"damage":
 			_log_line("　%s に %d のダメージ" % [ev["target_name"], ev["amount"]])
-			_update_label(ev["target"])
+			_update_label(ev["target"], ev["hp"])
 		"down":
 			_log_line("　%s は倒れた" % ev["target_name"])
-			_update_label(ev["target"])
+			_update_label(ev["target"], 0)
 		"battle_end":
 			_log_line("勝利！" if ev["outcome"] == "win" else "全滅した…")
 

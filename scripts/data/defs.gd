@@ -33,6 +33,10 @@ class UnitDef:
 	var agility: int
 	var defense: int
 	var weapon_atk: int
+	## 武器の系統（sword / martial / gun など）。開眼の派生を絞るのに使う
+	var weapon_family: String
+	## 強さの格。開眼のしやすさを決める（格上の敵ほど閃きやすい）
+	var rank: int
 	var skills: Array[String] = []
 	## 敵の行動の重み。[{"skill": id, "weight": 数}] の形
 	var ai: Array = []
@@ -46,6 +50,8 @@ class UnitDef:
 		u.agility = int(d.get("agility", 0))
 		u.defense = int(d.get("defense", 0))
 		u.weapon_atk = int(d.get("weapon_atk", 0))
+		u.weapon_family = str(d.get("weapon_family", ""))
+		u.rank = int(d.get("rank", 1))
 		for skill_id in d.get("skills", []):
 			u.skills.append(str(skill_id))
 		u.ai = d.get("ai", [])
@@ -66,3 +72,24 @@ class EncounterDef:
 		for enemy_id in d.get("enemies", []):
 			e.enemies.append(str(enemy_id))
 		return e
+
+
+## 開眼の派生。from の技を使ったとき、to の技を閃くことがある
+class DerivationDef:
+	var from: String
+	var to: String
+	## 空でなければ、この武器の系統の味方だけが閃く
+	var family: String
+	## from の技を何回使えば閃く候補になるか
+	var need_mastery: int
+	## 同格の敵を相手にしたときの、1回あたりの閃く確率
+	var base_rate: float
+
+	static func from_dict(d: Dictionary) -> DerivationDef:
+		var v := DerivationDef.new()
+		v.from = str(d["from"])
+		v.to = str(d["to"])
+		v.family = str(d.get("family", ""))
+		v.need_mastery = int(d.get("need_mastery", 0))
+		v.base_rate = float(d.get("base_rate", 0.0))
+		return v

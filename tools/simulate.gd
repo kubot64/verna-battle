@@ -33,11 +33,20 @@ func _initialize() -> void:
 	var wins := 0
 	var total_turns := 0
 	var timeouts := 0
+	var awakenings := 0
+	var battles_with_awaken := 0
 	for _i in count:
+		# 毎回まっさらな味方で始める（1戦目で閃く割合を見るため）
 		var battle := BattleState.new(data, rng)
 		battle.setup(encounter_id)
+		var awakened_here := 0
 		while battle.outcome == BattleState.Outcome.ONGOING and battle.turn < max_turns:
-			battle.resolve_turn(battle.auto_party_commands())
+			for ev in battle.resolve_turn(battle.auto_party_commands()):
+				if ev["type"] == "awaken":
+					awakened_here += 1
+		awakenings += awakened_here
+		if awakened_here > 0:
+			battles_with_awaken += 1
 		if battle.outcome == BattleState.Outcome.WIN:
 			wins += 1
 		elif battle.outcome == BattleState.Outcome.ONGOING:
@@ -47,6 +56,8 @@ func _initialize() -> void:
 	print("編成: %s / 戦闘数: %d / 乱数の種: %d" % [encounter_id, count, seed_value])
 	print("勝率: %.1f%%（%d勝）" % [100.0 * wins / maxi(count, 1), wins])
 	print("平均ターン数: %.2f" % (float(total_turns) / maxi(count, 1)))
+	print("開眼: 1戦あたり %.2f 回、開眼が起きた戦闘 %.1f%%" % [
+		float(awakenings) / maxi(count, 1), 100.0 * battles_with_awaken / maxi(count, 1)])
 	if timeouts > 0:
 		print("%dターンで決着しなかった戦闘: %d" % [max_turns, timeouts])
 	quit()

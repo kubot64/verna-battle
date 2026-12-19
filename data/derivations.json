@@ -1,1 +1,9 @@
-[]
+[
+  {"from": "attack", "to": "gull_slash", "family": "sword", "need_mastery": 1, "base_rate": 0.3},
+  {"from": "step_slash", "to": "tide_cleave", "family": "sword", "need_mastery": 2, "base_rate": 0.25},
+  {"from": "gull_slash", "to": "tide_cleave", "family": "sword", "need_mastery": 2, "base_rate": 0.25},
+  {"from": "attack", "to": "pier_kick", "family": "martial", "need_mastery": 1, "base_rate": 0.3},
+  {"from": "palm_strike", "to": "anchor_palm", "family": "martial", "need_mastery": 2, "base_rate": 0.25},
+  {"from": "attack", "to": "spark_shot", "family": "gun", "need_mastery": 1, "base_rate": 0.3},
+  {"from": "aimed_shot", "to": "beacon_shot", "family": "gun", "need_mastery": 2, "base_rate": 0.25}
+]

@@ -12,7 +12,7 @@ var enemies: Dictionary = {}
 var party: Array = []
 ## 敵の編成（Defs.EncounterDef）を並び順に
 var encounters: Array = []
-## 開眼の派生表（2週目以降で使う）
+## 開眼の派生表（Defs.DerivationDef）
 var derivations: Array = []
 ## 戦闘の数値ルール（防御の効き方、乱数の幅など）
 var rules: Dictionary = {}
@@ -23,6 +23,7 @@ func load_all(dir: String = "res://data") -> void:
 	enemies.clear()
 	party.clear()
 	encounters.clear()
+	derivations.clear()
 
 	for d in _read_array(dir + "/skills.json"):
 		var s: Defs.SkillDef = Defs.SkillDef.from_dict(d)
@@ -34,7 +35,8 @@ func load_all(dir: String = "res://data") -> void:
 		party.append(Defs.UnitDef.from_dict(d))
 	for d in _read_array(dir + "/encounters.json"):
 		encounters.append(Defs.EncounterDef.from_dict(d))
-	derivations = _read_array(dir + "/derivations.json")
+	for d in _read_array(dir + "/derivations.json"):
+		derivations.append(Defs.DerivationDef.from_dict(d))
 	rules = _read_dict(dir + "/battle_rules.json")
 
 	_validate()
@@ -57,6 +59,9 @@ func _validate() -> void:
 		for a in u.ai:
 			if not skills.has(str(a.get("skill", ""))):
 				push_error("%s の行動に無い技があります: %s" % [u.id, a.get("skill", "")])
+	for v in derivations:
+		if not skills.has(v.from) or not skills.has(v.to):
+			push_error("開眼の派生に無い技があります: %s -> %s" % [v.from, v.to])
 	for e in encounters:
 		for enemy_id in e.enemies:
 			if not enemies.has(enemy_id):

@@ -1,6 +1,6 @@
 [
-  {"id": "thug", "name": "ごろつき", "max_hp": 70, "strength": 12, "agility": 8, "defense": 5, "weapon_atk": 6,
+  {"id": "thug", "name": "ごろつき", "rank": 2, "max_hp": 70, "strength": 12, "agility": 8, "defense": 5, "weapon_atk": 6,
    "ai": [{"skill": "club", "weight": 2}, {"skill": "attack", "weight": 2}]},
-  {"id": "sewer_rat", "name": "ドブネズミ", "max_hp": 45, "strength": 9, "agility": 12, "defense": 3, "weapon_atk": 4,
+  {"id": "sewer_rat", "name": "ドブネズミ", "rank": 1, "max_hp": 45, "strength": 9, "agility": 12, "defense": 3, "weapon_atk": 4,
    "ai": [{"skill": "bite", "weight": 3}, {"skill": "attack", "weight": 1}]}
 ]

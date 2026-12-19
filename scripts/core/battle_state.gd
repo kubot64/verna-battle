@@ -5,6 +5,7 @@ extends RefCounted
 ##
 ## 出来事の種類:
 ##   {"type": "turn_start", "turn": 数}
+##   {"type": "awaken", "actor": uid, "actor_name", "from_name", "skill": id, "skill_name"}
 ##   {"type": "action", "actor": uid, "actor_name", "skill": id, "skill_name", "target": uid, "target_name"}
 ##   {"type": "damage", "target": uid, "target_name", "amount": 数, "hp": 残りHP}
 ##   {"type": "down", "target": uid, "target_name"}
@@ -13,6 +14,8 @@ extends RefCounted
 const Battler = preload("res://scripts/core/battler.gd")
 const TurnOrder = preload("res://scripts/core/turn_order.gd")
 const Damage = preload("res://scripts/core/damage.gd")
+const Awakening = preload("res://scripts/core/awakening.gd")
+const PartyProgress = preload("res://scripts/core/party_progress.gd")
 
 enum Outcome { ONGOING, WIN, LOSE }
 
@@ -22,14 +25,20 @@ var turn: int = 0
 var outcome: int = Outcome.ONGOING
 var encounter_name: String = ""
 
+## 連戦を通して残る味方の成長（覚えた技と熟練）
+var progress: PartyProgress
+
 ## DataLoader（res://scripts/data/data_loader.gd）
 var _data
 var _rng: RandomNumberGenerator
+## この戦闘で開眼した味方の uid。開眼は1戦闘につき1人1回まで
+var _awakened: Dictionary = {}
 
 
-func _init(data, rng: RandomNumberGenerator) -> void:
+func _init(data, rng: RandomNumberGenerator, party_progress: PartyProgress = null) -> void:
 	_data = data
 	_rng = rng
+	progress = party_progress if party_progress != null else PartyProgress.new()
 
 
 ## 味方全員と、encounter_id の敵の編成で戦闘を始める
@@ -38,10 +47,13 @@ func setup(encounter_id: String) -> void:
 	enemies.clear()
 	turn = 0
 	outcome = Outcome.ONGOING
+	_awakened.clear()
 
 	var i := 0
 	for unit_def in _data.party:
-		party.append(_make_battler(unit_def, "p%d" % i, Battler.SIDE_PARTY, unit_def.name))
+		var member = _make_battler(unit_def, "p%d" % i, Battler.SIDE_PARTY, unit_def.name)
+		member.skills = progress.skills_for(unit_def.id, unit_def.skills)
+		party.append(member)
 		i += 1
 
 	var enc = _data.find_encounter(encounter_id)
@@ -120,6 +132,8 @@ func _make_battler(unit_def, uid: String, side: int, display_name: String):
 	b.agility = unit_def.agility
 	b.defense = unit_def.defense
 	b.weapon_atk = unit_def.weapon_atk
+	b.weapon_family = unit_def.weapon_family
+	b.rank = unit_def.rank
 	b.skills.assign(unit_def.skills)
 	b.ai = unit_def.ai
 	return b
@@ -138,6 +152,25 @@ func _execute(cmd: Dictionary, events: Array) -> void:
 		target = _random_alive(_opponents_of(actor))
 		if target == null:
 			return
+
+	# 開眼: 味方が技を使うとき、派生した新しい技を閃くことがある
+	if actor.side == Battler.SIDE_PARTY and not _awakened.has(actor.uid):
+		var new_id: String = Awakening.try_awaken(actor, skill.id, target, _data.derivations, progress, _rng, _data.rules)
+		var new_skill = _data.skills.get(new_id) if new_id != "" else null
+		if new_skill != null:
+			_awakened[actor.uid] = true
+			progress.learn(actor.def_id, new_id)
+			actor.skills.append(new_id)
+			events.append({
+				"type": "awaken",
+				"actor": actor.uid, "actor_name": actor.name,
+				"from_name": skill.name,
+				"skill": new_skill.id, "skill_name": new_skill.name,
+			})
+			skill = new_skill
+
+	if actor.side == Battler.SIDE_PARTY:
+		progress.add_use(actor.def_id, skill.id)
 
 	events.append({
 		"type": "action",

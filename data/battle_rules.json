@@ -2,5 +2,10 @@
   "defense_factor": 0.5,
   "damage_spread": 0.1,
   "speed_spread": 0.2,
-  "max_turns": 100
+  "max_turns": 100,
+
+  "awaken_rate_scale": 1.0,
+  "awaken_factor_weaker": 0.2,
+  "awaken_factor_per_rank": 1.0,
+  "awaken_factor_max": 3.0
 }

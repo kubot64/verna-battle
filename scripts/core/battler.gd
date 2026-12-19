@@ -17,6 +17,8 @@ var strength: int
 var agility: int
 var defense: int
 var weapon_atk: int
+var weapon_family: String = ""
+var rank: int = 1
 var skills: Array[String] = []
 ## 敵の行動の重み。[{"skill": id, "weight": 数}] の形
 var ai: Array = []

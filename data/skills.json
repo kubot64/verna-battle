@@ -3,6 +3,14 @@
   {"id": "step_slash", "name": "踏み込み斬り", "family": "sword", "power": 16, "cost": 2, "target": "single", "chain": "starter"},
   {"id": "palm_strike", "name": "掌底", "family": "martial", "power": 14, "cost": 1, "target": "single", "chain": "relay"},
   {"id": "aimed_shot", "name": "狙い撃ち", "family": "gun", "power": 18, "cost": 2, "target": "single", "chain": "finisher"},
+
+  {"id": "gull_slash", "name": "鴎斬り", "family": "sword", "power": 20, "cost": 2, "target": "single", "chain": "starter"},
+  {"id": "tide_cleave", "name": "潮割り", "family": "sword", "power": 28, "cost": 4, "target": "single", "chain": "finisher"},
+  {"id": "pier_kick", "name": "波止場蹴り", "family": "martial", "power": 18, "cost": 1, "target": "single", "chain": "starter"},
+  {"id": "anchor_palm", "name": "錨掌", "family": "martial", "power": 26, "cost": 3, "target": "single", "chain": "relay"},
+  {"id": "spark_shot", "name": "火花撃ち", "family": "gun", "power": 20, "cost": 2, "target": "single", "chain": "relay"},
+  {"id": "beacon_shot", "name": "灯台撃ち", "family": "gun", "power": 30, "cost": 4, "target": "single", "chain": "finisher"},
+
   {"id": "bite", "name": "噛みつき", "family": "beast", "power": 12, "cost": 0, "target": "single", "chain": "none"},
   {"id": "club", "name": "棍棒", "family": "none", "power": 14, "cost": 0, "target": "single", "chain": "none"}
 ]
