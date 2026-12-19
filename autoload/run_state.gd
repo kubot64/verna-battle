@@ -9,8 +9,8 @@ var battles_won: int = 0
 ## seed_value が負なら毎回違う種で始める
 func start_run(seed_value: int = -1) -> void:
 	if seed_value < 0:
-		rng.randomize()
-	else:
-		rng.seed = seed_value
+		# 表示した値をそのまま渡せば再現できるよう、正の数の種にする
+		seed_value = randi()
+	rng.seed = seed_value
 	battles_won = 0
 	print("乱数の種: %d（同じ戦闘を再現するときは start_run にこの値を渡す）" % rng.seed)

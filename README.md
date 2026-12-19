@@ -11,7 +11,7 @@
 3. Godot を起動し、プロジェクト一覧の「インポート」でこのフォルダの `project.godot` を選んで開く。
 4. 右上の再生ボタン（F5）で実行する。
 
-初めて開いたときに出るエラーや警告は、そのまま知らせてください。このコードはGodotで実行して確かめる前の状態です。日本語が□で表示される場合は、プロジェクト設定で日本語フォントを指定します。
+画面は縦長（基準の幅400）で、スマホでも指で押しやすいボタンの大きさにしています。日本語は同梱の Noto Sans JP で表示します。
 
 ### 自動対戦で数値を確かめる
 
@@ -22,6 +22,14 @@ godot --headless --path . --script res://tools/simulate.gd -- 500 42 alley_thugs
 ```
 
 引数は順に、戦闘数、乱数の種、敵の編成IDです。同じ種なら同じ結果が出ます。
+
+### Web版を書き出す
+
+`export_presets.cfg` に「Web」の設定があります（スレッドなし。SharedArrayBuffer のヘッダーが付かないホストでも動きます）。Godot に Web 用のエクスポートテンプレートを入れたうえで、次を実行すると `build/web/` に書き出されます。
+
+```sh
+godot --headless --path . --export-release "Web" build/web/index.html
+```
 
 ## 構成
 
@@ -46,6 +54,7 @@ scenes/
   main.tscn            連戦の進行
   battle/              戦闘画面（出来事を1つずつ表示するだけ）
 tools/simulate.gd      画面なしの自動対戦
+fonts/                 日本語フォント（Noto Sans JP の一部、SIL OFL 1.1）
 ```
 
 決めごと:

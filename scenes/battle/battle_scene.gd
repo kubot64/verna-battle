@@ -8,6 +8,8 @@ const BattleState = preload("res://scripts/core/battle_state.gd")
 
 ## 出来事を1つ表示するごとの間（秒）
 const EVENT_DELAY := 0.35
+## ボタンの最小の大きさ（画面の基準は幅400）
+const BUTTON_MIN_SIZE := Vector2(110, 52)
 
 var battle: BattleState
 
@@ -38,37 +40,42 @@ func _build_ui() -> void:
 	var margin := MarginContainer.new()
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	for side in ["left", "right", "top", "bottom"]:
-		margin.add_theme_constant_override("margin_" + side, 24)
+		margin.add_theme_constant_override("margin_" + side, 16)
 	add_child(margin)
 
 	var root := VBoxContainer.new()
 	root.add_theme_constant_override("separation", 16)
 	margin.add_child(root)
 
-	var field := HBoxContainer.new()
+	# スマホの縦画面に合わせ、敵を上、味方を下に並べる
+	var field := VBoxContainer.new()
+	field.add_theme_constant_override("separation", 12)
 	field.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	root.add_child(field)
 
-	_party_box = VBoxContainer.new()
-	_party_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	field.add_child(_party_box)
 	_enemy_box = VBoxContainer.new()
-	_enemy_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	field.add_child(_enemy_box)
+	_party_box = VBoxContainer.new()
+	field.add_child(_party_box)
 
 	_prompt = Label.new()
+	_prompt.add_theme_font_size_override("font_size", 18)
+	_prompt.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	root.add_child(_prompt)
 
 	_command_box = HFlowContainer.new()
+	_command_box.add_theme_constant_override("h_separation", 8)
+	_command_box.add_theme_constant_override("v_separation", 8)
 	root.add_child(_command_box)
 
 	_log = RichTextLabel.new()
-	_log.custom_minimum_size = Vector2(0, 240)
+	_log.custom_minimum_size = Vector2(0, 200)
 	_log.scroll_following = true
+	_log.add_theme_font_size_override("normal_font_size", 14)
 	root.add_child(_log)
 
-	_add_header(_party_box, "味方")
 	_add_header(_enemy_box, "敵")
+	_add_header(_party_box, "味方")
 	for unit in battle.party:
 		_add_unit_label(unit, _party_box)
 	for unit in battle.enemies:
@@ -83,6 +90,7 @@ func _add_header(box: VBoxContainer, text: String) -> void:
 
 func _add_unit_label(unit, box: VBoxContainer) -> void:
 	var label := Label.new()
+	label.add_theme_font_size_override("font_size", 18)
 	box.add_child(label)
 	_labels[unit.uid] = label
 	_units[unit.uid] = unit
@@ -99,6 +107,9 @@ func _update_label(uid: String) -> void:
 func _add_button(text: String, on_pressed: Callable) -> void:
 	var button := Button.new()
 	button.text = text
+	# 指で押しやすい大きさにする（高さ48以上）
+	button.custom_minimum_size = BUTTON_MIN_SIZE
+	button.add_theme_font_size_override("font_size", 18)
 	button.pressed.connect(on_pressed)
 	_command_box.add_child(button)
 
