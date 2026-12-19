@@ -1,0 +1,142 @@
+extends Control
+## 戦闘画面の1体。形と色で敵味方を描き、名前とHPバーを添える。
+## 画像は使わず、図形だけで描く。動き（揺れ・点滅・光）は値を Tween で動かして描き直す。
+
+const VIEW_SIZE := Vector2(116, 132)
+const BODY_RADIUS := 30.0
+const BODY_CENTER_Y := 48.0
+
+## 計算側の Battler（名前、味方か敵か、形と色を読む）
+var unit
+var hp: int = 0
+var max_hp: int = 1
+
+## コマンド入力中の味方に付ける白い輪
+var active := false:
+	set(v):
+		active = v
+		queue_redraw()
+## 狙われている相手に付ける赤い輪
+var targeted := false:
+	set(v):
+		targeted = v
+		queue_redraw()
+
+## 以下は Tween で 1 → 0 などに動かす値
+var shake := 0.0:
+	set(v):
+		shake = v
+		queue_redraw()
+var flash := 0.0:
+	set(v):
+		flash = v
+		queue_redraw()
+var lunge := 0.0:
+	set(v):
+		lunge = v
+		queue_redraw()
+var glow := 0.0:
+	set(v):
+		glow = v
+		queue_redraw()
+var glow_color := Color(1.0, 0.84, 0.3)
+
+
+func setup(battler) -> void:
+	unit = battler
+	hp = battler.hp
+	max_hp = maxi(battler.max_hp, 1)
+	custom_minimum_size = VIEW_SIZE
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	queue_redraw()
+
+
+func set_hp(value: int) -> void:
+	hp = value
+	queue_redraw()
+
+
+## 体の中心（画面の座標）。ダメージの数字や連携の線の起点に使う
+func body_global_position() -> Vector2:
+	return global_position + Vector2(size.x / 2.0, BODY_CENTER_Y)
+
+
+func _draw() -> void:
+	if unit == null:
+		return
+	var alive := hp > 0
+	var is_party: bool = unit.side == 0
+	var center := Vector2(size.x / 2.0, BODY_CENTER_Y)
+	# 攻撃するときは相手のほうへ踏み込む（味方は上へ、敵は下へ）
+	center.y += lunge * (-1.0 if is_party else 1.0)
+	# 攻撃を受けると左右に揺れる
+	center.x += sin(shake * 30.0) * 7.0 * shake
+
+	# 閃き・共鳴のときの光
+	if glow > 0.0:
+		var c := glow_color
+		draw_circle(center, BODY_RADIUS + 8.0 + 16.0 * glow, Color(c.r, c.g, c.b, 0.35 * glow))
+
+	var body: Color = unit.color if alive else Color(0.35, 0.35, 0.38)
+	body = body.lerp(Color.WHITE, clampf(flash, 0.0, 1.0))
+	if not alive:
+		body.a = 0.55
+	_draw_body(center, body)
+
+	# 目を付けて、ただの図形よりキャラクターらしくする
+	if alive:
+		var eye_y := -4.0 if unit.shape != "triangle" else -10.0
+		draw_circle(center + Vector2(-9, eye_y), 4.0, Color(0, 0, 0, 0.75))
+		draw_circle(center + Vector2(9, eye_y), 4.0, Color(0, 0, 0, 0.75))
+	else:
+		_draw_cross(center + Vector2(-9, -4))
+		_draw_cross(center + Vector2(9, -4))
+
+	if active:
+		draw_arc(center, BODY_RADIUS + 9.0, 0.0, TAU, 48, Color(1, 1, 1, 0.95), 3.0)
+	if targeted:
+		draw_arc(center, BODY_RADIUS + 9.0, 0.0, TAU, 48, Color(1.0, 0.35, 0.35, 0.95), 3.0)
+
+	var font := get_theme_default_font()
+	var text_color := Color(1, 1, 1, 1.0 if alive else 0.5)
+	draw_string(font, Vector2(0, 104), unit.name, HORIZONTAL_ALIGNMENT_CENTER, size.x, 15, text_color)
+
+	var bar := Rect2(12, 110, size.x - 24, 7)
+	draw_rect(bar, Color(0, 0, 0, 0.55))
+	var ratio := clampf(float(hp) / max_hp, 0.0, 1.0)
+	var bar_color := Color(0.35, 0.85, 0.45)
+	if ratio < 0.25:
+		bar_color = Color(0.95, 0.35, 0.3)
+	elif ratio < 0.5:
+		bar_color = Color(0.95, 0.8, 0.3)
+	draw_rect(Rect2(bar.position, Vector2(bar.size.x * ratio, bar.size.y)), bar_color)
+	draw_string(font, Vector2(0, 130), "%d / %d" % [hp, max_hp], HORIZONTAL_ALIGNMENT_CENTER, size.x, 12, Color(1, 1, 1, 0.75))
+
+
+func _draw_body(center: Vector2, body: Color) -> void:
+	var r := BODY_RADIUS
+	match unit.shape:
+		"triangle":
+			# 下向きの三角（敵の鋭さ）
+			draw_colored_polygon(PackedVector2Array([
+				center + Vector2(-r * 1.1, -r * 0.8),
+				center + Vector2(r * 1.1, -r * 0.8),
+				center + Vector2(0, r * 1.0),
+			]), body)
+		"diamond":
+			draw_colored_polygon(PackedVector2Array([
+				center + Vector2(0, -r * 1.05),
+				center + Vector2(r, 0),
+				center + Vector2(0, r * 1.05),
+				center + Vector2(-r, 0),
+			]), body)
+		"square":
+			draw_rect(Rect2(center - Vector2(r, r) * 0.85, Vector2(r, r) * 1.7), body)
+		_:
+			draw_circle(center, r, body)
+
+
+func _draw_cross(at: Vector2) -> void:
+	var c := Color(0, 0, 0, 0.6)
+	draw_line(at + Vector2(-3, -3), at + Vector2(3, 3), c, 2.0)
+	draw_line(at + Vector2(-3, 3), at + Vector2(3, -3), c, 2.0)

@@ -7,7 +7,8 @@ extends RefCounted
 ##   {"type": "turn_start", "turn": 数}
 ##   {"type": "awaken", "actor": uid, "actor_name", "from_name", "skill": id, "skill_name"}
 ##   {"type": "action", "actor": uid, "actor_name", "skill": id, "skill_name", "target": uid, "target_name"}
-##   {"type": "damage", "target": uid, "target_name", "amount": 数, "hp": 残りHP}
+##   {"type": "resonance", "count": つながった数, "actor_uids": [...], "actor_names": [...], "skill_names": [...], "target": uid}
+##   {"type": "damage", "target": uid, "target_name", "amount": 数, "hp": 残りHP, "linked": 共鳴の2つ目以降か}
 ##   {"type": "down", "target": uid, "target_name"}
 ##   {"type": "battle_end", "outcome": "win" または "lose"}
 
@@ -16,6 +17,7 @@ const TurnOrder = preload("res://scripts/core/turn_order.gd")
 const Damage = preload("res://scripts/core/damage.gd")
 const Awakening = preload("res://scripts/core/awakening.gd")
 const PartyProgress = preload("res://scripts/core/party_progress.gd")
+const Resonance = preload("res://scripts/core/resonance.gd")
 
 enum Outcome { ONGOING, WIN, LOSE }
 
@@ -33,6 +35,8 @@ var _data
 var _rng: RandomNumberGenerator
 ## この戦闘で開眼した味方の uid。開眼は1戦闘につき1人1回まで
 var _awakened: Dictionary = {}
+## このターンに続いている共鳴
+var _chain := Resonance.Chain.new()
 
 
 func _init(data, rng: RandomNumberGenerator, party_progress: PartyProgress = null) -> void:
@@ -82,6 +86,7 @@ func resolve_turn(party_commands: Array) -> Array:
 
 	turn += 1
 	events.append({"type": "turn_start", "turn": turn})
+	_chain.reset()
 
 	var commands: Dictionary = {}
 	for c in party_commands:
@@ -134,6 +139,8 @@ func _make_battler(unit_def, uid: String, side: int, display_name: String):
 	b.weapon_atk = unit_def.weapon_atk
 	b.weapon_family = unit_def.weapon_family
 	b.rank = unit_def.rank
+	b.shape = unit_def.shape
+	b.color = unit_def.color
 	b.skills.assign(unit_def.skills)
 	b.ai = unit_def.ai
 	return b
@@ -179,11 +186,47 @@ func _execute(cmd: Dictionary, events: Array) -> void:
 		"target": target.uid, "target_name": target.name,
 	})
 
-	var amount: int = Damage.calc(skill.power, actor, target, _rng, _data.rules)
+	var linked := _update_chain(actor, skill, target, events)
+	var power: float = skill.power
+	if linked:
+		power *= float(_data.rules.get("resonance_power", 1.2))
+	var amount: int = Damage.calc(roundi(power), actor, target, _rng, _data.rules, linked)
 	target.hp = maxi(0, target.hp - amount)
-	events.append({"type": "damage", "target": target.uid, "target_name": target.name, "amount": amount, "hp": target.hp})
+	events.append({"type": "damage", "target": target.uid, "target_name": target.name, "amount": amount, "hp": target.hp, "linked": linked})
 	if not target.is_alive():
 		events.append({"type": "down", "target": target.uid, "target_name": target.name})
+
+
+## 共鳴の判定。この行動が直前の味方の技につながったら true を返す
+func _update_chain(actor, skill, target, events: Array) -> bool:
+	if actor.side != Battler.SIDE_PARTY:
+		if _data.rules.get("resonance_break_on_enemy", false):
+			_chain.reset()
+		return false
+
+	if Resonance.can_link(_chain, actor, skill, target):
+		var breath: int = progress.get_breath(_chain.last_def_id, actor.def_id)
+		if _rng.randf() < Resonance.rate(breath, _data.rules):
+			progress.add_breath(_chain.last_def_id, actor.def_id)
+			_chain.count += 1
+			_chain.last_type = skill.chain
+			_chain.last_def_id = actor.def_id
+			_chain.actor_uids.append(actor.uid)
+			_chain.actor_names.append(actor.name)
+			_chain.skill_names.append(skill.name)
+			events.append({
+				"type": "resonance",
+				"count": _chain.count,
+				"actor_uids": _chain.actor_uids.duplicate(),
+				"actor_names": _chain.actor_names.duplicate(),
+				"skill_names": _chain.skill_names.duplicate(),
+				"target": target.uid,
+			})
+			return true
+
+	# つながらなかったら、この行動から新しく始める
+	_chain.start(actor, skill, target)
+	return false
 
 
 ## 敵の行動を重み付きの乱数で選ぶ

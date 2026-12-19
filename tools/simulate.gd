@@ -35,15 +35,23 @@ func _initialize() -> void:
 	var timeouts := 0
 	var awakenings := 0
 	var battles_with_awaken := 0
+	var resonances := 0
+	var battles_with_resonance := 0
 	for _i in count:
 		# 毎回まっさらな味方で始める（1戦目で閃く割合を見るため）
 		var battle := BattleState.new(data, rng)
 		battle.setup(encounter_id)
 		var awakened_here := 0
+		var resonated_here := 0
 		while battle.outcome == BattleState.Outcome.ONGOING and battle.turn < max_turns:
 			for ev in battle.resolve_turn(battle.auto_party_commands()):
 				if ev["type"] == "awaken":
 					awakened_here += 1
+				elif ev["type"] == "resonance":
+					resonated_here += 1
+		resonances += resonated_here
+		if resonated_here > 0:
+			battles_with_resonance += 1
 		awakenings += awakened_here
 		if awakened_here > 0:
 			battles_with_awaken += 1
@@ -58,6 +66,8 @@ func _initialize() -> void:
 	print("平均ターン数: %.2f" % (float(total_turns) / maxi(count, 1)))
 	print("開眼: 1戦あたり %.2f 回、開眼が起きた戦闘 %.1f%%" % [
 		float(awakenings) / maxi(count, 1), 100.0 * battles_with_awaken / maxi(count, 1)])
+	print("共鳴: 1戦あたり %.2f 回、共鳴が起きた戦闘 %.1f%%（味方は狙う敵をランダムに選ぶ）" % [
+		float(resonances) / maxi(count, 1), 100.0 * battles_with_resonance / maxi(count, 1)])
 	if timeouts > 0:
 		print("%dターンで決着しなかった戦闘: %d" % [max_turns, timeouts])
 	quit()

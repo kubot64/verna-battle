@@ -1,0 +1,55 @@
+extends RefCounted
+## 共鳴（連携）。同じ敵を狙った味方の技が続き、技の型がつながると1つの大技になる。
+##
+## 型のつながり: 始動(starter)・中継(relay)のあとに、中継・締め(finisher)が続ける。
+##              締めのあとは続かない。敵の技（none）はつながらない。
+## 発生率 = resonance_base_rate + 2人の息 × resonance_per_breath（上限 resonance_max_rate）
+## 2つ目以降の技は 威力 × resonance_power で、敵の防御を無視する。
+
+const OPENS := ["starter", "relay"]
+const FOLLOWS := ["relay", "finisher"]
+
+
+## 1ターンの中で続いている共鳴の状態
+class Chain:
+	var target_uid: String = ""
+	var last_type: String = ""
+	var last_def_id: String = ""
+	var count: int = 0
+	var actor_uids: Array[String] = []
+	var actor_names: Array[String] = []
+	var skill_names: Array[String] = []
+
+	func reset() -> void:
+		target_uid = ""
+		last_type = ""
+		last_def_id = ""
+		count = 0
+		actor_uids.clear()
+		actor_names.clear()
+		skill_names.clear()
+
+	## この行動から新しく共鳴を始める（つながる相手を待つ状態にする）
+	func start(actor, skill, target) -> void:
+		reset()
+		target_uid = target.uid
+		last_type = skill.chain
+		last_def_id = actor.def_id
+		count = 1
+		actor_uids.append(actor.uid)
+		actor_names.append(actor.name)
+		skill_names.append(skill.name)
+
+
+## この行動が、続いている共鳴につながる形かどうか
+static func can_link(chain: Chain, actor, skill, target) -> bool:
+	return (chain.count > 0
+		and chain.target_uid == target.uid
+		and chain.last_def_id != actor.def_id
+		and OPENS.has(chain.last_type)
+		and FOLLOWS.has(skill.chain))
+
+
+static func rate(breath: int, rules: Dictionary) -> float:
+	var value := float(rules.get("resonance_base_rate", 0.3)) + breath * float(rules.get("resonance_per_breath", 0.05))
+	return minf(value, float(rules.get("resonance_max_rate", 0.8)))

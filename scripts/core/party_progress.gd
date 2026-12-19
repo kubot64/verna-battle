@@ -6,6 +6,8 @@ extends RefCounted
 var learned: Dictionary = {}
 ## 味方のID -> {技のID: 使った回数}
 var mastery: Dictionary = {}
+## 2人の組み合わせ（pair_key）-> 息（0〜10）。共鳴が成功するたびに上がる
+var breath: Dictionary = {}
 
 
 ## 初めから持っている技と、開眼で覚えた技を合わせて返す
@@ -34,3 +36,16 @@ func add_use(member_id: String, skill_id: String) -> void:
 	if not mastery.has(member_id):
 		mastery[member_id] = {}
 	mastery[member_id][skill_id] = get_mastery(member_id, skill_id) + 1
+
+
+## 2人の組み合わせを、並び順に関係なく同じキーにする
+static func pair_key(a: String, b: String) -> String:
+	return a + "+" + b if a < b else b + "+" + a
+
+
+func get_breath(a: String, b: String) -> int:
+	return int(breath.get(pair_key(a, b), 0))
+
+
+func add_breath(a: String, b: String, max_value: int = 10) -> void:
+	breath[pair_key(a, b)] = mini(get_breath(a, b) + 1, max_value)

@@ -37,6 +37,9 @@ class UnitDef:
 	var weapon_family: String
 	## 強さの格。開眼のしやすさを決める（格上の敵ほど閃きやすい）
 	var rank: int
+	## 画面での形（circle / triangle / diamond / square）と色
+	var shape: String
+	var color: Color
 	var skills: Array[String] = []
 	## 敵の行動の重み。[{"skill": id, "weight": 数}] の形
 	var ai: Array = []
@@ -52,6 +55,8 @@ class UnitDef:
 		u.weapon_atk = int(d.get("weapon_atk", 0))
 		u.weapon_family = str(d.get("weapon_family", ""))
 		u.rank = int(d.get("rank", 1))
+		u.shape = str(d.get("shape", "circle"))
+		u.color = Color.from_string(str(d.get("color", "#cccccc")), Color(0.8, 0.8, 0.8))
 		for skill_id in d.get("skills", []):
 			u.skills.append(str(skill_id))
 		u.ai = d.get("ai", [])

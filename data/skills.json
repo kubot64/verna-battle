@@ -1,5 +1,5 @@
 [
-  {"id": "attack", "name": "攻撃", "family": "none", "power": 10, "cost": 0, "target": "single", "chain": "none"},
+  {"id": "attack", "name": "攻撃", "family": "none", "power": 10, "cost": 0, "target": "single", "chain": "relay"},
   {"id": "step_slash", "name": "踏み込み斬り", "family": "sword", "power": 16, "cost": 2, "target": "single", "chain": "starter"},
   {"id": "palm_strike", "name": "掌底", "family": "martial", "power": 14, "cost": 1, "target": "single", "chain": "relay"},
   {"id": "aimed_shot", "name": "狙い撃ち", "family": "gun", "power": 18, "cost": 2, "target": "single", "chain": "finisher"},
