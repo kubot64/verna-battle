@@ -1,0 +1,6 @@
+{
+  "defense_factor": 0.5,
+  "damage_spread": 0.1,
+  "speed_spread": 0.2,
+  "max_turns": 100
+}

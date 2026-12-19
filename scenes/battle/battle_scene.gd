@@ -1,0 +1,191 @@
+extends Control
+## 戦闘画面。計算は BattleState に任せ、出来事の列を1つずつ表示するだけ。
+## 1週目は見た目を作り込まず、文字とボタンだけで組む。
+
+signal battle_finished(won: bool)
+
+const BattleState = preload("res://scripts/core/battle_state.gd")
+
+## 出来事を1つ表示するごとの間（秒）
+const EVENT_DELAY := 0.35
+
+var battle: BattleState
+
+var _labels: Dictionary = {}   # uid -> Label
+var _units: Dictionary = {}    # uid -> Battler
+var _commands: Array = []
+var _member_index: int = -1
+var _pending_skill: String = ""
+
+var _party_box: VBoxContainer
+var _enemy_box: VBoxContainer
+var _prompt: Label
+var _command_box: HFlowContainer
+var _log: RichTextLabel
+
+
+func start(encounter_id: String) -> void:
+	battle = BattleState.new(GameData.data, RunState.rng)
+	battle.setup(encounter_id)
+	_build_ui()
+	_log_line("%s が現れた" % battle.encounter_name)
+	_begin_command_input()
+
+
+# --- 画面づくり ---------------------------------------------------------
+
+func _build_ui() -> void:
+	var margin := MarginContainer.new()
+	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	for side in ["left", "right", "top", "bottom"]:
+		margin.add_theme_constant_override("margin_" + side, 24)
+	add_child(margin)
+
+	var root := VBoxContainer.new()
+	root.add_theme_constant_override("separation", 16)
+	margin.add_child(root)
+
+	var field := HBoxContainer.new()
+	field.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	root.add_child(field)
+
+	_party_box = VBoxContainer.new()
+	_party_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	field.add_child(_party_box)
+	_enemy_box = VBoxContainer.new()
+	_enemy_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	field.add_child(_enemy_box)
+
+	_prompt = Label.new()
+	root.add_child(_prompt)
+
+	_command_box = HFlowContainer.new()
+	root.add_child(_command_box)
+
+	_log = RichTextLabel.new()
+	_log.custom_minimum_size = Vector2(0, 240)
+	_log.scroll_following = true
+	root.add_child(_log)
+
+	_add_header(_party_box, "味方")
+	_add_header(_enemy_box, "敵")
+	for unit in battle.party:
+		_add_unit_label(unit, _party_box)
+	for unit in battle.enemies:
+		_add_unit_label(unit, _enemy_box)
+
+
+func _add_header(box: VBoxContainer, text: String) -> void:
+	var header := Label.new()
+	header.text = text
+	box.add_child(header)
+
+
+func _add_unit_label(unit, box: VBoxContainer) -> void:
+	var label := Label.new()
+	box.add_child(label)
+	_labels[unit.uid] = label
+	_units[unit.uid] = unit
+	_update_label(unit.uid)
+
+
+func _update_label(uid: String) -> void:
+	var unit = _units[uid]
+	var label: Label = _labels[uid]
+	label.text = "%s　HP %d / %d" % [unit.name, unit.hp, unit.max_hp]
+	label.modulate = Color(1, 1, 1) if unit.is_alive() else Color(0.5, 0.5, 0.5)
+
+
+func _add_button(text: String, on_pressed: Callable) -> void:
+	var button := Button.new()
+	button.text = text
+	button.pressed.connect(on_pressed)
+	_command_box.add_child(button)
+
+
+func _clear_buttons() -> void:
+	for child in _command_box.get_children():
+		child.queue_free()
+
+
+func _log_line(text: String) -> void:
+	_log.append_text(text + "\n")
+
+
+# --- コマンド入力 -------------------------------------------------------
+
+func _begin_command_input() -> void:
+	_commands.clear()
+	_member_index = -1
+	_next_member()
+
+
+## 次の生きている味方のコマンド入力へ。全員選び終えたらターンを実行する
+func _next_member() -> void:
+	_member_index += 1
+	while _member_index < battle.party.size() and not battle.party[_member_index].is_alive():
+		_member_index += 1
+	if _member_index >= battle.party.size():
+		# ボタンの処理が終わってから実行する（_run_turn は途中で待ちが入るため）
+		_run_turn.call_deferred()
+		return
+
+	var member = battle.party[_member_index]
+	_prompt.text = "%s の行動を選んでください" % member.name
+	_clear_buttons()
+	for skill_id in member.skills:
+		var skill = GameData.data.skills[skill_id]
+		_add_button(skill.name, _on_skill_chosen.bind(skill_id))
+
+
+func _on_skill_chosen(skill_id: String) -> void:
+	_pending_skill = skill_id
+	var member = battle.party[_member_index]
+	_prompt.text = "%s: 狙う敵を選んでください" % member.name
+	_clear_buttons()
+	for enemy in battle.alive(battle.enemies):
+		_add_button(enemy.name, _on_target_chosen.bind(enemy))
+
+
+func _on_target_chosen(target) -> void:
+	_commands.append({"actor": battle.party[_member_index], "skill": _pending_skill, "target": target})
+	_next_member()
+
+
+# --- ターンの実行と表示 -------------------------------------------------
+
+func _run_turn() -> void:
+	_clear_buttons()
+	_prompt.text = ""
+	var events: Array = battle.resolve_turn(_commands)
+	for ev in events:
+		_show_event(ev)
+		await get_tree().create_timer(EVENT_DELAY).timeout
+
+	if battle.outcome == BattleState.Outcome.ONGOING:
+		_begin_command_input()
+	else:
+		_show_result()
+
+
+func _show_event(ev: Dictionary) -> void:
+	match ev["type"]:
+		"turn_start":
+			_log_line("-- ターン %d --" % ev["turn"])
+		"action":
+			_log_line("%s の %s → %s" % [ev["actor_name"], ev["skill_name"], ev["target_name"]])
+		"damage":
+			_log_line("　%s に %d のダメージ" % [ev["target_name"], ev["amount"]])
+			_update_label(ev["target"])
+		"down":
+			_log_line("　%s は倒れた" % ev["target_name"])
+			_update_label(ev["target"])
+		"battle_end":
+			_log_line("勝利！" if ev["outcome"] == "win" else "全滅した…")
+
+
+func _show_result() -> void:
+	var won := battle.outcome == BattleState.Outcome.WIN
+	_prompt.text = "勝利しました" if won else "全滅しました"
+	_clear_buttons()
+	_add_button("次の戦闘へ", func(): battle_finished.emit(won))
