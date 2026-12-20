@@ -24,6 +24,10 @@ var weapon_family: String = ""
 var rank: int = 1
 ## 画面での形と色（計算には使わない）
 var shape: String = "circle"
+## 図形の大きさの倍率（ボスは大きい）
+var size: float = 1.0
+## 1ターンに行動する回数
+var actions: int = 1
 var target_rule: String = "random"
 var color: Color = Color(0.8, 0.8, 0.8)
 var skills: Array[String] = []

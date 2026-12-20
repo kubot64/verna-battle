@@ -67,6 +67,8 @@ func setup(battler, is_compact: bool = false) -> void:
 	ki = battler.ki
 	max_ki = battler.max_ki
 	custom_minimum_size = Vector2(COMPACT_WIDTH, VIEW_SIZE.y) if compact else VIEW_SIZE
+	if battler.size > 1.0:
+		custom_minimum_size.x *= battler.size
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	queue_redraw()
 
@@ -130,9 +132,9 @@ func _draw() -> void:
 		_draw_cross(center + Vector2(7, -3))
 
 	if active:
-		draw_arc(center, BODY_RADIUS + 7.0, 0.0, TAU, 48, Color(1, 1, 1, 0.95), 2.5)
+		draw_arc(center, BODY_RADIUS * unit.size + 7.0, 0.0, TAU, 48, Color(1, 1, 1, 0.95), 2.5)
 	if targeted:
-		draw_arc(center, BODY_RADIUS + 7.0, 0.0, TAU, 48, Color(1.0, 0.35, 0.35, 0.95), 2.5)
+		draw_arc(center, BODY_RADIUS * unit.size + 7.0, 0.0, TAU, 48, Color(1.0, 0.35, 0.35, 0.95), 2.5)
 
 	var font := get_theme_default_font()
 	var text_color := Color(1, 1, 1, 1.0 if alive else 0.5)
@@ -163,7 +165,7 @@ func _draw() -> void:
 
 
 func _draw_body(center: Vector2, body: Color) -> void:
-	var r := BODY_RADIUS
+	var r: float = BODY_RADIUS * unit.size
 	match unit.shape:
 		"triangle":
 			# 下向きの三角（敵の鋭さ）
@@ -179,6 +181,14 @@ func _draw_body(center: Vector2, body: Color) -> void:
 				center + Vector2(0, r * 1.05),
 				center + Vector2(-r, 0),
 			]), body)
+		"star":
+			# 五つの角の星（ボス）
+			var pts := PackedVector2Array()
+			for i in 10:
+				var rr: float = r * (1.15 if i % 2 == 0 else 0.5)
+				var a := -PI / 2.0 + PI * i / 5.0
+				pts.append(center + Vector2(cos(a), sin(a)) * rr)
+			draw_colored_polygon(pts, body)
 		"square":
 			draw_rect(Rect2(center - Vector2(r, r) * 0.85, Vector2(r, r) * 1.7), body)
 		_:

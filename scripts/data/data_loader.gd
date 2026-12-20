@@ -12,6 +12,8 @@ var enemies: Dictionary = {}
 var party: Array = []
 ## 敵の編成（Defs.EncounterDef）を並び順に
 var encounters: Array = []
+## ダンジョン（Defs.DungeonDef）を並び順に
+var dungeons: Array = []
 ## 道具のID -> Defs.ItemDef
 var items: Dictionary = {}
 ## 開眼の派生表（Defs.DerivationDef）
@@ -27,6 +29,7 @@ func load_all(dir: String = "res://data") -> void:
 	encounters.clear()
 	derivations.clear()
 	items.clear()
+	dungeons.clear()
 
 	for d in _read_array(dir + "/skills.json"):
 		var s: Defs.SkillDef = Defs.SkillDef.from_dict(d)
@@ -43,6 +46,8 @@ func load_all(dir: String = "res://data") -> void:
 	for d in _read_array(dir + "/items.json"):
 		var it: Defs.ItemDef = Defs.ItemDef.from_dict(d)
 		items[it.id] = it
+	for d in _read_array(dir + "/dungeons.json"):
+		dungeons.append(Defs.DungeonDef.from_dict(d))
 	rules = _read_dict(dir + "/battle_rules.json")
 
 	_validate()
@@ -68,6 +73,11 @@ func _validate() -> void:
 	for v in derivations:
 		if not skills.has(v.from) or not skills.has(v.to):
 			push_error("開眼の派生に無い技があります: %s -> %s" % [v.from, v.to])
+	for g in dungeons:
+		for f in g.floors:
+			for enc_id in f:
+				if encounters.filter(func(x): return x.id == enc_id).is_empty():
+					push_error("%s に無い編成があります: %s" % [g.id, enc_id])
 	for e in encounters:
 		for enemy_id in e.enemies:
 			if not enemies.has(enemy_id):

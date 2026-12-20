@@ -61,6 +61,8 @@ const TARGET_RULE_TEXT := {
 }
 
 var battle: BattleState
+## ダンジョンの中での位置（start で受け取る）
+var _context: Dictionary = {}
 
 var _views: Dictionary = {}   # uid -> UnitView
 var _commands: Array = []
@@ -95,11 +97,25 @@ var _item_gains: Array = []
 var _growth_items: Array = []
 
 
-func start(encounter_id: String, lap: int = 0) -> void:
+## context はダンジョンの中での位置（dungeon_name, floor, floors, boss, attempt, clears）。
+## 空なら、ダンジョンの外の1戦として満タンのHPで始める
+func start(encounter_id: String, lap: int = 0, context: Dictionary = {}) -> void:
+	_context = context
 	battle = BattleState.new(GameData.data, RunState.rng, RunState.progress)
-	battle.setup(encounter_id, lap)
+	battle.setup(encounter_id, lap, not context.is_empty(), float(context.get("rest_heal", -1.0)))
 	_build_ui()
-	if lap > 0:
+	if not context.is_empty():
+		var floor_no: int = int(context["floor"]) + 1
+		if context.get("boss", false):
+			_log_line("[color=#%s]最深部。%s が待ち構えていた[/color]" % [BIG_HIT_COLOR.to_html(false), battle.encounter_name])
+			_log_line("　ボスの前でひと息ついた（HPが半分ほど戻った）")
+		else:
+			_log_line("%s %d戦目: %s が現れた" % [context["dungeon_name"], floor_no, battle.encounter_name])
+		if floor_no == 1 and int(context.get("clears", 0)) > 0:
+			_log_line("（%d回踏破したので、敵が強くなっている）" % context["clears"])
+		elif floor_no > 1:
+			_log_line("　HPは前の戦闘から持ち越し（少し休んで回復、倒れた仲間は起き上がった）")
+	elif lap > 0:
 		_log_line("%s が現れた（%d巡目。敵が強くなっている）" % [battle.encounter_name, lap + 1])
 	else:
 		_log_line("%s が現れた" % battle.encounter_name)
@@ -247,6 +263,20 @@ func _build_ui() -> void:
 		sound.text = "音 あり" if Sfx.enabled else "音 なし"
 		Sfx.play("hit"))
 	add_child(sound)
+
+	# 上の真ん中に、ダンジョンの何戦目かを出す（●済み ◎いま ○まだ ★ボス）
+	if not _context.is_empty():
+		var progress_label := Label.new()
+		progress_label.text = "%s　%s" % [_context["dungeon_name"], _floor_marks()]
+		progress_label.add_theme_font_size_override("font_size", 13)
+		progress_label.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+		progress_label.offset_left = -130
+		progress_label.offset_right = 130
+		progress_label.offset_top = 4
+		progress_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		progress_label.modulate = Color(1, 1, 1, 0.85)
+		progress_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(progress_label)
 
 	_views.clear()
 	for unit in battle.enemies:
@@ -1031,6 +1061,43 @@ func _show_result() -> void:
 	_prompt.text = "勝利しました" if won else "全滅しました"
 	_set_active("")
 	_lines.visible = false
-	_set_info(_growth_summary())
 	_clear_buttons()
-	_add_button("次の戦闘へ", func(): battle_finished.emit(won))
+	if _context.is_empty():
+		_set_info(_growth_summary())
+		_add_button("次の戦闘へ", func(): battle_finished.emit(won))
+		return
+	var floors: int = int(_context["floors"])
+	var floor_no: int = int(_context["floor"]) + 1
+	var head: String
+	var label: String
+	if won and _context.get("boss", false):
+		_prompt.text = "%s を踏破した！" % _context["dungeon_name"]
+		head = "[color=#%s]踏破！ %d回目の挑戦で、%d戦を勝ち抜いた[/color]" % [AWAKEN_COLOR.to_html(false), _context["attempt"], floors]
+		label = "もう一度挑む（敵が強くなる）"
+	elif won:
+		head = "%d / %d 戦目を突破。HPは持ち越して次へ進む" % [floor_no, floors]
+		label = "次へ（%d / %d 戦目）" % [floor_no + 1, floors]
+		if floor_no + 1 == floors:
+			label = "ボスに挑む（%d / %d 戦目）" % [floors, floors]
+	else:
+		_prompt.text = "%d戦目で力尽きた" % floor_no
+		head = "覚えた技と伸びた能力は残る。HPと傷薬は戻して、1戦目からやり直す"
+		label = "もう一度挑む（1戦目から）"
+	_set_info(head + "\n" + _growth_summary())
+	_add_button(label, func(): battle_finished.emit(won))
+
+
+## ダンジョンの進み具合の印。済んだ戦闘は●、いまの戦闘は◎、まだの戦闘は○、ボスは★
+func _floor_marks() -> String:
+	var marks: Array[String] = []
+	var floors: int = int(_context["floors"])
+	for i in floors:
+		if i == floors - 1:
+			marks.append("★")
+		elif i < int(_context["floor"]):
+			marks.append("●")
+		elif i == int(_context["floor"]):
+			marks.append("◎")
+		else:
+			marks.append("○")
+	return " ".join(PackedStringArray(marks)) + "　%d / %d 戦目" % [int(_context["floor"]) + 1, floors]

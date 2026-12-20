@@ -11,6 +11,8 @@ var bonus: Dictionary = {}
 ## 道具のID -> 持っている数。連戦を通して持ち越す（初めの数は battle_rules.json の item_start）
 var items: Dictionary = {}
 var items_ready := false
+## ダンジョンの中で次の戦闘へ持ち越すHP（味方のID -> HP）。空なら満タンで始める
+var carry_hp: Dictionary = {}
 ## 2人の組み合わせ（pair_key）-> 息（0〜10）。共鳴が成功するたびに上がる
 var breath: Dictionary = {}
 
@@ -83,3 +85,11 @@ func add_item(item_id: String, amount: int, max_count: int) -> int:
 	var before := item_count(item_id)
 	items[item_id] = clampi(before + amount, 0, max_count)
 	return item_count(item_id) - before
+
+
+## ダンジョンに入り直すとき。HPは満タン、道具は初めの数に戻す（覚えた技・熟練・成長・息は残す）
+func enter_dungeon(start_items: Dictionary) -> void:
+	carry_hp.clear()
+	items.clear()
+	items_ready = false
+	init_items(start_items)

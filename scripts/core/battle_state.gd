@@ -61,7 +61,11 @@ func _init(data, rng: RandomNumberGenerator, party_progress: PartyProgress = nul
 
 ## 味方全員と、encounter_id の敵の編成で戦闘を始める。
 ## lap は連戦の何巡目か（0が1巡目）。巡るたびに敵が強くなる（battle_rules.json の enemy_*_per_lap）。
-func setup(encounter_id: String, lap: int = 0) -> void:
+## carry_hp が true なら、前の戦闘のHPを持ち越して始める（ダンジョン）。
+## そのとき、生きていた味方は最大HPの dungeon_rest_heal 割だけ休んで回復し、
+## 倒れていた味方は最大HPの dungeon_revive_ratio 割で起き上がる。
+## rest_heal を 0 以上で渡すと、休んで回復する割合を dungeon_rest_heal の代わりにそれにする（ボスの前の一息）。
+func setup(encounter_id: String, lap: int = 0, carry_hp: bool = false, rest_heal: float = -1.0) -> void:
 	party.clear()
 	enemies.clear()
 	turn = 0
@@ -79,6 +83,13 @@ func setup(encounter_id: String, lap: int = 0) -> void:
 		# 戦闘後の成長で伸びたぶんを足す
 		member.max_hp += progress.get_bonus(unit_def.id, "max_hp")
 		member.hp = member.max_hp
+		if carry_hp and progress.carry_hp.has(unit_def.id):
+			var before: int = int(progress.carry_hp[unit_def.id])
+			if before <= 0:
+				member.hp = maxi(1, roundi(member.max_hp * float(_data.rules.get("dungeon_revive_ratio", 0.25))))
+			else:
+				var rest: float = rest_heal if rest_heal >= 0.0 else float(_data.rules.get("dungeon_rest_heal", 0.15))
+				member.hp = mini(member.max_hp, before + roundi(member.max_hp * rest))
 		member.strength += progress.get_bonus(unit_def.id, "strength")
 		member.agility += progress.get_bonus(unit_def.id, "agility")
 		member.defense += progress.get_bonus(unit_def.id, "defense")
@@ -129,25 +140,37 @@ func resolve_turn(party_commands: Array) -> Array:
 	events.append({"type": "turn_start", "turn": turn})
 	_chain.reset()
 
+	# 行動する者の uid -> コマンドの配列（ボスは1ターンに2回動く）
 	var commands: Dictionary = {}
 	for c in party_commands:
-		commands[c["actor"].uid] = c
+		commands[c["actor"].uid] = [c]
 	for e in enemies:
 		if e.is_alive():
-			commands[e.uid] = _choose_enemy_command(e)
+			var list: Array = []
+			for _i in maxi(e.actions, 1):
+				list.append(_choose_enemy_command(e))
+			commands[e.uid] = list
 
 	var spread: float = float(_data.rules.get("speed_spread", 0.2))
 	var order: Array = TurnOrder.order(party + enemies, _rng, spread)
 	for actor in order:
-		if not actor.is_alive() or not commands.has(actor.uid):
+		if not commands.has(actor.uid):
 			continue
-		_execute(commands[actor.uid], events)
-		_update_outcome()
+		for cmd in commands[actor.uid]:
+			if not actor.is_alive():
+				break
+			_execute(cmd, events)
+			_update_outcome()
+			if outcome != Outcome.ONGOING:
+				break
 		if outcome != Outcome.ONGOING:
 			break
 
 	if outcome != Outcome.ONGOING:
 		events.append({"type": "battle_end", "outcome": "win" if outcome == Outcome.WIN else "lose"})
+		# 次の戦闘へ持ち越すHP（ダンジョンで使う）
+		for m in party:
+			progress.carry_hp[m.def_id] = m.hp
 		if outcome == Outcome.WIN:
 			var gains: Dictionary = _data.rules.get("item_gain_on_win", {})
 			for item_id in gains:
@@ -219,6 +242,8 @@ func _make_battler(unit_def, uid: String, side: int, display_name: String):
 	b.weapon_family = unit_def.weapon_family
 	b.rank = unit_def.rank
 	b.shape = unit_def.shape
+	b.size = unit_def.size
+	b.actions = unit_def.actions
 	b.target_rule = unit_def.target_rule
 	b.color = unit_def.color
 	b.skills.assign(unit_def.skills)

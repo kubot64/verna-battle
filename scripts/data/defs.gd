@@ -54,6 +54,10 @@ class UnitDef:
 	var color: Color
 	## 敵の狙い方（random: ランダム、weakest: HPが一番少ない味方、revenge: 最後に自分を攻撃した味方）
 	var target_rule: String
+	## 1ターンに行動する回数（ボスは2回）
+	var actions: int = 1
+	## 図形の大きさの倍率（ボスは大きく描く）
+	var size: float = 1.0
 	var skills: Array[String] = []
 	## 敵の行動の重み。[{"skill": id, "weight": 数}] の形
 	var ai: Array = []
@@ -76,7 +80,27 @@ class UnitDef:
 		for skill_id in d.get("skills", []):
 			u.skills.append(str(skill_id))
 		u.ai = d.get("ai", [])
+		u.actions = int(d.get("actions", 1))
+		u.size = float(d.get("size", 1.0))
 		return u
+
+
+## ダンジョン。floors は階ごとの編成の候補（その中から1つを選ぶ）。最後の階がボス
+class DungeonDef:
+	var id: String
+	var name: String
+	var floors: Array = []
+
+	static func from_dict(d: Dictionary) -> DungeonDef:
+		var g := DungeonDef.new()
+		g.id = str(d["id"])
+		g.name = str(d.get("name", g.id))
+		for f in d.get("floors", []):
+			var choices: Array[String] = []
+			for enc in f:
+				choices.append(str(enc))
+			g.floors.append(choices)
+		return g
 
 
 class EncounterDef:
@@ -95,7 +119,6 @@ class EncounterDef:
 		return e
 
 
-## 開眼の派生。from の技を使ったとき、to の技を閃くことがある
 ## 戦闘で使う道具（いまは回復の道具だけ）
 class ItemDef:
 	var id: String
@@ -112,6 +135,7 @@ class ItemDef:
 		return it
 
 
+## 開眼の派生。from の技を使ったとき、to の技を閃くことがある
 class DerivationDef:
 	var from: String
 	var to: String

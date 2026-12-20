@@ -1,0 +1,9 @@
+[
+  {"id": "harbor_cellar", "name": "港の地下倉庫", "floors": [
+    ["rat_trio", "thug_and_rat"],
+    ["thug_and_rat", "rat_trio", "sewer_pack"],
+    ["alley_thugs", "thug_and_rat"],
+    ["brute_and_rat"],
+    ["black_sail_den"]
+  ]}
+]
