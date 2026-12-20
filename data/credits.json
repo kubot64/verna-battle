@@ -10,7 +10,8 @@
     {"role": "効果音", "names": ["（担当者の名前）"]},
     {"role": "試遊", "names": ["（試遊した人の名前）"]},
     {"role": "文字", "names": ["Noto Sans JP（SIL Open Font License）"]},
-    {"role": "ゲームエンジン", "names": ["Godot Engine（MIT License）"]}
+    {"role": "ゲームエンジン", "names": ["Godot Engine（MIT License）"]},
+    {"role": "スペシャルサンクス", "names": ["ファイナルファンタジーV", "サガ フロンティア"]}
   ],
   "thanks": "遊んでくれて、ありがとう"
 }
