@@ -6,6 +6,7 @@ signal battle_finished(won: bool)
 
 const BattleState = preload("res://scripts/core/battle_state.gd")
 const UnitView = preload("res://scenes/battle/unit_view.gd")
+const TargetLines = preload("res://scenes/battle/target_lines.gd")
 
 ## 出来事ごとの間（秒）
 const DELAYS := {
@@ -32,8 +33,8 @@ var _commands: Array = []
 var _member_index: int = -1
 ## 前のターンの選択（「前回と同じ」に使う）
 var _last_commands: Array = []
-## 全員で狙う敵
-var _focus_uid: String = ""
+## 味方の uid -> その味方が狙う敵の uid（ターンをまたいで引き継ぐ）
+var _member_targets: Dictionary = {}
 var _accepting_input := false
 
 var _enemy_row: HBoxContainer
@@ -43,6 +44,7 @@ var _info: RichTextLabel
 var _command_box: HFlowContainer
 var _log: RichTextLabel
 var _banner: Label
+var _lines: TargetLines
 
 
 func start(encounter_id: String) -> void:
@@ -122,6 +124,11 @@ func _build_ui() -> void:
 	_log.bbcode_enabled = true
 	_log.add_theme_font_size_override("normal_font_size", 14)
 	root.add_child(_log)
+
+	# 誰が誰を狙っているかの線（味方と敵の図形の上に重ねる）
+	_lines = TargetLines.new()
+	_lines.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(_lines)
 
 	# 閃き・共鳴のときに画面の真ん中に大きく出す表示
 	_banner = Label.new()
@@ -239,51 +246,68 @@ func _clear_targets() -> void:
 
 
 # --- コマンド入力 -------------------------------------------------------
-# 操作を減らすため、狙う敵は全員で1体（前の狙いを引き継ぎ、敵の図形を押すと変わる）。
+# 狙う敵は味方ひとりひとりが持つ（前のターンを引き継ぎ、倒れていたらHPが一番少ない敵）。
+# その味方の行動を選んでいる間に敵の図形を押すと、その味方の狙いだけが変わる。
 # 技を押せばその味方の行動が決まる。2ターン目からは「前回と同じ」で1回押すだけで済む。
 
 func _begin_command_input() -> void:
 	_commands.clear()
 	_member_index = -1
-	_ensure_focus()
+	_ensure_targets()
 	_next_member()
 
 
-## 狙う敵を決める。前の狙いが生きていればそのまま、倒れていればHPが一番少ない敵
-func _ensure_focus() -> void:
+## 味方それぞれの狙いを決める。前の狙いが生きていればそのまま、倒れていればHPが一番少ない敵
+func _ensure_targets() -> void:
 	var alive_enemies: Array = battle.alive(battle.enemies)
 	if alive_enemies.is_empty():
 		return
-	var keep := false
+	var weakest = alive_enemies[0]
 	for e in alive_enemies:
-		if e.uid == _focus_uid:
-			keep = true
-	if not keep:
-		var weakest = alive_enemies[0]
-		for e in alive_enemies:
-			if e.hp < weakest.hp:
-				weakest = e
-		_focus_uid = weakest.uid
-	_show_focus()
+		if e.hp < weakest.hp:
+			weakest = e
+	for m in battle.party:
+		var current = _target_of(m)
+		if current == null:
+			_member_targets[m.uid] = weakest.uid
 
 
-func _show_focus() -> void:
-	for key in _views:
-		_views[key].targeted = key == _focus_uid
-
-
-func _focus_target():
+## その味方がいま狙っている敵（生きている敵だけ）
+func _target_of(member):
+	var uid: String = _member_targets.get(member.uid, "")
 	for e in battle.alive(battle.enemies):
-		if e.uid == _focus_uid:
+		if e.uid == uid:
 			return e
 	return null
+
+
+## 選んでいる味方の狙いに赤い輪を付け、全員の狙いを線で見せる
+func _show_targets() -> void:
+	var current = battle.party[_member_index] if _member_index >= 0 and _member_index < battle.party.size() else null
+	var current_target = _target_of(current) if current != null else null
+	for key in _views:
+		_views[key].targeted = current_target != null and key == current_target.uid
+	var pairs: Array = []
+	for m in battle.alive(battle.party):
+		var t = _target_of(m)
+		if t != null:
+			pairs.append({"from": _views[m.uid], "to": _views[t.uid], "color": m.color, "active": m == current})
+	_lines.set_pairs(pairs)
+	_lines.visible = true
+
+
+func _hide_targets() -> void:
+	_lines.set_pairs([])
+	_lines.visible = false
 
 
 func _on_enemy_tapped(view) -> void:
 	if not _accepting_input or view.hp <= 0:
 		return
-	_focus_uid = view.unit.uid
-	_show_focus()
+	if _member_index < 0 or _member_index >= battle.party.size():
+		return
+	_member_targets[battle.party[_member_index].uid] = view.unit.uid
+	_show_targets()
 	_refresh_info()
 
 
@@ -299,6 +323,7 @@ func _next_member() -> void:
 	var member = battle.party[_member_index]
 	_accepting_input = true
 	_set_active(member.uid)
+	_show_targets()
 	_prompt.text = "%s の技を選んでください" % member.name
 	_refresh_info()
 	_clear_buttons()
@@ -313,7 +338,8 @@ func _next_member() -> void:
 
 
 func _on_skill_chosen(skill_id: String) -> void:
-	_commands.append({"actor": battle.party[_member_index], "skill": skill_id, "target": _focus_target()})
+	var member = battle.party[_member_index]
+	_commands.append({"actor": member, "skill": skill_id, "target": _target_of(member)})
 	_next_member()
 
 
@@ -326,27 +352,24 @@ func _back() -> void:
 	_next_member()
 
 
-## 前のターンと同じ技・同じ相手で全員が行動する。
-## 気力が足りなければ攻撃に、相手が倒れていれば今の狙いに切り替える
+## 前のターンと同じ技で、それぞれの狙いに向かって全員が行動する。
+## 気力が足りなければ攻撃に切り替える
 func _repeat_last() -> void:
 	_commands.clear()
-	var focus = _focus_target()
 	for member in battle.alive(battle.party):
 		var skill_id := "attack"
-		var target = focus
 		for c in _last_commands:
-			if c["actor"] == member:
-				if battle.can_use(member, c["skill"]):
-					skill_id = c["skill"]
-				if c["target"] != null and c["target"].is_alive():
-					target = c["target"]
-		_commands.append({"actor": member, "skill": skill_id, "target": target})
+			if c["actor"] == member and battle.can_use(member, c["skill"]):
+				skill_id = c["skill"]
+		_commands.append({"actor": member, "skill": skill_id, "target": _target_of(member)})
 	_finish_input()
 
 
 func _finish_input() -> void:
 	_accepting_input = false
 	_set_active("")
+	_hide_targets()
+	_clear_targets()
 	_set_info("")
 	_clear_buttons()
 	# ボタンの処理が終わってから実行する（_run_turn は途中で待ちが入るため）
@@ -359,13 +382,13 @@ func _refresh_info() -> void:
 		return
 	var member = battle.party[_member_index]
 	var data = GameData.data
-	var target = _focus_target()
+	var target = _target_of(member)
 	var lines: Array[String] = []
 	var target_name: String = target.name if target != null else "-"
 	if battle.alive(battle.enemies).size() > 1:
-		lines.append("狙い: [b]%s[/b]（敵の図形を押すと変わる）" % target_name)
+		lines.append("%sの狙い: [b]%s[/b]（敵を押すと変わる）" % [member.name, target_name])
 	else:
-		lines.append("狙い: [b]%s[/b]" % target_name)
+		lines.append("%sの狙い: [b]%s[/b]" % [member.name, target_name])
 	lines.append("気力 [color=#%s]%d / %d[/color]　攻撃は気力0、技は気力を使って強い" % [
 		INFO_COLOR.to_html(false), member.ki, member.max_ki])
 	var any_awaken := false
