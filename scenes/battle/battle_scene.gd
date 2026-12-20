@@ -10,6 +10,7 @@ const UnitView = preload("res://scenes/battle/unit_view.gd")
 const TargetLines = preload("res://scenes/battle/target_lines.gd")
 const ImpactFx = preload("res://scenes/battle/impact_fx.gd")
 const Awakening = preload("res://scripts/core/awakening.gd")
+const SoundToggles = preload("res://scenes/common/sound_toggles.gd")
 
 ## 出来事ごとの間（秒）
 const DELAYS := {
@@ -164,7 +165,7 @@ func _build_ui() -> void:
 
 	# ダメージの数字が画面の上にはみ出さないよう、敵の上を少し空ける
 	var top_space := Control.new()
-	top_space.custom_minimum_size = Vector2(0, 28)
+	top_space.custom_minimum_size = Vector2(0, 44)
 	field.add_child(top_space)
 	_enemy_row = _make_row()
 	field.add_child(_enemy_row)
@@ -266,18 +267,10 @@ func _build_ui() -> void:
 	_flash_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_flash_rect)
 
-	# 左上の音の切り替え
-	var sound := Button.new()
-	sound.text = "音 あり" if Sfx.enabled else "音 なし"
-	sound.add_theme_font_size_override("font_size", 12)
-	sound.flat = true
-	sound.modulate = Color(1, 1, 1, 0.6)
-	sound.position = Vector2(4, 0)
-	sound.pressed.connect(func():
-		Sfx.enabled = not Sfx.enabled
-		sound.text = "音 あり" if Sfx.enabled else "音 なし"
-		Sfx.play("hit"))
-	add_child(sound)
+	# 左上の、効果音とBGMの切り替え
+	var toggles := SoundToggles.new()
+	toggles.position = Vector2(4, 0)
+	add_child(toggles)
 
 	# 上の真ん中に、ダンジョンの何戦目かを出す（●済み ◎いま ○まだ ★ボス）
 	if not _context.is_empty():
@@ -287,7 +280,8 @@ func _build_ui() -> void:
 		progress_label.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
 		progress_label.offset_left = -130
 		progress_label.offset_right = 130
-		progress_label.offset_top = 4
+		# 左上の音の切り替えと重ならないよう、1段下げる
+		progress_label.offset_top = 26
 		progress_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		progress_label.modulate = Color(1, 1, 1, 0.85)
 		progress_label.mouse_filter = Control.MOUSE_FILTER_IGNORE

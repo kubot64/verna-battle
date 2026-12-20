@@ -46,7 +46,8 @@ const WEB_AUDIO_JS := """
 		if (!ctx) { return; }
 		if (ctx.state !== 'running') {
 			setSession();
-			ctx.resume();
+			var r = ctx.resume();
+			if (r && r.then) { r.then(startSong); }
 			var b = ctx.createBuffer(1, 1, 22050);
 			var src = ctx.createBufferSource();
 			src.buffer = b;
@@ -82,6 +83,98 @@ const WEB_AUDIO_JS := """
 		src.connect(g);
 		g.connect(ctx.destination);
 		src.start(0);
+	};
+	// --- BGM: 曲は音の素材ではなく、音符の列から鳴らす（Bgm.gd が作って渡す） ---
+	var B = { want: null, song: null, timer: null, next: 0, step: 0, on: true, gain: null, noise: null };
+	S.bgm = B;
+	function bgmOut() {
+		if (!B.gain) {
+			B.gain = S.ctx.createGain();
+			B.gain.gain.value = B.on ? 1 : 0;
+			B.gain.connect(S.ctx.destination);
+		}
+		return B.gain;
+	}
+	function noiseBuf() {
+		if (!B.noise) {
+			var n = S.ctx.sampleRate * 0.5;
+			B.noise = S.ctx.createBuffer(1, n, S.ctx.sampleRate);
+			var d = B.noise.getChannelData(0);
+			var seed = 7;
+			for (var i = 0; i < n; i++) { seed = (seed * 16807) % 2147483647; d[i] = seed / 1073741823.5 - 1; }
+		}
+		return B.noise;
+	}
+	function tone(ev, t, sd) {
+		var ctx = S.ctx;
+		var o = ctx.createOscillator();
+		o.type = ev[4];
+		o.frequency.value = 440 * Math.pow(2, (ev[1] - 69) / 12);
+		var g = ctx.createGain();
+		var vol = ev[3], atk = ev[5], len = ev[2] * sd;
+		g.gain.setValueAtTime(0, t);
+		g.gain.linearRampToValueAtTime(vol, t + atk);
+		g.gain.setTargetAtTime(vol * 0.6, t + atk, 0.15);
+		var end = t + Math.max(len * 0.92, atk + 0.02);
+		g.gain.setTargetAtTime(0, end, 0.04);
+		o.connect(g); g.connect(bgmOut());
+		o.start(t); o.stop(end + 0.3);
+	}
+	function drum(kind, vol, t) {
+		var ctx = S.ctx;
+		if (kind === 'k') {
+			var o = ctx.createOscillator();
+			o.frequency.setValueAtTime(130, t);
+			o.frequency.exponentialRampToValueAtTime(42, t + 0.12);
+			var g = ctx.createGain();
+			g.gain.setValueAtTime(vol, t);
+			g.gain.exponentialRampToValueAtTime(0.001, t + 0.25);
+			o.connect(g); g.connect(bgmOut()); o.start(t); o.stop(t + 0.3);
+			return;
+		}
+		var src = ctx.createBufferSource();
+		src.buffer = noiseBuf();
+		var f = ctx.createBiquadFilter();
+		f.type = kind === 'h' ? 'highpass' : 'bandpass';
+		f.frequency.value = kind === 'h' ? 7000 : 1800;
+		var g2 = ctx.createGain();
+		var dur = kind === 'h' ? 0.04 : 0.14;
+		g2.gain.setValueAtTime(vol * (kind === 'h' ? 0.5 : 1), t);
+		g2.gain.exponentialRampToValueAtTime(0.001, t + dur);
+		src.connect(f); f.connect(g2); g2.connect(bgmOut());
+		src.start(t); src.stop(t + dur + 0.05);
+	}
+	function tick() {
+		var ctx = S.ctx, song = B.song;
+		if (!ctx || !song || ctx.state !== 'running') { return; }
+		var sd = 60 / song.bpm / 2;
+		if (B.next < ctx.currentTime) { B.next = ctx.currentTime + 0.05; }
+		while (B.next < ctx.currentTime + 0.25) {
+			var evs = song.steps[B.step % song.steps.length];
+			for (var i = 0; i < evs.length; i++) {
+				var ev = evs[i];
+				if (ev[0] === 't') { tone(ev, B.next, sd); } else { drum(ev[1], ev[3], B.next); }
+			}
+			B.next += sd;
+			B.step++;
+		}
+	}
+	function startSong() {
+		if (B.timer) { clearInterval(B.timer); B.timer = null; }
+		B.song = null;
+		if (!S.ctx || S.ctx.state !== 'running' || !B.want) { return; }
+		B.song = B.want;
+		B.step = 0;
+		B.next = S.ctx.currentTime + 0.1;
+		B.timer = setInterval(tick, 25);
+	}
+	S.playSong = function (json) {
+		B.want = json ? JSON.parse(json) : null;
+		startSong();
+	};
+	S.setBgmOn = function (on) {
+		B.on = on;
+		if (B.gain) { B.gain.gain.setTargetAtTime(on ? 1 : 0, S.ctx.currentTime, 0.05); }
 	};
 	S.state = function () { return S.ctx ? S.ctx.state : 'none'; };
 	setSession();

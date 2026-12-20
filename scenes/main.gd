@@ -34,6 +34,7 @@ func _show_credits() -> void:
 	credits.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(credits)
 	credits.finished.connect(_show_select)
+	Bgm.play("credits")
 
 
 func _clear() -> void:
@@ -47,6 +48,7 @@ func _show_select() -> void:
 	select.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(select)
 	select.chosen.connect(_enter)
+	Bgm.play("select")
 	select.show_credits.connect(_show_credits)
 
 
@@ -62,6 +64,7 @@ func _start_battle() -> void:
 	var scene = BattleScene.instantiate()
 	add_child(scene)
 	scene.battle_finished.connect(_on_battle_finished)
+	Bgm.play("boss" if run.is_boss() else "battle")
 	scene.start(run.current_encounter(), run.level, {
 		"dungeon_id": run.dungeon.id,
 		"dungeon_name": run.dungeon.name,

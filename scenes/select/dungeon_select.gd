@@ -22,7 +22,12 @@ func _ready() -> void:
 	add_child(margin)
 	var root := VBoxContainer.new()
 	root.add_theme_constant_override("separation", 12)
+	margin.add_theme_constant_override("margin_top", 30)
 	margin.add_child(root)
+
+	var toggles := preload("res://scenes/common/sound_toggles.gd").new()
+	toggles.position = Vector2(4, 0)
+	add_child(toggles)
 
 	var title := Label.new()
 	title.text = "行き先を選ぶ"
