@@ -11,10 +11,12 @@ var battles_won: int = 0
 var progress := PartyProgress.new()
 ## いま入っているダンジョン
 var dungeon := DungeonRun.new()
-## ダンジョンを踏破した回数（踏破するたびに敵が強くなる）
-var clears: int = 0
-## 挑んだ回数（いまの挑戦を含む）
-var attempts: int = 0
+## ダンジョンのID -> 踏破した回数（踏破するたびに、そのダンジョンの敵が強くなる）
+var clears: Dictionary = {}
+## ダンジョンのID -> 挑んだ回数（いまの挑戦を含む）
+var attempts: Dictionary = {}
+## ダンジョンのID -> いちばん奥まで進んだ戦闘（1から。踏破なら戦闘の数）
+var best_floor: Dictionary = {}
 
 
 ## seed_value が負なら毎回違う種で始める
@@ -24,14 +26,29 @@ func start_run(seed_value: int = -1) -> void:
 		seed_value = randi()
 	rng.seed = seed_value
 	battles_won = 0
-	clears = 0
-	attempts = 0
+	clears.clear()
+	attempts.clear()
+	best_floor.clear()
 	progress = PartyProgress.new()
 	print("乱数の種: %d（同じ戦闘を再現するときは start_run にこの値を渡す）" % rng.seed)
 
 
 ## ダンジョンに（入り直しを含めて）入る
-func enter_dungeon() -> void:
-	attempts += 1
+func enter_dungeon(dungeon_id: String) -> void:
+	var def = find_dungeon(dungeon_id)
+	attempts[def.id] = int(attempts.get(def.id, 0)) + 1
 	dungeon = DungeonRun.new()
-	dungeon.start(GameData.data, GameData.data.dungeons[0], rng, progress, clears)
+	dungeon.start(GameData.data, def, rng, progress, int(clears.get(def.id, 0)))
+
+
+func find_dungeon(dungeon_id: String):
+	for g in GameData.data.dungeons:
+		if g.id == dungeon_id:
+			return g
+	return GameData.data.dungeons[0]
+
+
+## いまの戦闘まで進んだことを記録する
+func note_floor_reached() -> void:
+	var id: String = dungeon.dungeon.id
+	best_floor[id] = maxi(int(best_floor.get(id, 0)), dungeon.floor_index + 1)

@@ -1,16 +1,24 @@
 extends SceneTree
 ## ダンジョンの自動対戦。ゲームと同じく、負けたら1戦目から入り直し（覚えた技・成長は残る）、
-## 踏破したら敵が強くなる。何人ぶんも遊ばせて、挑戦ごとの踏破率と、どこで力尽きたかを出す。
+## 踏破したら敵が強くなる。
 ##
 ## 使い方（プロジェクトのフォルダで）:
-##   godot --headless --path . --script res://tools/simulate_dungeon.gd -- 人数 1人の挑戦回数 乱数の種
+##   godot --headless --path . --script res://tools/simulate_dungeon.gd -- 人数 挑戦回数 乱数の種 [ダンジョンID|campaign]
 ## 例:
-##   godot --headless --path . --script res://tools/simulate_dungeon.gd -- 300 5 7
+##   godot --headless --path . --script res://tools/simulate_dungeon.gd -- 400 5 7 fog_lighthouse
+##     まっさらな味方で、そのダンジョンに何度も挑む。挑戦ごとの踏破率と、1回目にどこで力尽きたかを出す。
+##   godot --headless --path . --script res://tools/simulate_dungeon.gd -- 400 5 7 campaign
+##     ★の少ない順に、踏破するまで（最大「挑戦回数」回）挑んでから次のダンジョンへ進む。
+##     成長は引き継ぐので、ふつうに遊んだときの手応えに近い。
 
 const DataLoader = preload("res://scripts/data/data_loader.gd")
 const BattleState = preload("res://scripts/core/battle_state.gd")
 const PartyProgress = preload("res://scripts/core/party_progress.gd")
 const DungeonRun = preload("res://scripts/core/dungeon_run.gd")
+
+var data
+var rng := RandomNumberGenerator.new()
+var max_turns := 100
 
 
 func _initialize() -> void:
@@ -18,67 +26,97 @@ func _initialize() -> void:
 	var players: int = int(args[0]) if args.size() > 0 else 200
 	var tries: int = int(args[1]) if args.size() > 1 else 5
 	var seed_value: int = int(args[2]) if args.size() > 2 else 1
+	var mode: String = args[3] if args.size() > 3 else "campaign"
 
-	var data := DataLoader.new()
+	data = DataLoader.new()
 	data.load_all()
-	var max_turns: int = int(data.rules.get("max_turns", 100))
-	var rng := RandomNumberGenerator.new()
+	max_turns = int(data.rules.get("max_turns", 100))
 	rng.seed = seed_value
-	var floors: int = data.dungeons[0].floors.size()
+	if mode == "campaign":
+		_campaign(players, tries)
+	else:
+		_single(players, tries, mode)
+	quit()
 
-	var cleared_at: Array[int] = []   # 挑戦ごとの踏破数
+
+## 1回挑む。踏破したら -1、力尽きたらその階（0から）を返す
+func _attempt(dungeon, progress, clears: int) -> int:
+	var run := DungeonRun.new()
+	run.start(data, dungeon, rng, progress, clears)
+	while true:
+		var battle := BattleState.new(data, rng, progress)
+		battle.setup(run.current_encounter(), run.level, true, run.rest_heal(data.rules))
+		while battle.outcome == BattleState.Outcome.ONGOING and battle.turn < max_turns:
+			battle.resolve_turn(battle.auto_party_commands())
+		if battle.outcome != BattleState.Outcome.WIN:
+			return run.floor_index
+		if run.advance():
+			return -1
+	return 0
+
+
+func _find(dungeon_id: String):
+	for g in data.dungeons:
+		if g.id == dungeon_id:
+			return g
+	push_error("ダンジョンがありません: " + dungeon_id)
+	return data.dungeons[0]
+
+
+func _single(players: int, tries: int, dungeon_id: String) -> void:
+	var dungeon = _find(dungeon_id)
+	var floors: int = dungeon.floors.size()
+	var cleared_at: Array[int] = []
 	cleared_at.resize(tries)
 	cleared_at.fill(0)
-	var fell_at: Array[int] = []      # 何戦目で力尽きたか（1回目の挑戦）
+	var fell_at: Array[int] = []
 	fell_at.resize(floors)
 	fell_at.fill(0)
-	var first_clear_try: Array[int] = []
-	first_clear_try.resize(tries + 1)
-	first_clear_try.fill(0)
-	var total_turns := 0
-	var total_battles := 0
-
 	for _p in players:
 		var progress := PartyProgress.new()
 		var clears := 0
-		var first := 0
 		for t in tries:
-			var run := DungeonRun.new()
-			run.start(data, data.dungeons[0], rng, progress, clears)
-			var cleared := false
-			while true:
-				var battle := BattleState.new(data, rng, progress)
-				battle.setup(run.current_encounter(), run.level, true, run.rest_heal(data.rules))
-				while battle.outcome == BattleState.Outcome.ONGOING and battle.turn < max_turns:
-					battle.resolve_turn(battle.auto_party_commands())
-				total_turns += battle.turn
-				total_battles += 1
-				if battle.outcome != BattleState.Outcome.WIN:
-					if t == 0:
-						fell_at[run.floor_index] += 1
-					break
-				if run.advance():
-					cleared = true
-					break
-			if cleared:
+			var result := _attempt(dungeon, progress, clears)
+			if result < 0:
 				cleared_at[t] += 1
 				clears += 1
-				if first == 0:
-					first = t + 1
-		first_clear_try[first] += 1
-
-	print("ダンジョン: %s（%d戦） / 人数 %d / 乱数の種 %d" % [data.dungeons[0].name, floors, players, seed_value])
+			elif t == 0:
+				fell_at[result] += 1
+	print("ダンジョン: %s（%d戦、まっさらな味方から） / 人数 %d" % [dungeon.name, floors, players])
 	for t in tries:
 		print("%d回目の挑戦: 踏破 %.1f%%" % [t + 1, 100.0 * cleared_at[t] / players])
 	var fell_text: Array[String] = []
 	for i in floors:
 		fell_text.append("%d戦目 %.1f%%" % [i + 1, 100.0 * fell_at[i] / players])
 	print("1回目に力尽きた所: " + "、".join(PackedStringArray(fell_text)))
-	var acc := 0
-	var first_text: Array[String] = []
-	for t in range(1, tries + 1):
-		acc += first_clear_try[t]
-		first_text.append("%d回目までに %.1f%%" % [t, 100.0 * acc / players])
-	print("初めて踏破するまで: " + "、".join(PackedStringArray(first_text)))
-	print("1戦あたりの平均ターン数: %.1f" % (float(total_turns) / maxi(total_battles, 1)))
-	quit()
+
+
+func _campaign(players: int, tries: int) -> void:
+	var order: Array = data.dungeons.duplicate()
+	order.sort_custom(func(a, b): return a.stars < b.stars)
+	var first_try: Dictionary = {}
+	var cleared: Dictionary = {}
+	var attempts_sum: Dictionary = {}
+	for g in order:
+		first_try[g.id] = 0
+		cleared[g.id] = 0
+		attempts_sum[g.id] = 0
+	for _p in players:
+		var progress := PartyProgress.new()
+		for g in order:
+			var done := false
+			for t in tries:
+				attempts_sum[g.id] += 1
+				if _attempt(g, progress, 0) < 0:
+					done = true
+					if t == 0:
+						first_try[g.id] += 1
+					break
+			if not done:
+				break
+			cleared[g.id] += 1
+	print("★の少ない順に進む（1つのダンジョンに最大 %d 回挑む） / 人数 %d" % [tries, players])
+	for g in order:
+		var reached: int = int(cleared[g.id])
+		print("%s（★%d）: 1回目で踏破 %.1f%%、%d回までに踏破 %.1f%%" % [
+			g.name, g.stars, 100.0 * first_try[g.id] / players, tries, 100.0 * reached / players])

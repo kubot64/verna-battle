@@ -1,0 +1,119 @@
+extends Control
+## 行き先（ダンジョン）を選ぶ画面。ダンジョンごとに、難しさ（★）・雰囲気・ボス・これまでの記録を出す。
+## 押すとそのダンジョンに入る。どのダンジョンも初めから選べる（★の少ない順がおすすめ）。
+
+signal chosen(dungeon_id: String)
+
+const CARD_HEIGHT := 150.0
+
+
+func _ready() -> void:
+	var bg := ColorRect.new()
+	bg.color = Color(0.13, 0.13, 0.15)
+	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(bg)
+
+	var margin := MarginContainer.new()
+	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	for side in ["left", "right", "top", "bottom"]:
+		margin.add_theme_constant_override("margin_" + side, 14)
+	add_child(margin)
+	var root := VBoxContainer.new()
+	root.add_theme_constant_override("separation", 12)
+	margin.add_child(root)
+
+	var title := Label.new()
+	title.text = "行き先を選ぶ"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 24)
+	root.add_child(title)
+	var sub := Label.new()
+	sub.text = "閃いた技と伸びた能力は、どのダンジョンにも持ち越す。\n★の少ない所から挑むのがおすすめ。"
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	sub.add_theme_font_size_override("font_size", 13)
+	sub.modulate = Color(1, 1, 1, 0.7)
+	root.add_child(sub)
+
+	for g in GameData.data.dungeons:
+		root.add_child(_card(g))
+
+	var version := Label.new()
+	version.text = "版 %s" % GameData.build_id
+	version.add_theme_font_size_override("font_size", 11)
+	version.modulate = Color(1, 1, 1, 0.45)
+	version.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	version.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	version.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+	root.add_child(version)
+
+
+## ダンジョン1つぶんの札。押すとそのダンジョンに入る
+func _card(g) -> Button:
+	var button := Button.new()
+	button.custom_minimum_size = Vector2(0, CARD_HEIGHT)
+	var style := StyleBoxFlat.new()
+	style.bg_color = g.bg.lightened(0.08)
+	style.set_corner_radius_all(10)
+	style.set_border_width_all(2)
+	style.border_color = g.bg.lightened(0.35)
+	button.add_theme_stylebox_override("normal", style)
+	var hover := style.duplicate()
+	hover.bg_color = g.bg.lightened(0.16)
+	button.add_theme_stylebox_override("hover", hover)
+	button.add_theme_stylebox_override("pressed", hover)
+	button.pressed.connect(func():
+		Sfx.play("heal_cast")
+		chosen.emit(g.id))
+
+	var box := VBoxContainer.new()
+	box.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	box.offset_left = 14
+	box.offset_right = -14
+	box.offset_top = 10
+	box.offset_bottom = -10
+	box.add_theme_constant_override("separation", 4)
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	button.add_child(box)
+
+	var head := HBoxContainer.new()
+	head.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(head)
+	head.add_child(_label(g.name, 20, Color.WHITE, true))
+	var stars := _label("★".repeat(g.stars) + "☆".repeat(maxi(3 - g.stars, 0)), 16, Color(1.0, 0.84, 0.3))
+	stars.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	stars.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(stars)
+
+	var desc := _label(g.desc, 13, Color(1, 1, 1, 0.85))
+	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(desc)
+	box.add_child(_label("ボス: %s　全%d戦" % [_boss_name(g), g.floors.size()], 13, Color(1.0, 0.62, 0.2)))
+	box.add_child(_label(_record(g), 12, Color(0.6, 0.95, 0.7)))
+	return button
+
+
+func _label(text: String, font_size: int, color: Color, _bold: bool = false) -> Label:
+	var label := Label.new()
+	label.text = text
+	label.add_theme_font_size_override("font_size", font_size)
+	label.add_theme_color_override("font_color", color)
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return label
+
+
+func _boss_name(g) -> String:
+	var last: Array = g.floors[g.floors.size() - 1]
+	var enc = GameData.data.find_encounter(last[0])
+	return enc.name if enc != null else "?"
+
+
+func _record(g) -> String:
+	var clears: int = int(RunState.clears.get(g.id, 0))
+	var tries: int = int(RunState.attempts.get(g.id, 0))
+	if tries == 0:
+		return "まだ挑んでいない"
+	if clears > 0:
+		return "踏破 %d回（挑戦 %d回）。次は敵が強くなっている" % [clears, tries]
+	return "挑戦 %d回。いちばん奥は %d / %d 戦目" % [tries, int(RunState.best_floor.get(g.id, 0)), g.floors.size()]

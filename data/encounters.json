@@ -5,5 +5,15 @@
   {"id": "alley_thugs", "name": "路地裏のごろつき", "threat": 0, "enemies": ["thug", "thug"]},
   {"id": "sewer_pack", "name": "地下水路のネズミ", "threat": 0, "enemies": ["sewer_rat", "sewer_rat", "sewer_rat", "sewer_rat"]},
   {"id": "dock_brawl", "name": "波止場の荒くれ", "threat": 1, "enemies": ["harbor_brute", "thug"]},
-  {"id": "black_sail_den", "name": "黒帆の頭目", "threat": 2, "enemies": ["black_sail"]}
+  {"id": "black_sail_den", "name": "黒帆の頭目", "threat": 2, "enemies": ["black_sail"]},
+  {"id": "bat_flock", "name": "霧コウモリの群れ", "threat": 0, "enemies": ["fog_bat", "fog_bat", "fog_bat"]},
+  {"id": "doll_bat", "name": "灯守りの人形とコウモリ", "threat": 0, "enemies": ["lamp_doll", "fog_bat"]},
+  {"id": "doll_pair", "name": "灯守りの人形", "threat": 0, "enemies": ["lamp_doll", "lamp_doll"]},
+  {"id": "doll_bats", "name": "灯の番人たち", "threat": 1, "enemies": ["lamp_doll", "fog_bat", "fog_bat"]},
+  {"id": "storm_keeper_den", "name": "嵐の灯守り", "threat": 2, "enemies": ["storm_keeper"]},
+  {"id": "crab_pair", "name": "運河ガニ", "threat": 0, "enemies": ["canal_crab", "canal_crab"]},
+  {"id": "thief_pair", "name": "水路の盗賊", "threat": 0, "enemies": ["canal_thief", "canal_thief"]},
+  {"id": "crab_thief", "name": "盗賊とカニ", "threat": 0, "enemies": ["canal_thief", "canal_crab"]},
+  {"id": "canal_gang", "name": "運河の縄張り", "threat": 1, "enemies": ["canal_thief", "canal_crab", "canal_thief"]},
+  {"id": "great_jaw_den", "name": "大顎の主", "threat": 2, "enemies": ["great_jaw"]}
 ]

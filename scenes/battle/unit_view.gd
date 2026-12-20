@@ -69,6 +69,7 @@ func setup(battler, is_compact: bool = false) -> void:
 	custom_minimum_size = Vector2(COMPACT_WIDTH, VIEW_SIZE.y) if compact else VIEW_SIZE
 	if battler.size > 1.0:
 		custom_minimum_size.x *= battler.size
+		custom_minimum_size.y += _extra_y()
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	queue_redraw()
 
@@ -138,10 +139,10 @@ func _draw() -> void:
 
 	var font := get_theme_default_font()
 	var text_color := Color(1, 1, 1, 1.0 if alive else 0.5)
-	draw_string(font, Vector2(0, 79), unit.name, HORIZONTAL_ALIGNMENT_CENTER, size.x, 12 if compact else 13, text_color)
+	draw_string(font, Vector2(0, 79 + _extra_y()), unit.name, HORIZONTAL_ALIGNMENT_CENTER, size.x, 12 if compact else 13, text_color)
 
 	var bar_margin := 8.0 if compact else 12.0
-	var bar := Rect2(bar_margin, 85, size.x - bar_margin * 2.0, 6)
+	var bar := Rect2(bar_margin, 85 + _extra_y(), size.x - bar_margin * 2.0, 6)
 	draw_rect(bar, Color(0, 0, 0, 0.55))
 	var ratio := clampf(float(hp) / max_hp, 0.0, 1.0)
 	var bar_color := Color(0.35, 0.85, 0.45)
@@ -150,18 +151,23 @@ func _draw() -> void:
 	elif ratio < 0.5:
 		bar_color = Color(0.95, 0.8, 0.3)
 	draw_rect(Rect2(bar.position, Vector2(bar.size.x * ratio, bar.size.y)), bar_color)
-	draw_string(font, Vector2(0, 103), "%d / %d" % [hp, max_hp], HORIZONTAL_ALIGNMENT_CENTER, size.x, 11, Color(1, 1, 1, 0.75))
+	draw_string(font, Vector2(0, 103 + _extra_y()), "%d / %d" % [hp, max_hp], HORIZONTAL_ALIGNMENT_CENTER, size.x, 11, Color(1, 1, 1, 0.75))
 
 	# 気力を小さな粒で見せる（光っている粒が残りの気力）
 	if max_ki > 0:
 		var gap := 10.0
 		var left := size.x / 2.0 - gap * (max_ki - 1) / 2.0
 		for i in max_ki:
-			var p := Vector2(left + gap * i, 112)
+			var p := Vector2(left + gap * i, 112 + _extra_y())
 			if i < ki and alive:
 				draw_circle(p, 3.2, Color(0.55, 0.85, 1.0))
 			else:
 				draw_arc(p, 2.8, 0.0, TAU, 16, Color(1, 1, 1, 0.35), 1.1)
+
+
+## 大きい敵（ボス）は体がはみ出さないよう、名前やHPを下へずらす
+func _extra_y() -> float:
+	return maxf(0.0, (unit.size - 1.0) * BODY_RADIUS * 1.2) if unit != null else 0.0
 
 
 func _draw_body(center: Vector2, body: Color) -> void:
@@ -181,6 +187,13 @@ func _draw_body(center: Vector2, body: Color) -> void:
 				center + Vector2(0, r * 1.05),
 				center + Vector2(-r, 0),
 			]), body)
+		"hexagon":
+			# 六角形（硬い人形やカニ）
+			var hex := PackedVector2Array()
+			for i in 6:
+				var a := PI / 6.0 + TAU * i / 6.0
+				hex.append(center + Vector2(cos(a), sin(a)) * r)
+			draw_colored_polygon(hex, body)
 		"star":
 			# 五つの角の星（ボス）
 			var pts := PackedVector2Array()

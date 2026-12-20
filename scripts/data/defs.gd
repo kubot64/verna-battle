@@ -49,7 +49,7 @@ class UnitDef:
 	var weapon_family: String
 	## 強さの格。開眼のしやすさを決める（格上の敵ほど閃きやすい）
 	var rank: int
-	## 画面での形（circle / triangle / diamond / square）と色
+	## 画面での形（circle / triangle / diamond / square / hexagon / star）と色
 	var shape: String
 	var color: Color
 	## 敵の狙い方（random: ランダム、weakest: HPが一番少ない味方、revenge: 最後に自分を攻撃した味方）
@@ -89,12 +89,19 @@ class UnitDef:
 class DungeonDef:
 	var id: String
 	var name: String
+	## 難しさ（★の数）と、行き先を選ぶ画面に出す説明、戦闘の背景の色
+	var stars: int = 1
+	var desc: String = ""
+	var bg: Color = Color(0.18, 0.18, 0.2)
 	var floors: Array = []
 
 	static func from_dict(d: Dictionary) -> DungeonDef:
 		var g := DungeonDef.new()
 		g.id = str(d["id"])
 		g.name = str(d.get("name", g.id))
+		g.stars = int(d.get("stars", 1))
+		g.desc = str(d.get("desc", ""))
+		g.bg = Color.from_string(str(d.get("bg", "#2e2e33")), Color(0.18, 0.18, 0.2))
 		for f in d.get("floors", []):
 			var choices: Array[String] = []
 			for enc in f:

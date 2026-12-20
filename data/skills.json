@@ -18,5 +18,14 @@
   {"id": "sweep", "name": "薙ぎ払い", "family": "none", "power": 12, "cost": 0, "target": "all", "chain": "none", "desc": "太い腕で薙ぎ払う。味方全員に当たる。", "hit": {"style": "blunt", "color": "#e0a060", "pitch": 0.9}},
   {"id": "hook_strike", "name": "鉤縄打ち", "family": "none", "power": 22, "cost": 0, "target": "single", "chain": "none", "desc": "鉤の付いた縄を振り回して叩きつける。", "hit": {"style": "strike", "color": "#c0c8d8", "pitch": 0.85}},
   {"id": "volley", "name": "一斉射撃", "family": "none", "power": 12, "cost": 0, "target": "all", "chain": "none", "desc": "手下に号令して一斉に撃たせる。味方全員に当たる。", "hit": {"style": "shot", "color": "#ffb060", "pitch": 0.9, "count": 2}},
-  {"id": "crush", "name": "叩きつけ", "family": "none", "power": 24, "cost": 0, "target": "single", "chain": "none", "desc": "力まかせに叩きつける重い一撃。", "hit": {"style": "blunt", "color": "#ff9050", "pitch": 0.7, "scale": 1.4}}
+  {"id": "crush", "name": "叩きつけ", "family": "none", "power": 24, "cost": 0, "target": "single", "chain": "none", "desc": "力まかせに叩きつける重い一撃。", "hit": {"style": "blunt", "color": "#ff9050", "pitch": 0.7, "scale": 1.4}},
+
+  {"id": "screech", "name": "超音波", "family": "none", "power": 7, "cost": 0, "target": "all", "chain": "none", "desc": "耳を裂く甲高い声。味方全員に当たる。", "hit": {"style": "shot", "color": "#c8d8ff", "pitch": 1.5, "count": 2}},
+  {"id": "lamp_heat", "name": "灯の熱", "family": "none", "power": 17, "cost": 0, "target": "single", "chain": "none", "desc": "胸の灯を燃やして押し当てる。", "hit": {"style": "strike", "color": "#ffb040", "pitch": 0.9}},
+  {"id": "flash_burst", "name": "閃光", "family": "none", "power": 13, "cost": 0, "target": "all", "chain": "none", "desc": "灯台の光を一気に放つ。味方全員に当たる。", "hit": {"style": "shot", "color": "#ffffff", "pitch": 0.7, "count": 3}},
+  {"id": "lightning", "name": "落雷", "family": "none", "power": 27, "cost": 0, "target": "single", "chain": "none", "desc": "嵐を呼んで雷を落とす。", "hit": {"style": "strike", "color": "#fff060", "pitch": 1.3, "scale": 1.4}},
+  {"id": "pinch", "name": "挟みこみ", "family": "none", "power": 20, "cost": 0, "target": "single", "chain": "none", "desc": "硬いはさみで挟みこむ。", "hit": {"style": "bite", "color": "#ff8060", "pitch": 0.8}},
+  {"id": "quick_draw", "name": "抜き打ち", "family": "none", "power": 19, "cost": 0, "target": "single", "chain": "none", "desc": "目にも留まらぬ速さで短刀を抜く。", "hit": {"style": "slash", "color": "#e0e0ff", "pitch": 1.2, "count": 2}},
+  {"id": "swallow", "name": "丸呑み", "family": "none", "power": 30, "cost": 0, "target": "single", "chain": "none", "desc": "大顎で噛みついて振り回す。", "hit": {"style": "bite", "color": "#80ff90", "pitch": 0.6, "scale": 1.5}},
+  {"id": "tail_whip", "name": "尾の一撃", "family": "none", "power": 14, "cost": 0, "target": "all", "chain": "none", "desc": "太い尾で水ごと薙ぎ払う。味方全員に当たる。", "hit": {"style": "blunt", "color": "#60c0a0", "pitch": 0.7}}
 ]

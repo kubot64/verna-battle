@@ -1,8 +1,10 @@
 extends Control
-## ダンジョンの進行。戦闘画面を出し、勝てば次の階、ボスを倒せば踏破、
-## 負ければ1階から入り直す（覚えた技と成長は残る）。
+## 全体の進行。行き先（ダンジョン）を選ぶ画面 → 戦闘を5つ → 結果。
+## 勝てば次の戦闘、ボスを倒せば踏破。負けたら、もう一度挑むか行き先を選び直す。
+## 覚えた技・熟練・伸びた能力は、どのダンジョンにも持ち越す。
 
 const BattleScene = preload("res://scenes/battle/battle_scene.tscn")
+const DungeonSelect = preload("res://scenes/select/dungeon_select.gd")
 
 
 func _ready() -> void:
@@ -10,35 +12,58 @@ func _ready() -> void:
 	if GameData.data.dungeons.is_empty():
 		push_error("ダンジョンがありません。data/dungeons.json を確認してください")
 		return
-	RunState.enter_dungeon()
-	_start_next()
+	_show_select()
 
 
-func _start_next() -> void:
+func _clear() -> void:
 	for child in get_children():
 		child.queue_free()
+
+
+func _show_select() -> void:
+	_clear()
+	var select := DungeonSelect.new()
+	select.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(select)
+	select.chosen.connect(_enter)
+
+
+func _enter(dungeon_id: String) -> void:
+	RunState.enter_dungeon(dungeon_id)
+	_start_battle()
+
+
+func _start_battle() -> void:
+	_clear()
 	var run = RunState.dungeon
+	RunState.note_floor_reached()
 	var scene = BattleScene.instantiate()
 	add_child(scene)
 	scene.battle_finished.connect(_on_battle_finished)
 	scene.start(run.current_encounter(), run.level, {
 		"dungeon_name": run.dungeon.name,
+		"bg": run.dungeon.bg,
 		"floor": run.floor_index,
 		"floors": run.floor_count(),
 		"boss": run.is_boss(),
-		"attempt": RunState.attempts,
-		"clears": RunState.clears,
+		"attempt": int(RunState.attempts.get(run.dungeon.id, 1)),
+		"clears": int(RunState.clears.get(run.dungeon.id, 0)),
 		"rest_heal": run.rest_heal(GameData.data.rules),
 	})
 
 
-func _on_battle_finished(won: bool) -> void:
+## choice は結果の画面で押したボタン: "next"（次の戦闘へ）、"again"（もう一度挑む）、"select"（行き先を選ぶ）
+func _on_battle_finished(won: bool, choice: String) -> void:
+	var run = RunState.dungeon
+	var id: String = run.dungeon.id
 	if won:
 		RunState.battles_won += 1
-		if RunState.dungeon.advance():
-			# 踏破。次は敵が強くなったダンジョンに入る
-			RunState.clears += 1
-			RunState.enter_dungeon()
+		if run.advance():
+			RunState.clears[id] = int(RunState.clears.get(id, 0)) + 1
+		elif choice == "next":
+			_start_battle()
+			return
+	if choice == "select":
+		_show_select()
 	else:
-		RunState.enter_dungeon()
-	_start_next()
+		_enter(id)

@@ -2,7 +2,8 @@ extends Control
 ## 戦闘画面。計算は BattleState に任せ、出来事の列を1つずつ表示するだけ。
 ## 敵と味方は図形（UnitView）で描き、攻撃・閃き・共鳴に小さな動きを付ける。
 
-signal battle_finished(won: bool)
+## choice は結果の画面で押したボタン: "next"（次の戦闘へ）、"again"（もう一度挑む）、"select"（行き先を選ぶ）
+signal battle_finished(won: bool, choice: String)
 
 const BattleState = preload("res://scripts/core/battle_state.gd")
 const UnitView = preload("res://scenes/battle/unit_view.gd")
@@ -132,6 +133,13 @@ func start(encounter_id: String, lap: int = 0, context: Dictionary = {}) -> void
 # --- 画面づくり ---------------------------------------------------------
 
 func _build_ui() -> void:
+	# ダンジョンごとの背景の色
+	if _context.has("bg"):
+		var bg := ColorRect.new()
+		bg.color = _context["bg"]
+		bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(bg)
 	var margin := MarginContainer.new()
 	_margin = margin
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -1064,27 +1072,28 @@ func _show_result() -> void:
 	_clear_buttons()
 	if _context.is_empty():
 		_set_info(_growth_summary())
-		_add_button("次の戦闘へ", func(): battle_finished.emit(won))
+		_add_button("次の戦闘へ", func(): battle_finished.emit(won, "next"))
 		return
 	var floors: int = int(_context["floors"])
 	var floor_no: int = int(_context["floor"]) + 1
 	var head: String
-	var label: String
 	if won and _context.get("boss", false):
 		_prompt.text = "%s を踏破した！" % _context["dungeon_name"]
 		head = "[color=#%s]踏破！ %d回目の挑戦で、%d戦を勝ち抜いた[/color]" % [AWAKEN_COLOR.to_html(false), _context["attempt"], floors]
-		label = "もう一度挑む（敵が強くなる）"
+		_add_menu_button("行き先を選ぶ", "ほかのダンジョンへ", func(): battle_finished.emit(won, "select"), true, SKILL_BUTTON_SIZE, AWAKEN_COLOR)
+		_add_menu_button("もう一度挑む", "敵が強くなる", func(): battle_finished.emit(won, "again"), true, SKILL_BUTTON_SIZE)
 	elif won:
 		head = "%d / %d 戦目を突破。HPは持ち越して次へ進む" % [floor_no, floors]
-		label = "次へ（%d / %d 戦目）" % [floor_no + 1, floors]
+		var label := "次へ（%d / %d 戦目）" % [floor_no + 1, floors]
 		if floor_no + 1 == floors:
 			label = "ボスに挑む（%d / %d 戦目）" % [floors, floors]
+		_add_button(label, func(): battle_finished.emit(won, "next"))
 	else:
 		_prompt.text = "%d戦目で力尽きた" % floor_no
-		head = "覚えた技と伸びた能力は残る。HPと傷薬は戻して、1戦目からやり直す"
-		label = "もう一度挑む（1戦目から）"
+		head = "覚えた技と伸びた能力は残る。HPと傷薬は戻る"
+		_add_menu_button("もう一度挑む", "1戦目から", func(): battle_finished.emit(won, "again"), true, SKILL_BUTTON_SIZE, INFO_COLOR)
+		_add_menu_button("行き先を選ぶ", "ほかのダンジョンへ", func(): battle_finished.emit(won, "select"), true, SKILL_BUTTON_SIZE)
 	_set_info(head + "\n" + _growth_summary())
-	_add_button(label, func(): battle_finished.emit(won))
 
 
 ## ダンジョンの進み具合の印。済んだ戦闘は●、いまの戦闘は◎、まだの戦闘は○、ボスは★

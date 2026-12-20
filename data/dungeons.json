@@ -1,9 +1,29 @@
 [
-  {"id": "harbor_cellar", "name": "港の地下倉庫", "floors": [
+  {"id": "harbor_cellar", "name": "港の地下倉庫", "stars": 1, "bg": "#2e2a26",
+   "desc": "密輸団がねぐらにする薄暗い倉庫。ネズミとごろつきがうろつく。最初に挑むのに向く。",
+   "floors": [
     ["rat_trio", "thug_and_rat"],
     ["thug_and_rat", "rat_trio", "sewer_pack"],
     ["alley_thugs", "thug_and_rat"],
     ["brute_and_rat"],
     ["black_sail_den"]
+  ]},
+  {"id": "fog_lighthouse", "name": "霧の灯台", "stars": 2, "bg": "#26303a",
+   "desc": "霧に包まれた岬の灯台。素早いコウモリが全体に鳴き、硬い人形は殴った相手を狙い返す。",
+   "floors": [
+    ["bat_flock", "doll_bat"],
+    ["doll_bat", "doll_pair", "bat_flock"],
+    ["doll_pair", "doll_bat"],
+    ["doll_bats"],
+    ["storm_keeper_den"]
+  ]},
+  {"id": "sunken_canal", "name": "沈んだ運河通り", "stars": 3, "bg": "#1e2e28",
+   "desc": "水に沈んだ古い商店街。殻の硬いカニと素早い盗賊が、弱った者から襲ってくる。",
+   "floors": [
+    ["crab_thief", "thief_pair"],
+    ["crab_pair", "crab_thief", "thief_pair"],
+    ["thief_pair", "crab_thief"],
+    ["canal_gang"],
+    ["great_jaw_den"]
   ]}
 ]
