@@ -3,6 +3,7 @@ extends Control
 ## 押すとそのダンジョンに入る。どのダンジョンも初めから選べる（★の少ない順がおすすめ）。
 
 signal chosen(dungeon_id: String)
+signal show_credits
 
 const CARD_HEIGHT := 166.0
 
@@ -38,6 +39,15 @@ func _ready() -> void:
 
 	for g in GameData.data.dungeons:
 		root.add_child(_card(g))
+
+	# 一度スタッフロールを見たら、もう一度見られるようにする
+	if RunState.credits_seen:
+		var again := Button.new()
+		again.text = "スタッフロールをもう一度見る"
+		again.flat = true
+		again.add_theme_font_size_override("font_size", 14)
+		again.pressed.connect(func(): show_credits.emit())
+		root.add_child(again)
 
 	var version := Label.new()
 	version.text = "版 %s" % GameData.build_id

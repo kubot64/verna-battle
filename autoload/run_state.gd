@@ -17,6 +17,8 @@ var clears: Dictionary = {}
 var attempts: Dictionary = {}
 ## ダンジョンのID -> いちばん奥まで進んだ戦闘（1から。踏破なら戦闘の数）
 var best_floor: Dictionary = {}
+## スタッフロールをもう見たか（全部踏破したとき、初めての1回だけ流す）
+var credits_seen := false
 
 
 ## seed_value が負なら毎回違う種で始める
@@ -29,6 +31,7 @@ func start_run(seed_value: int = -1) -> void:
 	clears.clear()
 	attempts.clear()
 	best_floor.clear()
+	credits_seen = false
 	progress = PartyProgress.new()
 	print("乱数の種: %d（同じ戦闘を再現するときは start_run にこの値を渡す）" % rng.seed)
 
@@ -52,3 +55,11 @@ func find_dungeon(dungeon_id: String):
 func note_floor_reached() -> void:
 	var id: String = dungeon.dungeon.id
 	best_floor[id] = maxi(int(best_floor.get(id, 0)), dungeon.floor_index + 1)
+
+
+## どのダンジョンも1回以上踏破したか
+func all_cleared() -> bool:
+	for g in GameData.data.dungeons:
+		if int(clears.get(g.id, 0)) <= 0:
+			return false
+	return true

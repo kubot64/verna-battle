@@ -5,6 +5,7 @@ extends Control
 
 const BattleScene = preload("res://scenes/battle/battle_scene.tscn")
 const DungeonSelect = preload("res://scenes/select/dungeon_select.gd")
+const Credits = preload("res://scenes/credits/credits.gd")
 
 
 func _ready() -> void:
@@ -12,7 +13,27 @@ func _ready() -> void:
 	if GameData.data.dungeons.is_empty():
 		push_error("ダンジョンがありません。data/dungeons.json を確認してください")
 		return
+	# 確かめ用: Web版のアドレスに ?credits を付けると、すぐスタッフロールを流す
+	if _url_has("credits"):
+		_show_credits()
+		return
 	_show_select()
+
+
+func _url_has(key: String) -> bool:
+	if not OS.has_feature("web"):
+		return false
+	var search = JavaScriptBridge.eval("window.location.search", true)
+	return search is String and search.contains(key)
+
+
+func _show_credits() -> void:
+	_clear()
+	RunState.credits_seen = true
+	var credits := Credits.new()
+	credits.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(credits)
+	credits.finished.connect(_show_select)
 
 
 func _clear() -> void:
@@ -26,6 +47,7 @@ func _show_select() -> void:
 	select.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(select)
 	select.chosen.connect(_enter)
+	select.show_credits.connect(_show_credits)
 
 
 func _enter(dungeon_id: String) -> void:
@@ -61,6 +83,10 @@ func _on_battle_finished(won: bool, choice: String) -> void:
 		RunState.battles_won += 1
 		if run.advance():
 			RunState.clears[id] = int(RunState.clears.get(id, 0)) + 1
+			# 3つのダンジョンを初めて全部踏破したら、スタッフロール
+			if RunState.all_cleared() and not RunState.credits_seen:
+				_show_credits()
+				return
 		elif choice == "next":
 			_start_battle()
 			return

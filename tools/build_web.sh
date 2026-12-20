@@ -33,10 +33,10 @@ cat > build/web/index.html <<HTML
 <body>
 <p id="msg">読み込み中…</p>
 <script>
-// version.json はキャッシュを使わずに読み、いちばん新しい版のページへ移る
+// version.json はキャッシュを使わずに読み、いちばん新しい版のページへ移る（?credits などはそのまま渡す）
 fetch("version.json", {cache: "no-store"})
 	.then(function (r) { return r.json(); })
-	.then(function (v) { location.replace(v.page); })
+	.then(function (v) { location.replace(v.page + location.search); })
 	.catch(function () {
 		document.getElementById("msg").textContent = "読み込めませんでした。ページを再読み込みしてください。";
 	});
