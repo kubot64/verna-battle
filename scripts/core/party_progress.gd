@@ -8,6 +8,9 @@ var learned: Dictionary = {}
 var mastery: Dictionary = {}
 ## 味方のID -> {"max_hp": 数, "strength": 数, "agility": 数, "defense": 数}。戦闘後の成長の合計
 var bonus: Dictionary = {}
+## 道具のID -> 持っている数。連戦を通して持ち越す（初めの数は battle_rules.json の item_start）
+var items: Dictionary = {}
+var items_ready := false
 ## 2人の組み合わせ（pair_key）-> 息（0〜10）。共鳴が成功するたびに上がる
 var breath: Dictionary = {}
 
@@ -61,3 +64,22 @@ func add_bonus(member_id: String, stat: String, amount: int) -> void:
 	if not bonus.has(member_id):
 		bonus[member_id] = {}
 	bonus[member_id][stat] = get_bonus(member_id, stat) + amount
+
+
+## 初めの道具を持たせる（連戦の最初の戦闘で1回だけ）
+func init_items(start: Dictionary) -> void:
+	if items_ready:
+		return
+	items_ready = true
+	for item_id in start:
+		items[item_id] = int(start[item_id])
+
+
+func item_count(item_id: String) -> int:
+	return int(items.get(item_id, 0))
+
+
+func add_item(item_id: String, amount: int, max_count: int) -> int:
+	var before := item_count(item_id)
+	items[item_id] = clampi(before + amount, 0, max_count)
+	return item_count(item_id) - before

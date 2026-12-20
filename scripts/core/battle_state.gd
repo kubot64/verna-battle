@@ -12,6 +12,9 @@ extends RefCounted
 ##   {"type": "damage", "target": uid, "target_name", "amount": 数, "hp": 残りHP, "max_hp", "power": 威力, "linked": 共鳴の2つ目以降か}
 ##   {"type": "down", "target": uid, "target_name"}
 ##   {"type": "battle_end", "outcome": "win" または "lose"}
+##   {"type": "heal", "target": uid, "target_name", "amount": 数, "hp": 回復後のHP}
+##   {"type": "item_gain", "item_name", "amount": 数, "total": 持っている数}（勝ったとき）
+## 回復の技・道具の action は "support": true が付く（道具なら "item": 道具のID も）。
 ##   {"type": "growth", "items": [{"member": uid, "name", "stat", "stat_name", "amount"}]}（戦闘の後。負けても伸びることがある）
 ## 全体に当たる技の action は "target": "all" になり、damage が相手の数だけ続く。
 
@@ -68,6 +71,7 @@ func setup(encounter_id: String, lap: int = 0) -> void:
 	_hits_taken.clear()
 	_last_attacker.clear()
 
+	progress.init_items(_data.rules.get("item_start", {}))
 	var i := 0
 	for unit_def in _data.party:
 		var member = _make_battler(unit_def, "p%d" % i, Battler.SIDE_PARTY, unit_def.name)
@@ -144,6 +148,13 @@ func resolve_turn(party_commands: Array) -> Array:
 
 	if outcome != Outcome.ONGOING:
 		events.append({"type": "battle_end", "outcome": "win" if outcome == Outcome.WIN else "lose"})
+		if outcome == Outcome.WIN:
+			var gains: Dictionary = _data.rules.get("item_gain_on_win", {})
+			for item_id in gains:
+				var got: int = progress.add_item(item_id, int(gains[item_id]), int(_data.rules.get("item_max", 5)))
+				if got > 0 and _data.items.has(item_id):
+					events.append({"type": "item_gain", "item_name": _data.items[item_id].name,
+						"amount": got, "total": progress.item_count(item_id)})
 		# 負けても経験は残る（伸びる確率は growth_lose_scale 倍）
 		var items: Array = Growth.apply(self, _data.rules, outcome == Outcome.WIN)
 		if not items.is_empty():
@@ -163,17 +174,27 @@ func can_use(member, skill_id: String) -> bool:
 	return skill != null and member.ki >= skill.cost
 
 
-## 自動対戦用。味方それぞれが手持ちの技からランダムに選び、ランダムな敵を狙う
+## 自動対戦用。味方それぞれが手持ちの技からランダムに選び、ランダムな敵を狙う。
+## 回復の技は、HPが半分を切った味方がいるときだけ使う。
+## HPが3割を切った味方がいて傷薬があれば、半分の確率で傷薬を使う
 func auto_party_commands() -> Array:
 	var result: Array = []
+	var items_left: Dictionary = progress.items.duplicate()
 	for m in party:
 		if not m.is_alive() or m.skills.is_empty():
 			continue
-		var usable: Array = m.skills.filter(func(s): return can_use(m, s))
+		var hurt = _heal_target(m, null)
+		var hurt_ratio: float = float(hurt.hp) / hurt.max_hp if hurt != null else 1.0
+		if hurt_ratio < 0.3 and int(items_left.get("salve", 0)) > 0 and _rng.randf() < 0.5:
+			items_left["salve"] = int(items_left["salve"]) - 1
+			result.append({"actor": m, "item": "salve", "target": hurt})
+			continue
+		var usable: Array = m.skills.filter(func(s): return can_use(m, s) and (_data.skills[s].target != "ally" or hurt_ratio < 0.5))
 		if usable.is_empty():
 			usable = ["attack"]
 		var skill_id: String = usable[_rng.randi_range(0, usable.size() - 1)]
-		result.append({"actor": m, "skill": skill_id, "target": _random_alive(enemies)})
+		var target = hurt if _data.skills[skill_id].target == "ally" else _random_alive(enemies)
+		result.append({"actor": m, "skill": skill_id, "target": target})
 	return result
 
 
@@ -207,23 +228,33 @@ func _make_battler(unit_def, uid: String, side: int, display_name: String):
 
 func _execute(cmd: Dictionary, events: Array) -> void:
 	var actor = cmd["actor"]
+	if cmd.has("item"):
+		if _use_item(actor, str(cmd["item"]), cmd.get("target"), events):
+			return
+		# 道具が切れていたら、いつもの攻撃にする
+		cmd = {"actor": actor, "skill": "attack", "target": null}
 	var skill = _data.skills.get(cmd["skill"])
 	if skill == null:
 		push_error("技がありません: %s" % cmd["skill"])
 		return
-
-	# 狙った相手がもう倒れていたら、生きている相手に狙いを移す
-	var target = cmd.get("target")
-	if target == null or not target.is_alive():
-		target = _random_alive(_opponents_of(actor))
-		if target == null:
-			return
 
 	# 気力を払う。足りなければ気力を使わない「攻撃」に切り替える
 	if actor.side == Battler.SIDE_PARTY:
 		if actor.ki < skill.cost:
 			skill = _data.skills.get("attack")
 		actor.ki -= skill.cost
+
+	# 回復の技
+	if skill.target == "ally":
+		_use_heal_skill(actor, skill, cmd.get("target"), events)
+		return
+
+	# 狙った相手がもう倒れていたら（または味方を指していたら）、生きている相手に狙いを移す
+	var target = cmd.get("target")
+	if target == null or not target.is_alive() or target.side == actor.side:
+		target = _random_alive(_opponents_of(actor))
+		if target == null:
+			return
 
 	# 開眼: 味方が技を使うとき、派生した新しい技を閃くことがある
 	if actor.side == Battler.SIDE_PARTY and not _awakened.has(actor.uid):
@@ -273,6 +304,63 @@ func _execute(cmd: Dictionary, events: Array) -> void:
 	if linked:
 		power *= float(_data.rules.get("resonance_power", 1.2))
 	_hit(actor, skill, target, roundi(power), linked, events)
+
+
+## 回復の技。狙った味方が倒れていたら、HPの割合が一番低い味方を回復する
+func _use_heal_skill(actor, skill, target, events: Array) -> void:
+	target = _heal_target(actor, target)
+	if actor.side == Battler.SIDE_PARTY:
+		progress.add_use(actor.def_id, skill.id)
+		_actions_used[actor.uid] = int(_actions_used.get(actor.uid, 0)) + 1
+	events.append({
+		"type": "action", "support": true,
+		"actor": actor.uid, "actor_name": actor.name,
+		"skill": skill.id, "skill_name": skill.name,
+		"target": target.uid, "target_name": target.name,
+		"ki": actor.ki,
+	})
+	# 回復は共鳴をそこで途切れさせる
+	_update_chain(actor, skill, null, events)
+	_heal(target, skill.heal, events)
+
+
+## 道具を使う。持っていなければ false を返す
+func _use_item(actor, item_id: String, target, events: Array) -> bool:
+	var item = _data.items.get(item_id)
+	if item == null or progress.item_count(item_id) <= 0:
+		return false
+	progress.items[item_id] = progress.item_count(item_id) - 1
+	target = _heal_target(actor, target)
+	events.append({
+		"type": "action", "support": true, "item": item_id,
+		"actor": actor.uid, "actor_name": actor.name,
+		"skill": "", "skill_name": item.name,
+		"target": target.uid, "target_name": target.name,
+		"ki": actor.ki,
+	})
+	_update_chain(actor, null, null, events)
+	_heal(target, item.heal, events)
+	return true
+
+
+## 回復する相手。狙った味方が生きていればその味方、いなければHPの割合が一番低い味方
+func _heal_target(actor, target):
+	if target != null and target.is_alive() and target.side == actor.side:
+		return target
+	var side_units: Array = party if actor.side == Battler.SIDE_PARTY else enemies
+	var best = null
+	for u in alive(side_units):
+		if best == null or float(u.hp) / u.max_hp < float(best.hp) / best.max_hp:
+			best = u
+	return best
+
+
+func _heal(target, base: int, events: Array) -> void:
+	var spread: float = float(_data.rules.get("heal_spread", 0.1))
+	var amount: int = maxi(1, roundi(base * _rng.randf_range(1.0 - spread, 1.0 + spread)))
+	amount = mini(amount, target.max_hp - target.hp)
+	target.hp += amount
+	events.append({"type": "heal", "target": target.uid, "target_name": target.name, "amount": amount, "hp": target.hp})
 
 
 ## 1体にダメージを与え、出来事を足す

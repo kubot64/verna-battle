@@ -20,6 +20,8 @@ const DELAYS := {
 	"battle_end": 0.4,
 	"ki_regen": 0.0,
 	"growth": 1.8,
+	"heal": 0.5,
+	"item_gain": 0.0,
 }
 const AWAKEN_COLOR := Color(1.0, 0.84, 0.3)
 const RESONANCE_COLOR := Color(0.4, 0.95, 1.0)
@@ -28,6 +30,10 @@ const BUTTON_MIN_SIZE := Vector2(110, 56)
 const CHAIN_SHORT := {"starter": "始動", "relay": "中継", "finisher": "締め", "none": ""}
 const INFO_COLOR := Color(0.55, 0.85, 1.0)
 const GROWTH_COLOR := Color(0.55, 1.0, 0.55)
+const HEAL_COLOR := Color(0.5, 1.0, 0.65)
+## 技のボタンの大きさ（2列に並べる）と、味方を選ぶボタンの大きさ（3列）
+const SKILL_BUTTON_SIZE := Vector2(184, 54)
+const ALLY_BUTTON_SIZE := Vector2(118, 54)
 ## 大ダメージの色。相手の最大HPの BIG_HIT_RATIO 以上を削ったら大ダメージとして強調する
 const BIG_HIT_COLOR := Color(1.0, 0.62, 0.2)
 const BIG_HIT_RATIO := 0.3
@@ -83,6 +89,8 @@ var _combo_total := 0
 var _hit: Dictionary = {}
 ## 直前に当たったダメージ（共鳴の合計の1つ目に使う）
 var _last_hit_amount := 0
+## この戦闘で手に入れた道具（結果の画面で見せる）
+var _item_gains: Array = []
 ## この戦闘のあとで伸びた能力（結果の画面で見せる）
 var _growth_items: Array = []
 
@@ -153,6 +161,7 @@ func _build_ui() -> void:
 	style.content_margin_top = 8
 	style.content_margin_bottom = 8
 	info_panel.add_theme_stylebox_override("panel", style)
+	info_panel.custom_minimum_size = Vector2(0, 74)
 	root.add_child(info_panel)
 	_info = RichTextLabel.new()
 	_info.bbcode_enabled = true
@@ -166,11 +175,12 @@ func _build_ui() -> void:
 	_command_box.alignment = FlowContainer.ALIGNMENT_CENTER
 	_command_box.add_theme_constant_override("h_separation", 8)
 	_command_box.add_theme_constant_override("v_separation", 8)
-	_command_box.custom_minimum_size = Vector2(0, BUTTON_MIN_SIZE.y)
+	# 技のボタンが増えても戦闘の画面が上下に動かないよう、4段ぶんの高さを取っておく
+	_command_box.custom_minimum_size = Vector2(0, SKILL_BUTTON_SIZE.y * 4 + 8 * 3)
 	root.add_child(_command_box)
 
 	_log = RichTextLabel.new()
-	_log.custom_minimum_size = Vector2(0, 100)
+	_log.custom_minimum_size = Vector2(0, 84)
 	_log.scroll_following = true
 	_log.bbcode_enabled = true
 	_log.add_theme_font_size_override("normal_font_size", 14)
@@ -274,9 +284,10 @@ func _add_button(text: String, on_pressed: Callable, font_size: int = 18, enable
 	_command_box.add_child(button)
 
 
+## 説明欄に書く。空なら見えなくするが、場所は残して画面が上下に動かないようにする
 func _set_info(bbcode: String) -> void:
 	_info.text = bbcode
-	_info.get_parent().visible = not bbcode.is_empty()
+	_info.get_parent().modulate.a = 0.0 if bbcode.is_empty() else 1.0
 
 
 func _clear_buttons() -> void:
@@ -463,6 +474,25 @@ func _hide_combo() -> void:
 	_last_hit_amount = 0
 
 
+## 回復した量を緑の数字で浮かべる
+func _pop_heal(view, amount: int) -> void:
+	var label := Label.new()
+	label.text = "+%d" % amount
+	label.add_theme_font_size_override("font_size", 28)
+	label.add_theme_color_override("font_color", HEAL_COLOR)
+	label.add_theme_color_override("font_outline_color", Color(0, 0, 0))
+	label.add_theme_constant_override("outline_size", 8)
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(label)
+	label.reset_size()
+	var start_pos: Vector2 = view.body_global_position() - global_position - label.size / 2.0 + Vector2(0, -20)
+	label.position = start_pos
+	var tween := create_tween()
+	tween.tween_property(label, "position:y", start_pos.y - 40.0, 0.9).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tween.parallel().tween_property(label, "modulate:a", 0.0, 0.3).set_delay(0.6)
+	tween.tween_callback(label.queue_free)
+
+
 ## 能力が伸びたことを示す文字を、少し遅らせて浮かべる
 func _pop_growth(view, text: String, delay: float) -> void:
 	var label := Label.new()
@@ -487,6 +517,16 @@ func _pop_growth(view, text: String, delay: float) -> void:
 
 ## 結果の画面に出す、この戦闘で伸びた能力と今の値
 func _growth_summary() -> String:
+	var item_lines: Array[String] = []
+	for g in _item_gains:
+		item_lines.append("%s を%dつ手に入れた（持っているのは%dつ）" % [g["item_name"], g["amount"], g["total"]])
+	var text := _growth_text()
+	if item_lines.is_empty():
+		return text
+	return text + "\n" + "\n".join(PackedStringArray(item_lines))
+
+
+func _growth_text() -> String:
 	if _growth_items.is_empty():
 		return "今回は能力が伸びなかった"
 	var lines: Array[String] = ["[color=#%s]この戦闘で伸びた能力[/color]" % GROWTH_COLOR.to_html(false)]
@@ -594,26 +634,155 @@ func _next_member() -> void:
 		_finish_input()
 		return
 
+	_show_member_menu()
+
+
+## いまの味方の技のボタンを出す。
+## 並び順: よく使う技（熟練の多い順）→ 攻撃 → 回復の技 → 道具。
+## 前のターンに選んだ技は縁取りで目立たせる。気力が足りない技は押せない
+func _show_member_menu() -> void:
 	var member = battle.party[_member_index]
+	var data = GameData.data
 	_accepting_input = true
 	_set_active(member.uid)
 	_show_targets()
 	_prompt.text = "%s の技を選んでください" % member.name
 	_refresh_info()
 	_clear_buttons()
+
+	var last_choice := ""
+	for c in _last_commands:
+		if c["actor"] == member:
+			last_choice = str(c.get("item", c.get("skill", "")))
+	var techniques: Array = []
+	var heals: Array = []
 	for skill_id in member.skills:
-		var skill = GameData.data.skills[skill_id]
-		var label: String = "%s\n気力 %d" % [skill.name, skill.cost]
-		_add_button(label, _on_skill_chosen.bind(skill_id), 15, battle.can_use(member, skill_id))
+		var skill = data.skills[skill_id]
+		if skill.target == "ally":
+			heals.append(skill_id)
+		elif skill_id != "attack":
+			techniques.append(skill_id)
+	var progress = battle.progress
+	techniques.sort_custom(func(a, b):
+		var ma: int = progress.get_mastery(member.def_id, a)
+		var mb: int = progress.get_mastery(member.def_id, b)
+		if ma != mb:
+			return ma > mb
+		return data.skills[a].power > data.skills[b].power)
+	var ordered: Array = techniques.duplicate()
+	if member.skills.has("attack"):
+		ordered.append("attack")
+	ordered.append_array(heals)
+
 	if _commands.is_empty() and not _last_commands.is_empty():
-		_add_button("前回と同じ", _repeat_last, 16)
+		_add_menu_button("前回と同じ", "全員まとめて決める", _repeat_last, true, SKILL_BUTTON_SIZE, INFO_COLOR)
 	if not _commands.is_empty():
-		_add_button("戻る", _back, 16)
+		_add_menu_button("戻る", "ひとつ前の味方へ", _back, true, SKILL_BUTTON_SIZE)
+	for skill_id in ordered:
+		var skill = data.skills[skill_id]
+		var usable: bool = battle.can_use(member, skill_id)
+		var sub: String
+		if skill.target == "ally":
+			sub = "回復%d　気力%d" % [skill.heal, skill.cost]
+		elif skill.target == "all":
+			sub = "威力%d　気力%d　全体" % [skill.power, skill.cost]
+		else:
+			sub = "威力%d　気力%d　%s" % [skill.power, skill.cost, CHAIN_SHORT.get(skill.chain, "")]
+		if not usable:
+			sub = "気力が足りない（%d）" % skill.cost
+		var title: String = skill.name + (" ★" if _can_awaken_from(member, skill_id) else "")
+		var accent: Variant = AWAKEN_COLOR if skill_id == last_choice else null
+		_add_menu_button(title, sub, _on_skill_chosen.bind(skill_id), usable, SKILL_BUTTON_SIZE, accent)
+	for item_id in data.items:
+		var item = data.items[item_id]
+		var count: int = progress.item_count(item_id)
+		var accent: Variant = AWAKEN_COLOR if item_id == last_choice else null
+		_add_menu_button("%s ×%d" % [item.name, count], "回復%d　道具" % item.heal,
+			_on_item_chosen.bind(item_id), count > 0, SKILL_BUTTON_SIZE, accent)
+
+
+## この技を使い続けると、まだ覚えていない技を閃くことがあるか
+func _can_awaken_from(member, skill_id: String) -> bool:
+	for v in GameData.data.derivations:
+		if v.from == skill_id and (v.family == "" or v.family == member.weapon_family) and not member.skills.has(v.to):
+			return true
+	return false
+
+
+## 2行のボタン（上に名前、下に小さく説明）。accent を渡すと縁取りする
+func _add_menu_button(title: String, sub: String, on_pressed: Callable, enabled: bool, min_size: Vector2, accent: Variant = null) -> void:
+	var button := Button.new()
+	button.custom_minimum_size = min_size
+	button.disabled = not enabled
+	button.pressed.connect(on_pressed)
+	if accent != null:
+		var style := StyleBoxFlat.new()
+		style.bg_color = Color(0.22, 0.22, 0.26)
+		style.set_corner_radius_all(4)
+		style.set_border_width_all(2)
+		style.border_color = accent
+		button.add_theme_stylebox_override("normal", style)
+	var box := VBoxContainer.new()
+	box.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	box.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.add_theme_constant_override("separation", 0)
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	button.add_child(box)
+	var top := Label.new()
+	top.text = title
+	top.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	top.add_theme_font_size_override("font_size", 16)
+	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(top)
+	var bottom := Label.new()
+	bottom.text = sub
+	bottom.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	bottom.add_theme_font_size_override("font_size", 11)
+	bottom.modulate = Color(1, 1, 1, 0.7)
+	bottom.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(bottom)
+	if not enabled:
+		box.modulate = Color(1, 1, 1, 0.45)
+	_command_box.add_child(button)
 
 
 func _on_skill_chosen(skill_id: String) -> void:
 	var member = battle.party[_member_index]
+	if GameData.data.skills[skill_id].target == "ally":
+		_choose_ally({"actor": member, "skill": skill_id})
+		return
 	_commands.append({"actor": member, "skill": skill_id, "target": _target_of(member)})
+	_next_member()
+
+
+func _on_item_chosen(item_id: String) -> void:
+	var member = battle.party[_member_index]
+	_choose_ally({"actor": member, "item": item_id})
+
+
+## 回復する味方を選ぶ。HPの割合が低い味方ほど先に並べ、HPを色で見せる
+func _choose_ally(command: Dictionary) -> void:
+	var data = GameData.data
+	var what: String = data.items[command["item"]].name if command.has("item") else data.skills[command["skill"]].name
+	_prompt.text = "%s を誰に使いますか" % what
+	_hide_targets()
+	_clear_targets()
+	var desc: String = data.items[command["item"]].desc if command.has("item") else data.skills[command["skill"]].desc
+	_set_info(desc)
+	_clear_buttons()
+	var allies: Array = battle.alive(battle.party)
+	allies.sort_custom(func(a, b): return float(a.hp) / a.max_hp < float(b.hp) / b.max_hp)
+	for ally in allies:
+		var chosen: Dictionary = command.duplicate()
+		chosen["target"] = ally
+		var ratio: float = float(ally.hp) / ally.max_hp
+		var accent: Variant = Color(0.95, 0.35, 0.3) if ratio < 0.25 else (Color(0.95, 0.8, 0.3) if ratio < 0.5 else null)
+		_add_menu_button(ally.name, "HP %d / %d" % [ally.hp, ally.max_hp], _on_ally_chosen.bind(chosen), true, ALLY_BUTTON_SIZE, accent)
+	_add_menu_button("戻る", "技を選び直す", _show_member_menu, true, ALLY_BUTTON_SIZE)
+
+
+func _on_ally_chosen(command: Dictionary) -> void:
+	_commands.append(command)
 	_next_member()
 
 
@@ -630,12 +799,21 @@ func _back() -> void:
 ## 気力が足りなければ攻撃に切り替える
 func _repeat_last() -> void:
 	_commands.clear()
+	var items_left: Dictionary = battle.progress.items.duplicate()
 	for member in battle.alive(battle.party):
-		var skill_id := "attack"
+		var command := {"actor": member, "skill": "attack", "target": _target_of(member)}
 		for c in _last_commands:
-			if c["actor"] == member and battle.can_use(member, c["skill"]):
-				skill_id = c["skill"]
-		_commands.append({"actor": member, "skill": skill_id, "target": _target_of(member)})
+			if c["actor"] != member:
+				continue
+			if c.has("item"):
+				# 道具は残っていれば同じ味方に（倒れていたら一番弱った味方に）
+				if int(items_left.get(c["item"], 0)) > 0:
+					items_left[c["item"]] = int(items_left[c["item"]]) - 1
+					command = {"actor": member, "item": c["item"], "target": c["target"]}
+			elif battle.can_use(member, c["skill"]):
+				var ally_skill: bool = GameData.data.skills[c["skill"]].target == "ally"
+				command = {"actor": member, "skill": c["skill"], "target": c["target"] if ally_skill else _target_of(member)}
+		_commands.append(command)
 	_finish_input()
 
 
@@ -663,20 +841,14 @@ func _refresh_info() -> void:
 		lines.append("%sの狙い: [b]%s[/b]（敵を押すと変わる）" % [member.name, target_name])
 	else:
 		lines.append("%sの狙い: [b]%s[/b]" % [member.name, target_name])
-	lines.append("気力 [color=#%s]%d / %d[/color]　攻撃は気力0、技は気力を使って強い" % [
+	lines.append("気力 [color=#%s]%d / %d[/color]　縁取りは前のターンに選んだ技" % [
 		INFO_COLOR.to_html(false), member.ki, member.max_ki])
 	var any_awaken := false
 	for skill_id in member.skills:
-		var skill = data.skills[skill_id]
-		var mark := ""
-		for v in data.derivations:
-			if v.from == skill_id and (v.family == "" or v.family == member.weapon_family) and not member.skills.has(v.to):
-				mark = " ★"
-				any_awaken = true
-		lines.append("・%s　威力%d　気力%d　%s%s" % [
-			skill.name, skill.power, skill.cost, CHAIN_SHORT.get(skill.chain, ""), mark])
+		if _can_awaken_from(member, skill_id):
+			any_awaken = true
 	if any_awaken:
-		lines.append("[color=#%s]★ 使い続けると新しい技を閃くことがある[/color]" % AWAKEN_COLOR.to_html(false))
+		lines.append("[color=#%s]★ の技は、使い続けると新しい技を閃くことがある[/color]" % AWAKEN_COLOR.to_html(false))
 	_set_info("\n".join(PackedStringArray(lines)))
 
 
@@ -743,6 +915,14 @@ func _show_event(ev: Dictionary) -> void:
 				_views[ev["actor"]].set_ki(ev["ki"])
 			_clear_targets()
 			var view = _views[ev["actor"]]
+			if ev.get("support", false):
+				# 回復: 踏み込まず、緑に光る
+				_hit = {}
+				view.glow_color = HEAL_COLOR
+				create_tween().tween_property(view, "glow", 0.0, 0.6).from(0.9)
+				Sfx.play("heal_cast")
+				_log_line("%s の %s → %s" % [ev["actor_name"], ev["skill_name"], ev["target_name"]])
+				return
 			if ev["target"] == "all":
 				# 全体攻撃: 相手側の生きている全員に印を付ける
 				var foes: Array = battle.enemies if battle.party.has(view.unit) else battle.party
@@ -813,6 +993,18 @@ func _show_event(ev: Dictionary) -> void:
 				_views[m.uid].set_ki(m.ki)
 		"battle_end":
 			_log_line("勝利！" if ev["outcome"] == "win" else "全滅した…")
+		"heal":
+			var heal_view = _views[ev["target"]]
+			heal_view.set_hp(ev["hp"])
+			heal_view.glow_color = HEAL_COLOR
+			create_tween().tween_property(heal_view, "glow", 0.0, 0.7).from(1.0)
+			_spawn_fx(heal_view.body_global_position() - global_position, "heal", HEAL_COLOR, 0.6, 1, 0.7)
+			_pop_heal(heal_view, ev["amount"])
+			Sfx.play("heal")
+			_log_line("[color=#%s]　%s の HP が %d 回復した[/color]" % [HEAL_COLOR.to_html(false), ev["target_name"], ev["amount"]])
+		"item_gain":
+			_item_gains.append(ev)
+			_log_line("%s を%dつ手に入れた（持っているのは%dつ）" % [ev["item_name"], ev["amount"], ev["total"]])
 		"growth":
 			_growth_items = ev["items"]
 			_show_banner("成長！", GROWTH_COLOR)

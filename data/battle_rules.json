@@ -30,5 +30,13 @@
   "enemy_weapon_per_lap": 1,
   "enemy_defense_per_lap": 0.5,
   "enemy_agility_per_lap": 0.5,
-  "growth_lose_scale": 0.5
+  "growth_lose_scale": 0.5,
+  "heal_spread": 0.1,
+  "item_start": {
+    "salve": 2
+  },
+  "item_gain_on_win": {
+    "salve": 1
+  },
+  "item_max": 3
 }

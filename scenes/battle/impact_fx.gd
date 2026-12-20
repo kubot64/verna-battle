@@ -8,6 +8,7 @@ extends Control
 ##   blunt : 横に広がる土ぼこりの輪と破片              … 鈍器
 ##   muzzle: 撃った側の小さな発射の光
 ##   beam  : 撃った側から当たった所まで伸びる光の筋（to までの線）
+##   heal  : 回復。やわらかい輪と、上へ昇る小さな十字
 ## strength（0〜1）が大きいほど大きく派手になる。
 
 var style := "strike"
@@ -56,6 +57,8 @@ func _draw() -> void:
 			_draw_muzzle()
 		"beam":
 			_draw_beam()
+		"heal":
+			_draw_heal()
 		_:
 			_draw_strike()
 
@@ -170,3 +173,14 @@ func _draw_beam() -> void:
 	var width := (6.0 + 10.0 * strength) * a
 	draw_line(Vector2.ZERO, to, _c(a * 0.6), width * 2.0)
 	draw_line(Vector2.ZERO, to, Color(1, 1, 1, a), maxf(width * 0.5, 1.0))
+
+
+func _draw_heal() -> void:
+	var a := 1.0 - progress
+	draw_arc(Vector2.ZERO, lerpf(14.0, 38.0, _ease()), 0.0, TAU, 32, _c(a * 0.7), 3.0)
+	for i in 5:
+		var x := (i - 2) * 11.0 + (_lengths[i % _lengths.size()] - 1.0) * 10.0
+		var y := 18.0 - 60.0 * progress * _lengths[i % _lengths.size()] - (i % 2) * 8.0
+		var r := 4.0
+		draw_line(Vector2(x - r, y), Vector2(x + r, y), _c(a), 2.5)
+		draw_line(Vector2(x, y - r), Vector2(x, y + r), _c(a), 2.5)

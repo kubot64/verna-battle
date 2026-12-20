@@ -16,6 +16,8 @@ class SkillDef:
 	## 当たったときの見た目と音（style: slash / strike / shot / bite / blunt、color、pitch、count、scale、beam）。
 	## 空なら、使った人の武器の系統で決める（「攻撃」など）
 	var hit: Dictionary = {}
+	## 回復の技（target が "ally"）の回復量の目安
+	var heal: int
 
 	static func from_dict(d: Dictionary) -> SkillDef:
 		var s := SkillDef.new()
@@ -28,6 +30,7 @@ class SkillDef:
 		s.chain = str(d.get("chain", "none"))
 		s.desc = str(d.get("desc", ""))
 		s.hit = d.get("hit", {})
+		s.heal = int(d.get("heal", 0))
 		return s
 
 
@@ -93,6 +96,22 @@ class EncounterDef:
 
 
 ## 開眼の派生。from の技を使ったとき、to の技を閃くことがある
+## 戦闘で使う道具（いまは回復の道具だけ）
+class ItemDef:
+	var id: String
+	var name: String
+	var heal: int
+	var desc: String
+
+	static func from_dict(d: Dictionary) -> ItemDef:
+		var it := ItemDef.new()
+		it.id = str(d["id"])
+		it.name = str(d.get("name", it.id))
+		it.heal = int(d.get("heal", 0))
+		it.desc = str(d.get("desc", ""))
+		return it
+
+
 class DerivationDef:
 	var from: String
 	var to: String

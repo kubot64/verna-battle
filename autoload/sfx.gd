@@ -107,6 +107,8 @@ func _ready() -> void:
 	_streams["shot"] = _make(0.32, _shot)
 	_streams["bite"] = _make(0.18, _bite)
 	_streams["thud"] = _make(0.3, _thud)
+	_streams["heal"] = _make(0.6, _heal)
+	_streams["heal_cast"] = _make(0.25, _heal_cast)
 	_streams["heavy"] = _make(0.34, _heavy)
 	_streams["chime"] = _make(0.5, _chime)
 	_streams["awaken"] = _make(0.8, _awaken)
@@ -243,3 +245,19 @@ func _thud(t: float, _length: float) -> float:
 	var body := sin(TAU * lerpf(95.0, 40.0, minf(t / 0.15, 1.0)) * t) * exp(-t * 11.0)
 	var dust := _rand() * exp(-t * 20.0) * 0.35
 	return clampf(body * 1.05 + dust, -0.95, 0.95)
+
+
+## 回復した音（やわらかく上がる三つの音）
+func _heal(t: float, _length: float) -> float:
+	var v := 0.0
+	var notes := [[0.0, 659.3], [0.09, 830.6], [0.18, 987.8]]
+	for n in notes:
+		if t >= n[0]:
+			var u: float = t - n[0]
+			v += sin(TAU * n[1] * u) * exp(-u * 7.0)
+	return v * 0.16
+
+
+## 回復を使う音（小さなきらめき）
+func _heal_cast(t: float, length: float) -> float:
+	return sin(TAU * lerpf(880.0, 1320.0, t / length) * t) * (1.0 - t / length) * 0.12

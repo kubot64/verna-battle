@@ -12,6 +12,8 @@ var enemies: Dictionary = {}
 var party: Array = []
 ## 敵の編成（Defs.EncounterDef）を並び順に
 var encounters: Array = []
+## 道具のID -> Defs.ItemDef
+var items: Dictionary = {}
 ## 開眼の派生表（Defs.DerivationDef）
 var derivations: Array = []
 ## 戦闘の数値ルール（防御の効き方、乱数の幅など）
@@ -24,6 +26,7 @@ func load_all(dir: String = "res://data") -> void:
 	party.clear()
 	encounters.clear()
 	derivations.clear()
+	items.clear()
 
 	for d in _read_array(dir + "/skills.json"):
 		var s: Defs.SkillDef = Defs.SkillDef.from_dict(d)
@@ -37,6 +40,9 @@ func load_all(dir: String = "res://data") -> void:
 		encounters.append(Defs.EncounterDef.from_dict(d))
 	for d in _read_array(dir + "/derivations.json"):
 		derivations.append(Defs.DerivationDef.from_dict(d))
+	for d in _read_array(dir + "/items.json"):
+		var it: Defs.ItemDef = Defs.ItemDef.from_dict(d)
+		items[it.id] = it
 	rules = _read_dict(dir + "/battle_rules.json")
 
 	_validate()
