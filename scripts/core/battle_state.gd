@@ -35,6 +35,8 @@ var outcome: int = Outcome.ONGOING
 var encounter_name: String = ""
 ## 連戦の何巡目か（0が1巡目）
 var lap: int = 0
+## 共鳴を先に判定した味方（uid -> つながったか）。_pull_resonance_partner が置く
+var _preroll: Dictionary = {}
 
 ## 連戦を通して残る味方の成長（覚えた技と熟練）
 var progress: PartyProgress
@@ -153,7 +155,9 @@ func resolve_turn(party_commands: Array) -> Array:
 
 	var spread: float = float(_data.rules.get("speed_spread", 0.2))
 	var order: Array = TurnOrder.order(party + enemies, _rng, spread)
-	for actor in order:
+	_preroll.clear()
+	while not order.is_empty():
+		var actor = order.pop_front()
 		if not commands.has(actor.uid):
 			continue
 		for cmd in commands[actor.uid]:
@@ -165,6 +169,8 @@ func resolve_turn(party_commands: Array) -> Array:
 				break
 		if outcome != Outcome.ONGOING:
 			break
+		if actor.side == Battler.SIDE_PARTY:
+			_pull_resonance_partner(order, commands)
 
 	if outcome != Outcome.ONGOING:
 		events.append({"type": "battle_end", "outcome": "win" if outcome == Outcome.WIN else "lose"})
@@ -410,6 +416,41 @@ func hits_taken_by(member) -> int:
 	return int(_hits_taken.get(member.uid, 0))
 
 
+## 共鳴が続けざまの連続攻撃になるよう、つながる味方を前へ引き寄せる。
+## まだ動いていない味方のうち、同じ敵を狙い、技の型がつながる者がいれば、ここで共鳴の判定をする。
+## つながったら、間にいる敵より先に、すぐ続けて行動させる（素早さの順を飛ばして畳みかける）。
+## 判定の結果は _preroll に置き、その味方が動くときの _update_chain がそれを使う（二度判定しない）。
+func _pull_resonance_partner(order: Array, commands: Dictionary) -> void:
+	if _chain.count <= 0:
+		return
+	for i in order.size():
+		var cand = order[i]
+		if cand.side != Battler.SIDE_PARTY or not cand.is_alive() or not commands.has(cand.uid):
+			continue
+		if _preroll.has(cand.uid):
+			continue
+		var cmd: Dictionary = commands[cand.uid][0]
+		if cmd.has("item"):
+			continue
+		var skill = _data.skills.get(cmd.get("skill", ""))
+		if skill == null or skill.target != "single":
+			continue
+		if cand.ki < skill.cost:
+			skill = _data.skills.get("attack")
+		var target = cmd.get("target")
+		if target == null or not target.is_alive() or target.uid != _chain.target_uid:
+			continue
+		if not Resonance.can_link(_chain, cand, skill, target):
+			continue
+		var breath: int = progress.get_breath(_chain.last_def_id, cand.def_id)
+		var linked: bool = _rng.randf() < Resonance.rate(breath, _data.rules)
+		_preroll[cand.uid] = linked
+		if linked:
+			order.remove_at(i)
+			order.push_front(cand)
+		return
+
+
 ## 共鳴の判定。この行動が直前の味方の技につながったら true を返す
 func _update_chain(actor, skill, target, events: Array) -> bool:
 	if actor.side != Battler.SIDE_PARTY:
@@ -420,9 +461,12 @@ func _update_chain(actor, skill, target, events: Array) -> bool:
 	if target == null:
 		_chain.reset()
 		return false
+	var rolled = _preroll.get(actor.uid)
+	_preroll.erase(actor.uid)
 	if Resonance.can_link(_chain, actor, skill, target):
 		var breath: int = progress.get_breath(_chain.last_def_id, actor.def_id)
-		if _rng.randf() < Resonance.rate(breath, _data.rules):
+		var linked: bool = rolled if rolled != null else _rng.randf() < Resonance.rate(breath, _data.rules)
+		if linked:
 			progress.add_breath(_chain.last_def_id, actor.def_id)
 			_chain.count += 1
 			_chain.last_type = skill.chain

@@ -35,6 +35,8 @@ const HEAL_COLOR := Color(0.5, 1.0, 0.65)
 ## 技のボタンの大きさ（2列に並べる）と、味方を選ぶボタンの大きさ（3列）
 const SKILL_BUTTON_SIZE := Vector2(184, 54)
 const ALLY_BUTTON_SIZE := Vector2(118, 54)
+## 「前回と同じ」「戻る」の段（技より少し低い）
+const TOOL_BUTTON_SIZE := Vector2(184, 42)
 ## 大ダメージの色。相手の最大HPの BIG_HIT_RATIO 以上を削ったら大ダメージとして強調する
 const BIG_HIT_COLOR := Color(1.0, 0.62, 0.2)
 const BIG_HIT_RATIO := 0.3
@@ -92,6 +94,8 @@ var _combo_total := 0
 var _hit: Dictionary = {}
 ## 直前に当たったダメージ（共鳴の合計の1つ目に使う）
 var _last_hit_amount := 0
+## いま表示している行動のすぐあとに共鳴が来るか（_run_turn が決める）
+var _link_next := false
 ## この戦闘で手に入れた道具（結果の画面で見せる）
 var _item_gains: Array = []
 ## この戦闘のあとで伸びた能力（結果の画面で見せる）
@@ -196,7 +200,8 @@ func _build_ui() -> void:
 	info_panel.add_child(_info)
 
 	_command_box = HFlowContainer.new()
-	_command_box.alignment = FlowContainer.ALIGNMENT_CENTER
+	# 左から詰めて並べる（1つだけ余った技も左の列にそろう）
+	_command_box.alignment = FlowContainer.ALIGNMENT_BEGIN
 	_command_box.add_theme_constant_override("h_separation", 8)
 	_command_box.add_theme_constant_override("v_separation", 8)
 	# 技のボタンが増えても戦闘の画面が上下に動かないよう、4段ぶんの高さを取っておく
@@ -427,7 +432,11 @@ func _pop_damage(view, amount: int, intensity: float, linked: bool, big: bool) -
 	add_child(label)
 	label.reset_size()
 	label.pivot_offset = label.size / 2.0
-	var start_pos: Vector2 = view.body_global_position() - global_position - label.size / 2.0 + Vector2(randf_range(-10, 10), -24)
+	var offset := Vector2(randf_range(-10, 10), -24)
+	if linked:
+		# 共鳴の数字は少しずつ上と左右にずらして積み上げる
+		offset = Vector2(18.0 * (1 if _combo_hits % 2 == 0 else -1), -24.0 - 14.0 * (_combo_hits - 1))
+	var start_pos: Vector2 = view.body_global_position() - global_position - label.size / 2.0 + offset
 	label.position = start_pos
 	label.scale = Vector2.ONE * (1.9 if big else 1.5)
 	var tween := create_tween()
@@ -492,10 +501,11 @@ func _cut_in(title: String, sub: String, color: Color, hold: float) -> void:
 
 ## 共鳴の連続ヒットを、敵の列と味方の列の間の右側に積み上げて見せる
 func _show_combo() -> void:
-	_combo_label.text = "%d HIT\n合計 %d" % [_combo_hits, _combo_total]
+	_combo_label.text = "%d連撃\n合計 %d" % [_combo_hits, _combo_total]
+	_combo_label.add_theme_font_size_override("font_size", 22 + 3 * mini(_combo_hits, 5))
 	_combo_label.reset_size()
-	# 閃き・共鳴の帯（_cut_in）のすぐ下に出す
-	var y: float = (size.y - 240.0) / 2.0 + 48.0 + 6.0
+	# 敵の列と味方の列のあいだ、右寄せに出す
+	var y: float = _enemy_row.get_global_rect().end.y - global_position.y + 2.0
 	_combo_label.position = Vector2(size.x - _combo_label.size.x - 14.0, y)
 	_combo_label.pivot_offset = Vector2(_combo_label.size.x, 0)
 	_combo_label.visible = true
@@ -504,8 +514,21 @@ func _show_combo() -> void:
 	tween.tween_property(_combo_label, "scale", Vector2.ONE, 0.15).from(Vector2.ONE * 1.5).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 
+## 共鳴が終わったら、合計を大きく弾ませてから消す
 func _hide_combo() -> void:
-	if _combo_hits > 0:
+	if _combo_hits >= 2:
+		_combo_label.text = "共鳴 %d連撃！\n合計 %d" % [_combo_hits, _combo_total]
+		_combo_label.reset_size()
+		_combo_label.position.x = size.x - _combo_label.size.x - 14.0
+		_combo_label.pivot_offset = Vector2(_combo_label.size.x, 0)
+		_flash(RESONANCE_COLOR, 0.3, 0.3)
+		_screen_shake(8.0, 0.25)
+		Sfx.play("chime", 1.4)
+		var tween := create_tween()
+		tween.tween_property(_combo_label, "scale", Vector2.ONE, 0.2).from(Vector2.ONE * 1.6).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		tween.tween_interval(0.5)
+		tween.tween_property(_combo_label, "modulate:a", 0.0, 0.3)
+	elif _combo_hits > 0:
 		create_tween().tween_property(_combo_label, "modulate:a", 0.0, 0.3)
 	_combo_hits = 0
 	_combo_total = 0
@@ -692,51 +715,49 @@ func _show_member_menu() -> void:
 	for c in _last_commands:
 		if c["actor"] == member:
 			last_choice = str(c.get("item", c.get("skill", "")))
-	var techniques: Array = []
-	var heals: Array = []
-	for skill_id in member.skills:
-		var skill = data.skills[skill_id]
-		if skill.target == "ally":
-			heals.append(skill_id)
-		elif skill_id != "attack":
-			techniques.append(skill_id)
 	var progress = battle.progress
-	techniques.sort_custom(func(a, b):
-		var ma: int = progress.get_mastery(member.def_id, a)
-		var mb: int = progress.get_mastery(member.def_id, b)
-		if ma != mb:
-			return ma > mb
-		return data.skills[a].power > data.skills[b].power)
-	var ordered: Array = techniques.duplicate()
-	if member.skills.has("attack"):
-		ordered.append("attack")
-	ordered.append_array(heals)
+	# 全員で位置をそろえる:
+	#   1段目 [前回と同じ] [戻る]（使えないときは押せないだけで、場所は空けておく）
+	#   2段目 [攻撃] [傷薬]
+	#   3段目から その味方の技を、覚えた順に（新しく閃いた技は後ろに足すので、前の技の位置は動かない）
+	var can_repeat: bool = _commands.is_empty() and not _last_commands.is_empty()
+	_add_menu_button("前回と同じ", "全員まとめて決める", _repeat_last, can_repeat, TOOL_BUTTON_SIZE, INFO_COLOR if can_repeat else null)
+	_add_menu_button("戻る", "ひとつ前の味方へ", _back, not _commands.is_empty(), TOOL_BUTTON_SIZE)
 
-	if _commands.is_empty() and not _last_commands.is_empty():
-		_add_menu_button("前回と同じ", "全員まとめて決める", _repeat_last, true, SKILL_BUTTON_SIZE, INFO_COLOR)
-	if not _commands.is_empty():
-		_add_menu_button("戻る", "ひとつ前の味方へ", _back, true, SKILL_BUTTON_SIZE)
-	for skill_id in ordered:
-		var skill = data.skills[skill_id]
-		var usable: bool = battle.can_use(member, skill_id)
-		var sub: String
-		if skill.target == "ally":
-			sub = "回復%d　気力%d" % [skill.heal, skill.cost]
-		elif skill.target == "all":
-			sub = "威力%d　気力%d　全体" % [skill.power, skill.cost]
-		else:
-			sub = "威力%d　気力%d　%s" % [skill.power, skill.cost, CHAIN_SHORT.get(skill.chain, "")]
-		if not usable:
-			sub = "気力が足りない（%d）" % skill.cost
-		var title: String = skill.name + (" ★" if _can_awaken_from(member, skill_id) else "")
-		var accent: Variant = AWAKEN_COLOR if skill_id == last_choice else null
-		_add_menu_button(title, sub, _on_skill_chosen.bind(skill_id), usable, SKILL_BUTTON_SIZE, accent)
-	for item_id in data.items:
-		var item = data.items[item_id]
-		var count: int = progress.item_count(item_id)
-		var accent: Variant = AWAKEN_COLOR if item_id == last_choice else null
-		_add_menu_button("%s ×%d" % [item.name, count], "回復%d　道具" % item.heal,
-			_on_item_chosen.bind(item_id), count > 0, SKILL_BUTTON_SIZE, accent)
+	var item_ids: Array = data.items.keys()
+	_add_skill_button(member, "attack", last_choice)
+	if not item_ids.is_empty():
+		_add_item_button(item_ids[0], last_choice)
+	for skill_id in member.skills:
+		if skill_id != "attack":
+			_add_skill_button(member, skill_id, last_choice)
+	for k in range(1, item_ids.size()):
+		_add_item_button(item_ids[k], last_choice)
+
+
+func _add_skill_button(member, skill_id: String, last_choice: String) -> void:
+	var skill = GameData.data.skills[skill_id]
+	var usable: bool = battle.can_use(member, skill_id)
+	var sub: String
+	if skill.target == "ally":
+		sub = "回復%d　気力%d" % [skill.heal, skill.cost]
+	elif skill.target == "all":
+		sub = "威力%d　気力%d　全体" % [skill.power, skill.cost]
+	else:
+		sub = "威力%d　気力%d　%s" % [skill.power, skill.cost, CHAIN_SHORT.get(skill.chain, "")]
+	if not usable:
+		sub = "気力が足りない（%d）" % skill.cost
+	var title: String = skill.name + (" ★" if _can_awaken_from(member, skill_id) else "")
+	var accent: Variant = AWAKEN_COLOR if skill_id == last_choice else null
+	_add_menu_button(title, sub, _on_skill_chosen.bind(skill_id), usable, SKILL_BUTTON_SIZE, accent)
+
+
+func _add_item_button(item_id: String, last_choice: String) -> void:
+	var item = GameData.data.items[item_id]
+	var count: int = battle.progress.item_count(item_id)
+	var accent: Variant = AWAKEN_COLOR if item_id == last_choice else null
+	_add_menu_button("%s ×%d" % [item.name, count], "回復%d　道具" % item.heal,
+		_on_item_chosen.bind(item_id), count > 0, SKILL_BUTTON_SIZE, accent)
 
 
 ## この技を使い続けると、まだ覚えていない技を閃くことがあるか
@@ -897,10 +918,18 @@ func _run_turn() -> void:
 	_prompt.text = ""
 	_last_commands = _commands.duplicate()
 	var events: Array = battle.resolve_turn(_commands)
-	for ev in events:
+	for i in events.size():
+		var ev: Dictionary = events[i]
+		# 次の行動が共鳴でつながるか（つながるなら間を詰めて畳みかける）
+		_link_next = i + 1 < events.size() and events[i + 1]["type"] == "resonance"
+		var link_soon: bool = i + 2 < events.size() and events[i + 1]["type"] == "action" and events[i + 2]["type"] == "resonance"
 		_show_event(ev)
-		await get_tree().create_timer(_delay_for(ev)).timeout
+		await get_tree().create_timer(_delay_for(ev, link_soon)).timeout
 		_banner.visible = false
+		# 共鳴の最後の一撃のあと: 合計を見せてから次へ
+		if ev["type"] == "damage" and ev.get("linked", false) and not link_soon and _combo_hits >= 2:
+			_hide_combo()
+			await get_tree().create_timer(0.75).timeout
 	_clear_targets()
 	_hide_combo()
 
@@ -911,8 +940,18 @@ func _run_turn() -> void:
 
 
 ## 出来事のあとの間。ダメージは当たった瞬間の止まり（ヒットストップ）のぶん長くする
-func _delay_for(ev: Dictionary) -> float:
+## 共鳴の最中（link_soon: すぐあとに共鳴でつながる行動が来る、_link_next: この行動が共鳴でつながる）は間を詰める
+func _delay_for(ev: Dictionary, link_soon: bool = false) -> float:
 	var base: float = DELAYS.get(ev["type"], 0.3)
+	match ev["type"]:
+		"action":
+			if _link_next:
+				base = 0.05
+		"resonance":
+			base = 0.3 if int(ev["count"]) == 2 else 0.04
+		"damage":
+			if ev.get("linked", false) or link_soon:
+				base = 0.18
 	if ev["type"] == "damage":
 		base += _hitstop(_intensity(ev)) * float(_hit.get("stop", 1.0))
 	return base
@@ -974,7 +1013,20 @@ func _show_event(ev: Dictionary) -> void:
 			var power: int = skill.power if skill != null else 10
 			_hit = _hit_profile(skill, view)
 			var tween := create_tween()
-			if _hit["style"] == "shot":
+			if _link_next:
+				# 共鳴でつながる一撃: 前の攻撃に間髪入れず、光の筋を残して飛びこむ
+				var from: Vector2 = view.body_global_position() - global_position
+				var to_view = _views.get(ev["target"])
+				if to_view != null:
+					var streak := _spawn_fx(from, "beam", RESONANCE_COLOR, 0.5, 1, 0.25)
+					streak.to = to_view.body_global_position() - global_position - from
+				view.glow_color = RESONANCE_COLOR
+				view.glow = 1.0
+				tween.tween_property(view, "lunge", 34.0, 0.05).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+				tween.tween_property(view, "lunge", 0.0, 0.18)
+				tween.parallel().tween_property(view, "glow", 0.0, 0.5)
+				Sfx.play("swing", 1.3 * _hit["pitch"], -2.0)
+			elif _hit["style"] == "shot":
 				# 銃は踏み込まず、撃った反動で少し下がり、銃口が光る
 				tween.tween_property(view, "lunge", -8.0, 0.05)
 				tween.tween_property(view, "lunge", 0.0, 0.2)
@@ -994,8 +1046,12 @@ func _show_event(ev: Dictionary) -> void:
 				var view = _views[uid]
 				view.glow_color = RESONANCE_COLOR
 				create_tween().tween_property(view, "glow", 0.0, 1.1).from(1.0)
-			_cut_in("共鳴 ×%d！" % ev["count"], "＋".join(PackedStringArray(ev["skill_names"])), RESONANCE_COLOR, 1.0)
-			_flash(RESONANCE_COLOR, 0.35, 0.3)
+			# 最初につながったときだけ帯を短く出し、あとは数を積み上げて畳みかける
+			if int(ev["count"]) == 2:
+				_cut_in("共鳴！", "＋".join(PackedStringArray(ev["skill_names"])), RESONANCE_COLOR, 0.35)
+				_flash(RESONANCE_COLOR, 0.35, 0.25)
+			else:
+				_flash(RESONANCE_COLOR, 0.2, 0.15)
 			Sfx.play("chime", 1.0 + 0.12 * (ev["count"] - 2))
 			# 連続ヒットの数え始め。1つ目は直前の当たり
 			if _combo_hits == 0:
