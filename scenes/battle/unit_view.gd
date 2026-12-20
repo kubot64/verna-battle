@@ -2,6 +2,9 @@ extends Control
 ## 戦闘画面の1体。形と色で敵味方を描き、名前とHPバーを添える。
 ## 画像は使わず、図形だけで描く。動き（揺れ・点滅・光）は値を Tween で動かして描き直す。
 
+## 押されたとき（敵を押して狙いを変えるのに使う）
+signal tapped(view)
+
 const VIEW_SIZE := Vector2(116, 146)
 const BODY_RADIUS := 30.0
 const BODY_CENTER_Y := 48.0
@@ -53,6 +56,17 @@ func setup(battler) -> void:
 	custom_minimum_size = VIEW_SIZE
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	queue_redraw()
+
+
+## 押せるようにする（敵だけ）
+func set_tappable(on: bool) -> void:
+	mouse_filter = Control.MOUSE_FILTER_STOP if on else Control.MOUSE_FILTER_IGNORE
+
+
+func _gui_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		tapped.emit(self)
+		accept_event()
 
 
 func set_hp(value: int) -> void:

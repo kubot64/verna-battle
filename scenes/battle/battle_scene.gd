@@ -22,13 +22,7 @@ const AWAKEN_COLOR := Color(1.0, 0.84, 0.3)
 const RESONANCE_COLOR := Color(0.4, 0.95, 1.0)
 ## ボタンの最小の大きさ（画面の基準は幅400）
 const BUTTON_MIN_SIZE := Vector2(110, 56)
-## 共鳴の型の説明
-const CHAIN_TEXT := {
-	"starter": "始動（共鳴の最初になる）",
-	"relay": "中継（前にも後ろにもつながる）",
-	"finisher": "締め（共鳴の最後になる）",
-	"none": "なし（共鳴しない）",
-}
+const CHAIN_SHORT := {"starter": "始動", "relay": "中継", "finisher": "締め", "none": ""}
 const INFO_COLOR := Color(0.55, 0.85, 1.0)
 
 var battle: BattleState
@@ -36,7 +30,11 @@ var battle: BattleState
 var _views: Dictionary = {}   # uid -> UnitView
 var _commands: Array = []
 var _member_index: int = -1
-var _pending_skill: String = ""
+## 前のターンの選択（「前回と同じ」に使う）
+var _last_commands: Array = []
+## 全員で狙う敵
+var _focus_uid: String = ""
+var _accepting_input := false
 
 var _enemy_row: HBoxContainer
 var _party_row: HBoxContainer
@@ -119,7 +117,7 @@ func _build_ui() -> void:
 	root.add_child(_command_box)
 
 	_log = RichTextLabel.new()
-	_log.custom_minimum_size = Vector2(0, 130)
+	_log.custom_minimum_size = Vector2(0, 100)
 	_log.scroll_following = true
 	_log.bbcode_enabled = true
 	_log.add_theme_font_size_override("normal_font_size", 14)
@@ -155,6 +153,9 @@ func _make_row() -> HBoxContainer:
 func _add_view(unit, row: HBoxContainer) -> void:
 	var view := UnitView.new()
 	view.setup(unit)
+	if row == _enemy_row:
+		view.set_tappable(true)
+		view.tapped.connect(_on_enemy_tapped)
 	row.add_child(view)
 	_views[unit.uid] = view
 
@@ -225,11 +226,52 @@ func _clear_targets() -> void:
 
 
 # --- コマンド入力 -------------------------------------------------------
+# 操作を減らすため、狙う敵は全員で1体（前の狙いを引き継ぎ、敵の図形を押すと変わる）。
+# 技を押せばその味方の行動が決まる。2ターン目からは「前回と同じ」で1回押すだけで済む。
 
 func _begin_command_input() -> void:
 	_commands.clear()
 	_member_index = -1
+	_ensure_focus()
 	_next_member()
+
+
+## 狙う敵を決める。前の狙いが生きていればそのまま、倒れていればHPが一番少ない敵
+func _ensure_focus() -> void:
+	var alive_enemies: Array = battle.alive(battle.enemies)
+	if alive_enemies.is_empty():
+		return
+	var keep := false
+	for e in alive_enemies:
+		if e.uid == _focus_uid:
+			keep = true
+	if not keep:
+		var weakest = alive_enemies[0]
+		for e in alive_enemies:
+			if e.hp < weakest.hp:
+				weakest = e
+		_focus_uid = weakest.uid
+	_show_focus()
+
+
+func _show_focus() -> void:
+	for key in _views:
+		_views[key].targeted = key == _focus_uid
+
+
+func _focus_target():
+	for e in battle.alive(battle.enemies):
+		if e.uid == _focus_uid:
+			return e
+	return null
+
+
+func _on_enemy_tapped(view) -> void:
+	if not _accepting_input or view.hp <= 0:
+		return
+	_focus_uid = view.unit.uid
+	_show_focus()
+	_refresh_info()
 
 
 ## 次の生きている味方のコマンド入力へ。全員選び終えたらターンを実行する
@@ -238,75 +280,94 @@ func _next_member() -> void:
 	while _member_index < battle.party.size() and not battle.party[_member_index].is_alive():
 		_member_index += 1
 	if _member_index >= battle.party.size():
-		_set_active("")
-		# ボタンの処理が終わってから実行する（_run_turn は途中で待ちが入るため）
-		_run_turn.call_deferred()
+		_finish_input()
 		return
 
 	var member = battle.party[_member_index]
+	_accepting_input = true
 	_set_active(member.uid)
-	_clear_targets()
-	_prompt.text = "%s の行動を選んでください" % member.name
-	_set_info(("[b]攻撃[/b]は気力を使わない基本の一撃。[b]技[/b]は気力を使うぶん威力が高く、共鳴の型を持つ。" +
-		"\n%s の気力: [color=#%s]%d / %d[/color]（ターンごとに1戻る）") % [
-		member.name, INFO_COLOR.to_html(false), member.ki, member.max_ki])
+	_prompt.text = "%s の技を選んでください" % member.name
+	_refresh_info()
 	_clear_buttons()
 	for skill_id in member.skills:
 		var skill = GameData.data.skills[skill_id]
 		var label: String = "%s\n気力 %d" % [skill.name, skill.cost]
 		_add_button(label, _on_skill_chosen.bind(skill_id), 15, battle.can_use(member, skill_id))
+	if _commands.is_empty() and not _last_commands.is_empty():
+		_add_button("前回と同じ", _repeat_last, 16)
+	if not _commands.is_empty():
+		_add_button("戻る", _back, 16)
 
 
 func _on_skill_chosen(skill_id: String) -> void:
-	_pending_skill = skill_id
-	var member = battle.party[_member_index]
-	_prompt.text = "%s: 狙う敵を選んでください" % member.name
-	_set_info(_skill_info(member, skill_id))
-	_clear_buttons()
-	for enemy in battle.alive(battle.enemies):
-		_add_button(enemy.name, _on_target_chosen.bind(enemy))
-	_add_button("戻る", _back_to_skills)
-
-
-func _back_to_skills() -> void:
-	_member_index -= 1
+	_commands.append({"actor": battle.party[_member_index], "skill": skill_id, "target": _focus_target()})
 	_next_member()
 
 
-## 選んだ技の説明。威力・気力・共鳴の型・閃きとのかかわりを短く並べる
-func _skill_info(member, skill_id: String) -> String:
-	var data = GameData.data
-	var skill = data.skills[skill_id]
-	var lines: Array[String] = []
-	lines.append("[b]%s[/b]　威力 %d　気力 %d（残り %d）" % [skill.name, skill.power, skill.cost, member.ki])
-	lines.append("型: %s" % CHAIN_TEXT.get(skill.chain, skill.chain))
-	if skill.desc != "":
-		lines.append(skill.desc)
-
-	var from_here: Array = []
-	var not_learned := 0
-	for v in data.derivations:
-		if v.from == skill_id and (v.family == "" or v.family == member.weapon_family):
-			from_here.append(v)
-			if not member.skills.has(v.to):
-				not_learned += 1
-	var awaken_text := "この技からは閃かない"
-	if not_learned > 0:
-		awaken_text = "あと%d回使うと、新しい技を閃くことがある" % maxi(
-			0, from_here[0].need_mastery - battle.progress.get_mastery(member.def_id, skill_id))
-		if from_here[0].need_mastery <= battle.progress.get_mastery(member.def_id, skill_id):
-			awaken_text = "使うたびに新しい技を閃くことがある（格上の敵ほど閃きやすい）"
-	elif not from_here.is_empty():
-		awaken_text = "この技から閃く技はもう覚えた"
-	lines.append("閃き: %s" % awaken_text)
-	lines.append("[color=#%s]同じ敵を続けて狙うと共鳴しやすい[/color]" % INFO_COLOR.to_html(false))
-	return "\n".join(PackedStringArray(lines))
+## ひとつ前の味方の選択を取り消して選び直す
+func _back() -> void:
+	if _commands.is_empty():
+		return
+	var last: Dictionary = _commands.pop_back()
+	_member_index = battle.party.find(last["actor"]) - 1
+	_next_member()
 
 
-func _on_target_chosen(target) -> void:
+## 前のターンと同じ技・同じ相手で全員が行動する。
+## 気力が足りなければ攻撃に、相手が倒れていれば今の狙いに切り替える
+func _repeat_last() -> void:
+	_commands.clear()
+	var focus = _focus_target()
+	for member in battle.alive(battle.party):
+		var skill_id := "attack"
+		var target = focus
+		for c in _last_commands:
+			if c["actor"] == member:
+				if battle.can_use(member, c["skill"]):
+					skill_id = c["skill"]
+				if c["target"] != null and c["target"].is_alive():
+					target = c["target"]
+		_commands.append({"actor": member, "skill": skill_id, "target": target})
+	_finish_input()
+
+
+func _finish_input() -> void:
+	_accepting_input = false
+	_set_active("")
 	_set_info("")
-	_commands.append({"actor": battle.party[_member_index], "skill": _pending_skill, "target": target})
-	_next_member()
+	_clear_buttons()
+	# ボタンの処理が終わってから実行する（_run_turn は途中で待ちが入るため）
+	_run_turn.call_deferred()
+
+
+## 狙い・気力・手持ちの技を短く並べる
+func _refresh_info() -> void:
+	if _member_index < 0 or _member_index >= battle.party.size():
+		return
+	var member = battle.party[_member_index]
+	var data = GameData.data
+	var target = _focus_target()
+	var lines: Array[String] = []
+	var target_name: String = target.name if target != null else "-"
+	if battle.alive(battle.enemies).size() > 1:
+		lines.append("狙い: [b]%s[/b]（敵の図形を押すと変わる）" % target_name)
+	else:
+		lines.append("狙い: [b]%s[/b]" % target_name)
+	lines.append("気力 [color=#%s]%d / %d[/color]　攻撃は気力0、技は気力を使って強い" % [
+		INFO_COLOR.to_html(false), member.ki, member.max_ki])
+	var any_awaken := false
+	for skill_id in member.skills:
+		var skill = data.skills[skill_id]
+		var mark := ""
+		for v in data.derivations:
+			if v.from == skill_id and (v.family == "" or v.family == member.weapon_family) and not member.skills.has(v.to):
+				mark = " ★"
+				any_awaken = true
+		lines.append("・%s　威力%d　気力%d　%s%s" % [
+			skill.name, skill.power, skill.cost, CHAIN_SHORT.get(skill.chain, ""), mark])
+	if any_awaken:
+		lines.append("[color=#%s]★ 使い続けると新しい技を閃くことがある[/color]" % AWAKEN_COLOR.to_html(false))
+	_set_info("\n".join(PackedStringArray(lines)))
 
 
 # --- ターンの実行と表示 -------------------------------------------------
@@ -314,6 +375,7 @@ func _on_target_chosen(target) -> void:
 func _run_turn() -> void:
 	_clear_buttons()
 	_prompt.text = ""
+	_last_commands = _commands.duplicate()
 	var events: Array = battle.resolve_turn(_commands)
 	for ev in events:
 		_show_event(ev)
