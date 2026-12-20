@@ -945,7 +945,8 @@ func _delay_for(ev: Dictionary, link_soon: bool = false) -> float:
 	var base: float = DELAYS.get(ev["type"], 0.3)
 	match ev["type"]:
 		"action":
-			if _link_next:
+			# 共鳴でつながる一撃と銃は、構えの間を置かずにすぐ当てる
+			if _link_next or (not ev.get("support", false) and _hit.get("style", "") == "shot"):
 				base = 0.05
 		"resonance":
 			base = 0.3 if int(ev["count"]) == 2 else 0.04
