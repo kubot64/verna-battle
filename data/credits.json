@@ -2,7 +2,7 @@
   "title": "Verna Battle",
   "subtitle": "港町ヴェルナの戦い（試作）",
   "sections": [
-    {"role": "企画", "names": ["（企画者の名前）"]},
+    {"role": "企画", "names": ["azurite"]},
     {"role": "プログラム", "names": ["Claude"]},
     {"role": "戦闘の仕組み", "names": ["（担当者の名前）"]},
     {"role": "ダンジョンと敵", "names": ["（担当者の名前）"]},
@@ -11,7 +11,9 @@
     {"role": "試遊", "names": ["（試遊した人の名前）"]},
     {"role": "文字", "names": ["Noto Sans JP（SIL Open Font License）"]},
     {"role": "ゲームエンジン", "names": ["Godot Engine（MIT License）"]},
-    {"role": "スペシャルサンクス", "names": ["ファイナルファンタジーV", "サガ フロンティア"]}
+    {"role": "スペシャルサンクス", "names": ["ファイナルファンタジーV", "サガ フロンティア"]},
+    {"role": "ディレクター", "names": ["azurite"]},
+    {"role": "プロデューサー", "names": ["azurite"]}
   ],
   "thanks": "遊んでくれて、ありがとう"
 }
