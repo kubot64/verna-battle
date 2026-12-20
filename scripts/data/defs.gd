@@ -11,6 +11,8 @@ class SkillDef:
 	var cost: int
 	var target: String
 	var chain: String
+	## 画面で見せる短い説明
+	var desc: String
 
 	static func from_dict(d: Dictionary) -> SkillDef:
 		var s := SkillDef.new()
@@ -21,6 +23,7 @@ class SkillDef:
 		s.cost = int(d.get("cost", 0))
 		s.target = str(d.get("target", "single"))
 		s.chain = str(d.get("chain", "none"))
+		s.desc = str(d.get("desc", ""))
 		return s
 
 
@@ -29,6 +32,8 @@ class UnitDef:
 	var id: String
 	var name: String
 	var max_hp: int
+	## 技に使う気力の最大値（敵は使わない）
+	var max_ki: int
 	var strength: int
 	var agility: int
 	var defense: int
@@ -49,6 +54,7 @@ class UnitDef:
 		u.id = str(d["id"])
 		u.name = str(d.get("name", u.id))
 		u.max_hp = int(d.get("max_hp", 1))
+		u.max_ki = int(d.get("max_ki", 0))
 		u.strength = int(d.get("strength", 0))
 		u.agility = int(d.get("agility", 0))
 		u.defense = int(d.get("defense", 0))

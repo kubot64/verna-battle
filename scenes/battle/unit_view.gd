@@ -2,7 +2,7 @@ extends Control
 ## 戦闘画面の1体。形と色で敵味方を描き、名前とHPバーを添える。
 ## 画像は使わず、図形だけで描く。動き（揺れ・点滅・光）は値を Tween で動かして描き直す。
 
-const VIEW_SIZE := Vector2(116, 132)
+const VIEW_SIZE := Vector2(116, 146)
 const BODY_RADIUS := 30.0
 const BODY_CENTER_Y := 48.0
 
@@ -10,6 +10,8 @@ const BODY_CENTER_Y := 48.0
 var unit
 var hp: int = 0
 var max_hp: int = 1
+var ki: int = 0
+var max_ki: int = 0
 
 ## コマンド入力中の味方に付ける白い輪
 var active := false:
@@ -46,6 +48,8 @@ func setup(battler) -> void:
 	unit = battler
 	hp = battler.hp
 	max_hp = maxi(battler.max_hp, 1)
+	ki = battler.ki
+	max_ki = battler.max_ki
 	custom_minimum_size = VIEW_SIZE
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	queue_redraw()
@@ -53,6 +57,11 @@ func setup(battler) -> void:
 
 func set_hp(value: int) -> void:
 	hp = value
+	queue_redraw()
+
+
+func set_ki(value: int) -> void:
+	ki = value
 	queue_redraw()
 
 
@@ -111,6 +120,17 @@ func _draw() -> void:
 		bar_color = Color(0.95, 0.8, 0.3)
 	draw_rect(Rect2(bar.position, Vector2(bar.size.x * ratio, bar.size.y)), bar_color)
 	draw_string(font, Vector2(0, 130), "%d / %d" % [hp, max_hp], HORIZONTAL_ALIGNMENT_CENTER, size.x, 12, Color(1, 1, 1, 0.75))
+
+	# 気力を小さな粒で見せる（光っている粒が残りの気力）
+	if max_ki > 0:
+		var gap := 12.0
+		var left := size.x / 2.0 - gap * (max_ki - 1) / 2.0
+		for i in max_ki:
+			var p := Vector2(left + gap * i, 140)
+			if i < ki and alive:
+				draw_circle(p, 4.0, Color(0.55, 0.85, 1.0))
+			else:
+				draw_arc(p, 3.5, 0.0, TAU, 16, Color(1, 1, 1, 0.35), 1.2)
 
 
 func _draw_body(center: Vector2, body: Color) -> void:

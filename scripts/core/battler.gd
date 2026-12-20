@@ -13,6 +13,9 @@ var side: int = SIDE_PARTY
 
 var max_hp: int
 var hp: int
+## 技に使う気力。戦闘の始めに満タン、ターンの終わりに少し戻る
+var max_ki: int = 0
+var ki: int = 0
 var strength: int
 var agility: int
 var defense: int

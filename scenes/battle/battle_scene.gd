@@ -16,11 +16,20 @@ const DELAYS := {
 	"awaken": 1.6,
 	"resonance": 1.2,
 	"battle_end": 0.4,
+	"ki_regen": 0.0,
 }
 const AWAKEN_COLOR := Color(1.0, 0.84, 0.3)
 const RESONANCE_COLOR := Color(0.4, 0.95, 1.0)
 ## ボタンの最小の大きさ（画面の基準は幅400）
-const BUTTON_MIN_SIZE := Vector2(110, 52)
+const BUTTON_MIN_SIZE := Vector2(110, 56)
+## 共鳴の型の説明
+const CHAIN_TEXT := {
+	"starter": "始動（共鳴の最初になる）",
+	"relay": "中継（前にも後ろにもつながる）",
+	"finisher": "締め（共鳴の最後になる）",
+	"none": "なし（共鳴しない）",
+}
+const INFO_COLOR := Color(0.55, 0.85, 1.0)
 
 var battle: BattleState
 
@@ -32,6 +41,7 @@ var _pending_skill: String = ""
 var _enemy_row: HBoxContainer
 var _party_row: HBoxContainer
 var _prompt: Label
+var _info: RichTextLabel
 var _command_box: HFlowContainer
 var _log: RichTextLabel
 var _banner: Label
@@ -82,6 +92,25 @@ func _build_ui() -> void:
 	_prompt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	root.add_child(_prompt)
 
+	# 技の説明（技を選ぶとき、狙う敵を選ぶときに出す）
+	var info_panel := PanelContainer.new()
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0, 0, 0, 0.35)
+	style.set_corner_radius_all(8)
+	style.content_margin_left = 12
+	style.content_margin_right = 12
+	style.content_margin_top = 8
+	style.content_margin_bottom = 8
+	info_panel.add_theme_stylebox_override("panel", style)
+	root.add_child(info_panel)
+	_info = RichTextLabel.new()
+	_info.bbcode_enabled = true
+	_info.fit_content = true
+	_info.scroll_active = false
+	_info.add_theme_font_size_override("normal_font_size", 15)
+	_info.add_theme_font_size_override("bold_font_size", 16)
+	info_panel.add_child(_info)
+
 	_command_box = HFlowContainer.new()
 	_command_box.alignment = FlowContainer.ALIGNMENT_CENTER
 	_command_box.add_theme_constant_override("h_separation", 8)
@@ -130,14 +159,20 @@ func _add_view(unit, row: HBoxContainer) -> void:
 	_views[unit.uid] = view
 
 
-func _add_button(text: String, on_pressed: Callable) -> void:
+func _add_button(text: String, on_pressed: Callable, font_size: int = 18, enabled: bool = true) -> void:
 	var button := Button.new()
 	button.text = text
 	# 指で押しやすい大きさにする（高さ48以上）
 	button.custom_minimum_size = BUTTON_MIN_SIZE
-	button.add_theme_font_size_override("font_size", 18)
+	button.add_theme_font_size_override("font_size", font_size)
+	button.disabled = not enabled
 	button.pressed.connect(on_pressed)
 	_command_box.add_child(button)
+
+
+func _set_info(bbcode: String) -> void:
+	_info.text = bbcode
+	_info.get_parent().visible = not bbcode.is_empty()
 
 
 func _clear_buttons() -> void:
@@ -211,23 +246,65 @@ func _next_member() -> void:
 	var member = battle.party[_member_index]
 	_set_active(member.uid)
 	_clear_targets()
-	_prompt.text = "%s の技を選んでください" % member.name
+	_prompt.text = "%s の行動を選んでください" % member.name
+	_set_info(("[b]攻撃[/b]は気力を使わない基本の一撃。[b]技[/b]は気力を使うぶん威力が高く、共鳴の型を持つ。" +
+		"\n%s の気力: [color=#%s]%d / %d[/color]（ターンごとに1戻る）") % [
+		member.name, INFO_COLOR.to_html(false), member.ki, member.max_ki])
 	_clear_buttons()
 	for skill_id in member.skills:
 		var skill = GameData.data.skills[skill_id]
-		_add_button(skill.name, _on_skill_chosen.bind(skill_id))
+		var label: String = "%s\n気力 %d" % [skill.name, skill.cost]
+		_add_button(label, _on_skill_chosen.bind(skill_id), 15, battle.can_use(member, skill_id))
 
 
 func _on_skill_chosen(skill_id: String) -> void:
 	_pending_skill = skill_id
 	var member = battle.party[_member_index]
-	_prompt.text = "%s: 狙う敵を選んでください（同じ敵を狙うと共鳴しやすい）" % member.name
+	_prompt.text = "%s: 狙う敵を選んでください" % member.name
+	_set_info(_skill_info(member, skill_id))
 	_clear_buttons()
 	for enemy in battle.alive(battle.enemies):
 		_add_button(enemy.name, _on_target_chosen.bind(enemy))
+	_add_button("戻る", _back_to_skills)
+
+
+func _back_to_skills() -> void:
+	_member_index -= 1
+	_next_member()
+
+
+## 選んだ技の説明。威力・気力・共鳴の型・閃きとのかかわりを短く並べる
+func _skill_info(member, skill_id: String) -> String:
+	var data = GameData.data
+	var skill = data.skills[skill_id]
+	var lines: Array[String] = []
+	lines.append("[b]%s[/b]　威力 %d　気力 %d（残り %d）" % [skill.name, skill.power, skill.cost, member.ki])
+	lines.append("型: %s" % CHAIN_TEXT.get(skill.chain, skill.chain))
+	if skill.desc != "":
+		lines.append(skill.desc)
+
+	var from_here: Array = []
+	var not_learned := 0
+	for v in data.derivations:
+		if v.from == skill_id and (v.family == "" or v.family == member.weapon_family):
+			from_here.append(v)
+			if not member.skills.has(v.to):
+				not_learned += 1
+	var awaken_text := "この技からは閃かない"
+	if not_learned > 0:
+		awaken_text = "あと%d回使うと、新しい技を閃くことがある" % maxi(
+			0, from_here[0].need_mastery - battle.progress.get_mastery(member.def_id, skill_id))
+		if from_here[0].need_mastery <= battle.progress.get_mastery(member.def_id, skill_id):
+			awaken_text = "使うたびに新しい技を閃くことがある（格上の敵ほど閃きやすい）"
+	elif not from_here.is_empty():
+		awaken_text = "この技から閃く技はもう覚えた"
+	lines.append("閃き: %s" % awaken_text)
+	lines.append("[color=#%s]同じ敵を続けて狙うと共鳴しやすい[/color]" % INFO_COLOR.to_html(false))
+	return "\n".join(PackedStringArray(lines))
 
 
 func _on_target_chosen(target) -> void:
+	_set_info("")
 	_commands.append({"actor": battle.party[_member_index], "skill": _pending_skill, "target": target})
 	_next_member()
 
@@ -262,6 +339,8 @@ func _show_event(ev: Dictionary) -> void:
 			_log_line("[color=#%s]★ %s は %s から %s を閃いた！[/color]" % [
 				AWAKEN_COLOR.to_html(false), ev["actor_name"], ev["from_name"], ev["skill_name"]])
 		"action":
+			if ev.has("ki") and _views.has(ev["actor"]):
+				_views[ev["actor"]].set_ki(ev["ki"])
 			_clear_targets()
 			_views[ev["target"]].targeted = true
 			var view = _views[ev["actor"]]
@@ -288,6 +367,9 @@ func _show_event(ev: Dictionary) -> void:
 		"down":
 			_views[ev["target"]].set_hp(0)
 			_log_line("　%s は倒れた" % ev["target_name"])
+		"ki_regen":
+			for m in battle.party:
+				_views[m.uid].set_ki(m.ki)
 		"battle_end":
 			_log_line("勝利！" if ev["outcome"] == "win" else "全滅した…")
 
@@ -295,5 +377,6 @@ func _show_event(ev: Dictionary) -> void:
 func _show_result() -> void:
 	var won := battle.outcome == BattleState.Outcome.WIN
 	_prompt.text = "勝利しました" if won else "全滅しました"
+	_set_info("")
 	_clear_buttons()
 	_add_button("次の戦闘へ", func(): battle_finished.emit(won))

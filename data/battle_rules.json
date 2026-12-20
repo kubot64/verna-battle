@@ -11,5 +11,6 @@
   "resonance_per_breath": 0.05,
   "resonance_max_rate": 0.9,
   "resonance_power": 1.2,
-  "resonance_break_on_enemy": false
+  "resonance_break_on_enemy": false,
+  "ki_regen_per_turn": 1
 }

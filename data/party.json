@@ -1,5 +1,5 @@
 [
-  {"id": "courier", "name": "運び屋", "weapon_family": "sword", "rank": 2, "shape": "circle", "color": "#3cc8b4", "max_hp": 120, "strength": 12, "agility": 11, "defense": 6, "weapon_atk": 8, "skills": ["attack", "step_slash"]},
-  {"id": "brawler", "name": "拳士", "weapon_family": "martial", "rank": 2, "shape": "circle", "color": "#f0913c", "max_hp": 110, "strength": 13, "agility": 13, "defense": 5, "weapon_atk": 4, "skills": ["attack", "palm_strike"]},
-  {"id": "gunner", "name": "銃士", "weapon_family": "gun", "rank": 2, "shape": "circle", "color": "#5a8cf0", "max_hp": 95, "strength": 10, "agility": 10, "defense": 4, "weapon_atk": 12, "skills": ["attack", "aimed_shot"]}
+  {"id": "courier", "name": "運び屋", "weapon_family": "sword", "rank": 2, "shape": "circle", "color": "#3cc8b4", "max_ki": 6, "max_hp": 120, "strength": 12, "agility": 11, "defense": 6, "weapon_atk": 8, "skills": ["attack", "step_slash"]},
+  {"id": "brawler", "name": "拳士", "weapon_family": "martial", "rank": 2, "shape": "circle", "color": "#f0913c", "max_ki": 6, "max_hp": 110, "strength": 13, "agility": 13, "defense": 5, "weapon_atk": 4, "skills": ["attack", "palm_strike"]},
+  {"id": "gunner", "name": "銃士", "weapon_family": "gun", "rank": 2, "shape": "circle", "color": "#5a8cf0", "max_ki": 6, "max_hp": 95, "strength": 10, "agility": 10, "defense": 4, "weapon_atk": 12, "skills": ["attack", "aimed_shot"]}
 ]

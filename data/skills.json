@@ -1,16 +1,16 @@
 [
-  {"id": "attack", "name": "攻撃", "family": "none", "power": 10, "cost": 0, "target": "single", "chain": "relay"},
-  {"id": "step_slash", "name": "踏み込み斬り", "family": "sword", "power": 16, "cost": 2, "target": "single", "chain": "starter"},
-  {"id": "palm_strike", "name": "掌底", "family": "martial", "power": 14, "cost": 1, "target": "single", "chain": "relay"},
-  {"id": "aimed_shot", "name": "狙い撃ち", "family": "gun", "power": 18, "cost": 2, "target": "single", "chain": "finisher"},
+  {"id": "attack", "name": "攻撃", "family": "none", "power": 10, "cost": 0, "target": "single", "chain": "relay", "desc": "武器でふつうに攻撃する。気力を使わないので毎ターン出せる。使い続けると、武器に合った技を閃くことがある。"},
+  {"id": "step_slash", "name": "踏み込み斬り", "family": "sword", "power": 16, "cost": 2, "target": "single", "chain": "starter", "desc": "一歩踏み込んで斬る。共鳴の最初の一撃に向く。"},
+  {"id": "palm_strike", "name": "掌底", "family": "martial", "power": 14, "cost": 1, "target": "single", "chain": "relay", "desc": "手のひらで打つ。軽い技で、共鳴の途中に入れやすい。"},
+  {"id": "aimed_shot", "name": "狙い撃ち", "family": "gun", "power": 18, "cost": 2, "target": "single", "chain": "finisher", "desc": "よく狙って撃つ。共鳴の最後を締める一撃に向く。"},
 
-  {"id": "gull_slash", "name": "鴎斬り", "family": "sword", "power": 20, "cost": 2, "target": "single", "chain": "starter"},
-  {"id": "tide_cleave", "name": "潮割り", "family": "sword", "power": 28, "cost": 4, "target": "single", "chain": "finisher"},
-  {"id": "pier_kick", "name": "波止場蹴り", "family": "martial", "power": 18, "cost": 1, "target": "single", "chain": "starter"},
-  {"id": "anchor_palm", "name": "錨掌", "family": "martial", "power": 26, "cost": 3, "target": "single", "chain": "relay"},
-  {"id": "spark_shot", "name": "火花撃ち", "family": "gun", "power": 20, "cost": 2, "target": "single", "chain": "relay"},
-  {"id": "beacon_shot", "name": "灯台撃ち", "family": "gun", "power": 30, "cost": 4, "target": "single", "chain": "finisher"},
+  {"id": "gull_slash", "name": "鴎斬り", "family": "sword", "power": 20, "cost": 2, "target": "single", "chain": "starter", "desc": "鴎が水面をかすめるように素早く斬る。"},
+  {"id": "tide_cleave", "name": "潮割り", "family": "sword", "power": 28, "cost": 4, "target": "single", "chain": "finisher", "desc": "潮を割るような重い一撃。共鳴の締めに向く。"},
+  {"id": "pier_kick", "name": "波止場蹴り", "family": "martial", "power": 18, "cost": 1, "target": "single", "chain": "starter", "desc": "波止場の杭を蹴るように、低く鋭く蹴る。"},
+  {"id": "anchor_palm", "name": "錨掌", "family": "martial", "power": 26, "cost": 3, "target": "single", "chain": "relay", "desc": "錨を落とすように、重い掌を打ち込む。"},
+  {"id": "spark_shot", "name": "火花撃ち", "family": "gun", "power": 20, "cost": 2, "target": "single", "chain": "relay", "desc": "火花を散らして連射する。共鳴の途中に入れやすい。"},
+  {"id": "beacon_shot", "name": "灯台撃ち", "family": "gun", "power": 30, "cost": 4, "target": "single", "chain": "finisher", "desc": "灯台の光のように、まっすぐ遠くまで届く一撃。"},
 
-  {"id": "bite", "name": "噛みつき", "family": "beast", "power": 12, "cost": 0, "target": "single", "chain": "none"},
-  {"id": "club", "name": "棍棒", "family": "none", "power": 14, "cost": 0, "target": "single", "chain": "none"}
+  {"id": "bite", "name": "噛みつき", "family": "beast", "power": 12, "cost": 0, "target": "single", "chain": "none", "desc": "かみつく。"},
+  {"id": "club", "name": "棍棒", "family": "none", "power": 14, "cost": 0, "target": "single", "chain": "none", "desc": "棍棒で殴る。"}
 ]
