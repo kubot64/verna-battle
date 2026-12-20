@@ -41,5 +41,10 @@
   "item_max": 3,
   "dungeon_rest_heal": 0.3,
   "dungeon_revive_ratio": 0.25,
-  "dungeon_boss_rest_heal": 0.5
+  "dungeon_boss_rest_heal": 0.5,
+  "attack_names": {
+    "sword": "斬りつけ",
+    "martial": "拳打ち",
+    "gun": "早撃ち"
+  }
 }

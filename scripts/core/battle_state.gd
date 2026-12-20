@@ -197,6 +197,15 @@ func resolve_turn(party_commands: Array) -> Array:
 	return events
 
 
+## 画面に出す技の名前。「攻撃」は武器の系統ごとに呼び名を変える（battle_rules.json の attack_names）
+func skill_name(actor, skill) -> String:
+	if skill.id == "attack":
+		var names: Dictionary = _data.rules.get("attack_names", {})
+		if names.has(actor.weapon_family):
+			return str(names[actor.weapon_family])
+	return skill.name
+
+
 ## 味方がいまこの技を使えるか（気力が足りるか）
 func can_use(member, skill_id: String) -> bool:
 	var skill = _data.skills.get(skill_id)
@@ -298,7 +307,7 @@ func _execute(cmd: Dictionary, events: Array) -> void:
 			events.append({
 				"type": "awaken",
 				"actor": actor.uid, "actor_name": actor.name,
-				"from_name": skill.name,
+				"from_name": skill_name(actor, skill),
 				"skill": new_skill.id, "skill_name": new_skill.name,
 			})
 			skill = new_skill
@@ -313,7 +322,7 @@ func _execute(cmd: Dictionary, events: Array) -> void:
 		events.append({
 			"type": "action",
 			"actor": actor.uid, "actor_name": actor.name,
-			"skill": skill.id, "skill_name": skill.name,
+			"skill": skill.id, "skill_name": skill_name(actor, skill),
 			"target": "all", "target_name": "味方全員" if actor.side == Battler.SIDE_ENEMY else "敵全員",
 			"ki": actor.ki,
 		})
@@ -325,7 +334,7 @@ func _execute(cmd: Dictionary, events: Array) -> void:
 	events.append({
 		"type": "action",
 		"actor": actor.uid, "actor_name": actor.name,
-		"skill": skill.id, "skill_name": skill.name,
+		"skill": skill.id, "skill_name": skill_name(actor, skill),
 		"target": target.uid, "target_name": target.name,
 		"ki": actor.ki,
 	})
@@ -346,7 +355,7 @@ func _use_heal_skill(actor, skill, target, events: Array) -> void:
 	events.append({
 		"type": "action", "support": true,
 		"actor": actor.uid, "actor_name": actor.name,
-		"skill": skill.id, "skill_name": skill.name,
+		"skill": skill.id, "skill_name": skill_name(actor, skill),
 		"target": target.uid, "target_name": target.name,
 		"ki": actor.ki,
 	})
@@ -473,7 +482,7 @@ func _update_chain(actor, skill, target, events: Array) -> bool:
 			_chain.last_def_id = actor.def_id
 			_chain.actor_uids.append(actor.uid)
 			_chain.actor_names.append(actor.name)
-			_chain.skill_names.append(skill.name)
+			_chain.skill_names.append(skill_name(actor, skill))
 			events.append({
 				"type": "resonance",
 				"count": _chain.count,
@@ -485,7 +494,7 @@ func _update_chain(actor, skill, target, events: Array) -> bool:
 			return true
 
 	# つながらなかったら、この行動から新しく始める
-	_chain.start(actor, skill, target)
+	_chain.start(actor, skill, target, skill_name(actor, skill))
 	return false
 
 

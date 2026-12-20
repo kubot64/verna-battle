@@ -747,7 +747,7 @@ func _add_skill_button(member, skill_id: String, last_choice: String) -> void:
 		sub = "威力%d　気力%d　%s" % [skill.power, skill.cost, CHAIN_SHORT.get(skill.chain, "")]
 	if not usable:
 		sub = "気力が足りない（%d）" % skill.cost
-	var title: String = skill.name + (" ★" if _can_awaken_from(member, skill_id) else "")
+	var title: String = battle.skill_name(member, skill) + (" ★" if _can_awaken_from(member, skill_id) else "")
 	var accent: Variant = AWAKEN_COLOR if skill_id == last_choice else null
 	_add_menu_button(title, sub, _on_skill_chosen.bind(skill_id), usable, SKILL_BUTTON_SIZE, accent)
 

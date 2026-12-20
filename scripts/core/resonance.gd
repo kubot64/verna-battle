@@ -30,7 +30,7 @@ class Chain:
 		skill_names.clear()
 
 	## この行動から新しく共鳴を始める（つながる相手を待つ状態にする）
-	func start(actor, skill, target) -> void:
+	func start(actor, skill, target, display_name: String = "") -> void:
 		reset()
 		target_uid = target.uid
 		last_type = skill.chain
@@ -38,7 +38,7 @@ class Chain:
 		count = 1
 		actor_uids.append(actor.uid)
 		actor_names.append(actor.name)
-		skill_names.append(skill.name)
+		skill_names.append(display_name if display_name != "" else skill.name)
 
 
 ## この行動が、続いている共鳴につながる形かどうか
