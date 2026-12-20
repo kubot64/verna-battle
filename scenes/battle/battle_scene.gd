@@ -1027,11 +1027,9 @@ func _show_event(ev: Dictionary) -> void:
 				tween.parallel().tween_property(view, "glow", 0.0, 0.5)
 				Sfx.play("swing", 1.3 * _hit["pitch"], -2.0)
 			elif _hit["style"] == "shot":
-				# 銃は踏み込まず、撃った反動で少し下がり、銃口が光る
+				# 銃は踏み込まず、撃った反動で少し下がる（撃つ側には光を出さない）
 				tween.tween_property(view, "lunge", -8.0, 0.05)
 				tween.tween_property(view, "lunge", 0.0, 0.2)
-				var dir := -1.0 if battle.party.has(view.unit) else 1.0
-				_spawn_fx(view.body_global_position() - global_position + Vector2(0, dir * 30.0), "muzzle", _hit["color"], 0.4, 1, 0.18)
 				Sfx.play("shot", _hit["pitch"] * randf_range(0.95, 1.05), -2.0)
 			else:
 				# 技が強いほど大きく振りかぶって踏み込む
