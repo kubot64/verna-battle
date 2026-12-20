@@ -1,6 +1,11 @@
 extends Node
 ## 効果音。音の素材は使わず、起動時に波形を計算して作る。
-## iPhone の Safari は、画面を一度押すまで音が出ない（最初のコマンドを押せば鳴り始める）。
+##
+## Web版（とくに iPhone の Safari）では Godot の音声を通さず、ブラウザの Web Audio で直接鳴らす。
+## - Safari は、画面を押したその瞬間の処理の中で AudioContext を始めないと音が出ない。
+##   Godot の入力処理はその瞬間より後に動くので、ページ側（JavaScript）で押下を受けて始める。
+## - iOS 17 以降は navigator.audioSession を "playback" にして、消音スイッチがオンでも鳴るようにする。
+##   それより古い iOS では、消音スイッチがオンだと鳴らない。
 
 const RATE := 22050
 
@@ -10,26 +15,116 @@ var _players: Array[AudioStreamPlayer] = []
 var _next := 0
 ## 戦闘の乱数（RunState.rng）は使わない。効果音で戦闘の結果が変わらないように
 var _noise := RandomNumberGenerator.new()
+## Web版で音を鳴らすページ側の窓口（Web以外では null）
+var _web = null
+
+const WEB_AUDIO_JS := """
+(function () {
+	if (window.vernaSfx) { return; }
+	var S = { ctx: null, buffers: {}, pending: {} };
+	function setSession() {
+		try { if (navigator.audioSession) { navigator.audioSession.type = 'playback'; } } catch (e) {}
+	}
+	function build(name) {
+		var p = S.pending[name];
+		var buf = S.ctx.createBuffer(1, p.data.length, p.rate);
+		buf.getChannelData(0).set(p.data);
+		S.buffers[name] = buf;
+	}
+	function ensure() {
+		if (!S.ctx) {
+			var C = window.AudioContext || window.webkitAudioContext;
+			if (!C) { return null; }
+			setSession();
+			S.ctx = new C();
+			for (var k in S.pending) { build(k); }
+		}
+		return S.ctx;
+	}
+	function unlock() {
+		var ctx = ensure();
+		if (!ctx) { return; }
+		if (ctx.state !== 'running') {
+			setSession();
+			ctx.resume();
+			var b = ctx.createBuffer(1, 1, 22050);
+			var src = ctx.createBufferSource();
+			src.buffer = b;
+			src.connect(ctx.destination);
+			src.start(0);
+		}
+	}
+	['touchstart', 'touchend', 'pointerdown', 'pointerup', 'mousedown', 'keydown', 'click'].forEach(function (ev) {
+		document.addEventListener(ev, unlock, { capture: true, passive: true });
+	});
+	S.add = function (name, b64, rate) {
+		var bin = atob(b64);
+		var n = bin.length >> 1;
+		var f = new Float32Array(n);
+		for (var i = 0; i < n; i++) {
+			var v = bin.charCodeAt(2 * i) | (bin.charCodeAt(2 * i + 1) << 8);
+			if (v >= 32768) { v -= 65536; }
+			f[i] = v / 32768;
+		}
+		S.pending[name] = { data: f, rate: rate };
+		if (S.ctx) { build(name); }
+	};
+	S.play = function (name, rate, gain) {
+		var ctx = S.ctx;
+		if (!ctx || ctx.state !== 'running') { return; }
+		var buf = S.buffers[name];
+		if (!buf) { return; }
+		var src = ctx.createBufferSource();
+		src.buffer = buf;
+		src.playbackRate.value = rate;
+		var g = ctx.createGain();
+		g.gain.value = gain;
+		src.connect(g);
+		g.connect(ctx.destination);
+		src.start(0);
+	};
+	S.state = function () { return S.ctx ? S.ctx.state : 'none'; };
+	setSession();
+	window.vernaSfx = S;
+})();
+"""
 
 
 func _ready() -> void:
 	_noise.seed = 12345
-	for i in 10:
-		var p := AudioStreamPlayer.new()
-		add_child(p)
-		_players.append(p)
+	if OS.has_feature("web"):
+		JavaScriptBridge.eval(WEB_AUDIO_JS, true)
+		_web = JavaScriptBridge.get_interface("vernaSfx")
+	else:
+		for i in 10:
+			var p := AudioStreamPlayer.new()
+			add_child(p)
+			_players.append(p)
 	_streams["swing"] = _make(0.10, _swing)
 	_streams["hit"] = _make(0.16, _hit)
+	_streams["slash"] = _make(0.22, _slash)
+	_streams["punch"] = _make(0.22, _punch)
+	_streams["shot"] = _make(0.32, _shot)
+	_streams["bite"] = _make(0.18, _bite)
+	_streams["thud"] = _make(0.3, _thud)
 	_streams["heavy"] = _make(0.34, _heavy)
 	_streams["chime"] = _make(0.5, _chime)
 	_streams["awaken"] = _make(0.8, _awaken)
 	_streams["down"] = _make(0.4, _down)
 	_streams["charge"] = _make(0.35, _charge)
+	if _web != null:
+		for sound in _streams:
+			_web.add(sound, Marshalls.raw_to_base64(_streams[sound].data), RATE)
 
 
 ## name の音を鳴らす。pitch で高さ、volume_db で大きさを変える
 func play(sound: String, pitch: float = 1.0, volume_db: float = 0.0) -> void:
 	if not enabled or not _streams.has(sound):
+		return
+	if _web != null:
+		_web.play(sound, pitch, db_to_linear(volume_db))
+		return
+	if _players.is_empty():
 		return
 	var p := _players[_next]
 	_next = (_next + 1) % _players.size()
@@ -108,3 +203,43 @@ func _down(t: float, length: float) -> float:
 func _charge(t: float, length: float) -> float:
 	var freq := lerpf(90.0, 260.0, t / length)
 	return sin(TAU * freq * t) * (t / length) * 0.35 + _rand() * 0.05 * (t / length)
+
+
+## 刃物の音（高く鋭いこすれと、金属の響き）
+func _slash(t: float, _length: float) -> float:
+	var hiss := _rand() * exp(-t * 30.0) * (0.5 + 0.5 * sin(TAU * 3000.0 * t))
+	var ring := sin(TAU * lerpf(2400.0, 1700.0, minf(t / 0.1, 1.0)) * t) * exp(-t * 18.0)
+	return hiss * 0.45 + ring * 0.22
+
+
+## 拳や蹴りの音（詰まった低い打撃音）
+func _punch(t: float, _length: float) -> float:
+	var freq := lerpf(170.0, 55.0, minf(t / 0.06, 1.0))
+	var body := sin(TAU * freq * t) * exp(-t * 26.0)
+	var smack := _rand() * exp(-t * 90.0)
+	return clampf(body * 0.95 + smack * 0.5, -0.95, 0.95)
+
+
+## 銃の音（乾いた破裂と、短い響き）
+func _shot(t: float, _length: float) -> float:
+	var crack := _rand() * exp(-t * 70.0)
+	var boom := sin(TAU * lerpf(110.0, 60.0, minf(t / 0.1, 1.0)) * t) * exp(-t * 14.0)
+	var tail := _rand() * exp(-t * 9.0) * 0.12
+	return clampf(crack * 0.8 + boom * 0.6 + tail, -0.95, 0.95)
+
+
+## かみつく音（短い二度の噛み合わせ）
+func _bite(t: float, _length: float) -> float:
+	var v := 0.0
+	for start in [0.0, 0.07]:
+		if t >= start:
+			var u: float = t - start
+			v += (_rand() * 0.6 + sin(TAU * 900.0 * u) * 0.4) * exp(-u * 60.0)
+	return v * 0.6
+
+
+## 鈍器の音（重く鈍い打撃と、ほこりっぽい雑音）
+func _thud(t: float, _length: float) -> float:
+	var body := sin(TAU * lerpf(95.0, 40.0, minf(t / 0.15, 1.0)) * t) * exp(-t * 11.0)
+	var dust := _rand() * exp(-t * 20.0) * 0.35
+	return clampf(body * 1.05 + dust, -0.95, 0.95)

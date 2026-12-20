@@ -27,8 +27,8 @@ func _draw() -> void:
 		var b: Vector2 = p["to"].body_global_position() - global_position
 		var dir := (b - a).normalized()
 		# 味方の体の縁から、敵の名前とHPの下まで引く（文字に重ねない）
-		a += dir * 40.0
-		b -= dir * 92.0
+		a += dir * 30.0
+		b -= dir * 80.0
 		var c: Color = p["color"]
 		var active: bool = p["active"]
 		c.a = 0.95 if active else 0.45

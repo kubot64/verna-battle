@@ -13,6 +13,9 @@ class SkillDef:
 	var chain: String
 	## 画面で見せる短い説明
 	var desc: String
+	## 当たったときの見た目と音（style: slash / strike / shot / bite / blunt、color、pitch、count、scale、beam）。
+	## 空なら、使った人の武器の系統で決める（「攻撃」など）
+	var hit: Dictionary = {}
 
 	static func from_dict(d: Dictionary) -> SkillDef:
 		var s := SkillDef.new()
@@ -24,6 +27,7 @@ class SkillDef:
 		s.target = str(d.get("target", "single"))
 		s.chain = str(d.get("chain", "none"))
 		s.desc = str(d.get("desc", ""))
+		s.hit = d.get("hit", {})
 		return s
 
 
@@ -38,7 +42,7 @@ class UnitDef:
 	var agility: int
 	var defense: int
 	var weapon_atk: int
-	## 武器の系統（sword / martial / gun など）。開眼の派生を絞るのに使う
+	## 武器の系統（sword / martial / gun、敵は blunt / beast）。開眼の派生を絞るのと、当たったときの見た目に使う
 	var weapon_family: String
 	## 強さの格。開眼のしやすさを決める（格上の敵ほど閃きやすい）
 	var rank: int

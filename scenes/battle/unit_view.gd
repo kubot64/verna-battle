@@ -5,9 +5,9 @@ extends Control
 ## 押されたとき（敵を押して狙いを変えるのに使う）
 signal tapped(view)
 
-const VIEW_SIZE := Vector2(116, 146)
-const BODY_RADIUS := 30.0
-const BODY_CENTER_Y := 48.0
+const VIEW_SIZE := Vector2(96, 118)
+const BODY_RADIUS := 22.0
+const BODY_CENTER_Y := 34.0
 
 ## 計算側の Battler（名前、味方か敵か、形と色を読む）
 var unit
@@ -55,7 +55,7 @@ var shake_scale := 1.0
 
 
 ## 4体以上並ぶときは幅を詰める（スマホの幅に収めるため）
-const COMPACT_WIDTH := 88.0
+const COMPACT_WIDTH := 80.0
 var compact := false
 
 
@@ -122,24 +122,24 @@ func _draw() -> void:
 
 	# 目を付けて、ただの図形よりキャラクターらしくする
 	if alive:
-		var eye_y := -4.0 if unit.shape != "triangle" else -10.0
-		draw_circle(center + Vector2(-9, eye_y), 4.0, Color(0, 0, 0, 0.75))
-		draw_circle(center + Vector2(9, eye_y), 4.0, Color(0, 0, 0, 0.75))
+		var eye_y := -3.0 if unit.shape != "triangle" else -7.0
+		draw_circle(center + Vector2(-7, eye_y), 3.0, Color(0, 0, 0, 0.75))
+		draw_circle(center + Vector2(7, eye_y), 3.0, Color(0, 0, 0, 0.75))
 	else:
-		_draw_cross(center + Vector2(-9, -4))
-		_draw_cross(center + Vector2(9, -4))
+		_draw_cross(center + Vector2(-7, -3))
+		_draw_cross(center + Vector2(7, -3))
 
 	if active:
-		draw_arc(center, BODY_RADIUS + 9.0, 0.0, TAU, 48, Color(1, 1, 1, 0.95), 3.0)
+		draw_arc(center, BODY_RADIUS + 7.0, 0.0, TAU, 48, Color(1, 1, 1, 0.95), 2.5)
 	if targeted:
-		draw_arc(center, BODY_RADIUS + 9.0, 0.0, TAU, 48, Color(1.0, 0.35, 0.35, 0.95), 3.0)
+		draw_arc(center, BODY_RADIUS + 7.0, 0.0, TAU, 48, Color(1.0, 0.35, 0.35, 0.95), 2.5)
 
 	var font := get_theme_default_font()
 	var text_color := Color(1, 1, 1, 1.0 if alive else 0.5)
-	draw_string(font, Vector2(0, 104), unit.name, HORIZONTAL_ALIGNMENT_CENTER, size.x, 13 if compact else 15, text_color)
+	draw_string(font, Vector2(0, 79), unit.name, HORIZONTAL_ALIGNMENT_CENTER, size.x, 12 if compact else 13, text_color)
 
 	var bar_margin := 8.0 if compact else 12.0
-	var bar := Rect2(bar_margin, 110, size.x - bar_margin * 2.0, 7)
+	var bar := Rect2(bar_margin, 85, size.x - bar_margin * 2.0, 6)
 	draw_rect(bar, Color(0, 0, 0, 0.55))
 	var ratio := clampf(float(hp) / max_hp, 0.0, 1.0)
 	var bar_color := Color(0.35, 0.85, 0.45)
@@ -148,18 +148,18 @@ func _draw() -> void:
 	elif ratio < 0.5:
 		bar_color = Color(0.95, 0.8, 0.3)
 	draw_rect(Rect2(bar.position, Vector2(bar.size.x * ratio, bar.size.y)), bar_color)
-	draw_string(font, Vector2(0, 130), "%d / %d" % [hp, max_hp], HORIZONTAL_ALIGNMENT_CENTER, size.x, 12, Color(1, 1, 1, 0.75))
+	draw_string(font, Vector2(0, 103), "%d / %d" % [hp, max_hp], HORIZONTAL_ALIGNMENT_CENTER, size.x, 11, Color(1, 1, 1, 0.75))
 
 	# 気力を小さな粒で見せる（光っている粒が残りの気力）
 	if max_ki > 0:
-		var gap := 12.0
+		var gap := 10.0
 		var left := size.x / 2.0 - gap * (max_ki - 1) / 2.0
 		for i in max_ki:
-			var p := Vector2(left + gap * i, 140)
+			var p := Vector2(left + gap * i, 112)
 			if i < ki and alive:
-				draw_circle(p, 4.0, Color(0.55, 0.85, 1.0))
+				draw_circle(p, 3.2, Color(0.55, 0.85, 1.0))
 			else:
-				draw_arc(p, 3.5, 0.0, TAU, 16, Color(1, 1, 1, 0.35), 1.2)
+				draw_arc(p, 2.8, 0.0, TAU, 16, Color(1, 1, 1, 0.35), 1.1)
 
 
 func _draw_body(center: Vector2, body: Color) -> void:

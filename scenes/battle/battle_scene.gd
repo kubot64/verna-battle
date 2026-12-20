@@ -34,6 +34,19 @@ const BIG_HIT_RATIO := 0.3
 ## 当たった瞬間に動きを止める長さ（秒）。強い攻撃ほど長い
 const HITSTOP_MIN := 0.04
 const HITSTOP_MAX := 0.13
+## 当たり方の型ごとの違い。sound は当たった音、stop・shake・knock は止まり・揺れ・のけぞりの倍率、
+## color は技が色を決めていないときの色。技ごとの違いは data/skills.json の hit で上書きする
+const HIT_STYLES := {
+	"slash": {"sound": "slash", "stop": 0.8, "shake": 0.8, "knock": 0.7, "color": "#bfe6ff"},
+	"strike": {"sound": "punch", "stop": 1.3, "shake": 1.1, "knock": 1.6, "color": "#ffc060"},
+	"shot": {"sound": "hit", "stop": 0.55, "shake": 0.7, "knock": 0.6, "color": "#ffe866"},
+	"bite": {"sound": "bite", "stop": 0.9, "shake": 0.9, "knock": 0.8, "color": "#ff6060"},
+	"blunt": {"sound": "thud", "stop": 1.25, "shake": 1.4, "knock": 1.2, "color": "#d8b080"},
+}
+## 武器の系統 → 当たり方の型（技が型を決めていないとき、たとえば「攻撃」）
+const FAMILY_STYLE := {
+	"sword": "slash", "martial": "strike", "gun": "shot", "beast": "bite", "blunt": "blunt",
+}
 ## 敵の狙い方の説明（戦闘の始めに記録へ出す）
 const TARGET_RULE_TEXT := {
 	"weakest": "HPの少ない味方を狙う",
@@ -66,6 +79,8 @@ var _flash_rect: ColorRect
 var _combo_label: Label
 var _combo_hits := 0
 var _combo_total := 0
+## いま行動している技の当たり方（action のときに決め、続く damage で使う）
+var _hit: Dictionary = {}
 ## 直前に当たったダメージ（共鳴の合計の1つ目に使う）
 var _last_hit_amount := 0
 ## この戦闘のあとで伸びた能力（結果の画面で見せる）
@@ -286,30 +301,67 @@ func _show_banner(text: String, color: Color) -> void:
 
 ## 当たった演出: 白く光って一瞬止まり（ヒットストップ）、それから揺れ・のけぞり・火花・数字・音
 func _play_hit(view, amount: int, intensity: float, linked: bool, big: bool) -> void:
-	var stop := _hitstop(intensity)
-	var fx_color: Color = RESONANCE_COLOR if linked else (BIG_HIT_COLOR if big else Color(1, 0.95, 0.85))
+	var hit: Dictionary = _hit if not _hit.is_empty() else _hit_profile(null, null)
+	var stop := _hitstop(intensity) * float(hit["stop"])
+	var fx_strength := clampf(intensity * float(hit["scale"]) + (0.25 if big else 0.0), 0.0, 1.0)
+	var fx_color: Color = hit["color"]
+	if linked:
+		fx_color = fx_color.lerp(RESONANCE_COLOR, 0.55)
+	elif big:
+		fx_color = fx_color.lerp(BIG_HIT_COLOR, 0.5)
 	view.flash = 1.0
-	view.shake_scale = 0.8 + 1.6 * intensity
+	view.shake_scale = (0.8 + 1.6 * intensity) * float(hit["shake"])
+	var pitch: float = float(hit["pitch"]) * randf_range(0.94, 1.06)
+	Sfx.play(hit["sound"], pitch, 0.0 if hit["style"] != "shot" else -5.0)
 	if big or linked:
-		Sfx.play("heavy", randf_range(0.95, 1.05) + (0.15 if linked else 0.0))
-	else:
-		Sfx.play("hit", randf_range(0.9, 1.1) + 0.2 * (1.0 - intensity))
+		# 大ダメージと共鳴は、低い響きを重ねて重くする
+		Sfx.play("heavy", (1.1 if linked else 0.95) * randf_range(0.97, 1.03), -5.0)
+	var here: Vector2 = view.body_global_position() - global_position
+	if hit.get("beam", false) and hit.get("from") != null:
+		var from: Vector2 = hit["from"].body_global_position() - global_position
+		var beam := _spawn_fx(from, "beam", fx_color, fx_strength, 1, 0.3)
+		beam.to = here - from
 	var tween := create_tween()
 	tween.tween_interval(stop)
 	tween.tween_callback(func():
-		var fx := ImpactFx.new()
-		fx.setup(view.body_global_position() - global_position, fx_color, intensity + (0.25 if big else 0.0))
-		add_child(fx)
-		var t := create_tween()
-		t.tween_property(fx, "progress", 1.0, 0.32 + 0.18 * intensity).from(0.0)
-		t.tween_callback(fx.queue_free)
+		_spawn_fx(here, hit["style"], fx_color, fx_strength, int(hit["count"]), 0.32 + 0.18 * intensity)
 		_pop_damage(view, amount, intensity, linked, big)
-		_screen_shake(3.0 + 11.0 * intensity + (5.0 if big else 0.0), 0.18 + 0.2 * intensity)
+		_screen_shake((3.0 + 11.0 * intensity + (5.0 if big else 0.0)) * float(hit["shake"]), 0.18 + 0.2 * intensity)
 		if big:
 			_flash(Color(1, 1, 1), 0.3, 0.18))
 	tween.tween_property(view, "flash", 0.0, 0.22)
 	tween.parallel().tween_property(view, "shake", 0.0, 0.3 + 0.2 * intensity).from(1.0)
-	tween.parallel().tween_property(view, "knock", 0.0, 0.28).from(6.0 + 14.0 * intensity)
+	tween.parallel().tween_property(view, "knock", 0.0, 0.28).from((6.0 + 14.0 * intensity) * float(hit["knock"]))
+
+
+## 当たり方を決める。技の hit を先に見て、無ければ使った人の武器の系統で決める
+func _hit_profile(skill, actor_view) -> Dictionary:
+	var custom: Dictionary = skill.hit if skill != null else {}
+	var family: String = actor_view.unit.weapon_family if actor_view != null else ""
+	var style: String = str(custom.get("style", FAMILY_STYLE.get(family, "strike")))
+	var base: Dictionary = HIT_STYLES.get(style, HIT_STYLES["strike"])
+	return {
+		"style": style,
+		"sound": base["sound"],
+		"stop": base["stop"], "shake": base["shake"], "knock": base["knock"],
+		"color": Color.from_string(str(custom.get("color", base["color"])), Color.WHITE),
+		"pitch": float(custom.get("pitch", 1.0)),
+		"count": int(custom.get("count", 1)),
+		"scale": float(custom.get("scale", 1.0)),
+		"beam": bool(custom.get("beam", false)),
+		"from": actor_view,
+	}
+
+
+## 効果を1つ出して、duration 秒で消す
+func _spawn_fx(at: Vector2, style: String, color: Color, strength: float, count: int, duration: float) -> ImpactFx:
+	var fx := ImpactFx.new()
+	fx.setup(at, style, color, strength, count)
+	add_child(fx)
+	var t := create_tween()
+	t.tween_property(fx, "progress", 1.0, duration).from(0.0)
+	t.tween_callback(fx.queue_free)
+	return fx
 
 
 ## ダメージの数字。強い攻撃ほど大きく、ぽんと弾んで出る
@@ -652,7 +704,7 @@ func _run_turn() -> void:
 func _delay_for(ev: Dictionary) -> float:
 	var base: float = DELAYS.get(ev["type"], 0.3)
 	if ev["type"] == "damage":
-		base += _hitstop(_intensity(ev))
+		base += _hitstop(_intensity(ev)) * float(_hit.get("stop", 1.0))
 	return base
 
 
@@ -700,15 +752,24 @@ func _show_event(ev: Dictionary) -> void:
 				_show_banner(ev["skill_name"], Color(1.0, 0.55, 0.45))
 			else:
 				_views[ev["target"]].targeted = true
-			# 技が強いほど大きく振りかぶって踏み込む
 			var skill = GameData.data.skills.get(ev["skill"])
 			var power: int = skill.power if skill != null else 10
-			var reach := 16.0 + clampf((power - 10) * 0.9, 0.0, 16.0)
+			_hit = _hit_profile(skill, view)
 			var tween := create_tween()
-			tween.tween_property(view, "lunge", -6.0 - reach * 0.25, 0.07)
-			tween.tween_property(view, "lunge", reach, 0.07).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-			tween.tween_property(view, "lunge", 0.0, 0.16)
-			Sfx.play("swing", randf_range(0.9, 1.15) * (1.0 if power < 16 else 0.85), -4.0)
+			if _hit["style"] == "shot":
+				# 銃は踏み込まず、撃った反動で少し下がり、銃口が光る
+				tween.tween_property(view, "lunge", -8.0, 0.05)
+				tween.tween_property(view, "lunge", 0.0, 0.2)
+				var dir := -1.0 if battle.party.has(view.unit) else 1.0
+				_spawn_fx(view.body_global_position() - global_position + Vector2(0, dir * 30.0), "muzzle", _hit["color"], 0.4, 1, 0.18)
+				Sfx.play("shot", _hit["pitch"] * randf_range(0.95, 1.05), -2.0)
+			else:
+				# 技が強いほど大きく振りかぶって踏み込む
+				var reach := 14.0 + clampf((power - 10) * 0.8, 0.0, 14.0)
+				tween.tween_property(view, "lunge", -6.0 - reach * 0.25, 0.07)
+				tween.tween_property(view, "lunge", reach, 0.07).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+				tween.tween_property(view, "lunge", 0.0, 0.16)
+				Sfx.play("swing", randf_range(0.9, 1.15) * (1.0 if power < 16 else 0.85) * _hit["pitch"], -4.0)
 			_log_line("%s の %s → %s" % [ev["actor_name"], ev["skill_name"], ev["target_name"]])
 		"resonance":
 			for uid in ev["actor_uids"]:
