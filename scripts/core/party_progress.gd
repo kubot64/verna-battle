@@ -93,3 +93,49 @@ func enter_dungeon(start_items: Dictionary) -> void:
 	items.clear()
 	items_ready = false
 	init_items(start_items)
+
+
+## セーブ用に、持っているものを辞書にする（JSONにそのまま書ける形）
+func to_dict() -> Dictionary:
+	return {
+		"learned": learned.duplicate(true),
+		"mastery": mastery.duplicate(true),
+		"bonus": bonus.duplicate(true),
+		"items": items.duplicate(true),
+		"items_ready": items_ready,
+		"carry_hp": carry_hp.duplicate(true),
+		"breath": breath.duplicate(true),
+	}
+
+
+## セーブから戻す。JSONの数は小数で戻るので整数に直す。もう無い技は読み飛ばす
+func load_dict(d: Dictionary, known_skills: Dictionary) -> void:
+	learned.clear()
+	for member_id in d.get("learned", {}):
+		var list: Array = []
+		for skill_id in d["learned"][member_id]:
+			if known_skills.has(str(skill_id)):
+				list.append(str(skill_id))
+		learned[str(member_id)] = list
+	mastery = _int_nested(d.get("mastery", {}))
+	bonus = _int_nested(d.get("bonus", {}))
+	items = _int_flat(d.get("items", {}))
+	items_ready = bool(d.get("items_ready", false))
+	carry_hp = _int_flat(d.get("carry_hp", {}))
+	breath = _int_flat(d.get("breath", {}))
+
+
+static func _int_flat(src) -> Dictionary:
+	var out: Dictionary = {}
+	if src is Dictionary:
+		for k in src:
+			out[str(k)] = int(src[k])
+	return out
+
+
+static func _int_nested(src) -> Dictionary:
+	var out: Dictionary = {}
+	if src is Dictionary:
+		for k in src:
+			out[str(k)] = _int_flat(src[k])
+	return out

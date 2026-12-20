@@ -4,6 +4,8 @@ extends Control
 
 ## choice は結果の画面で押したボタン: "next"（次の戦闘へ）、"again"（もう一度挑む）、"select"（行き先を選ぶ）
 signal battle_finished(won: bool, choice: String)
+## 勝ち負けが決まって結果の画面を出すとき（ボタンを押す前）。ここでセーブする
+signal battle_resolved(won: bool)
 
 const BattleState = preload("res://scripts/core/battle_state.gd")
 const UnitView = preload("res://scenes/battle/unit_view.gd")
@@ -28,6 +30,8 @@ const DELAYS := {
 }
 const AWAKEN_COLOR := Color(1.0, 0.84, 0.3)
 const RESONANCE_COLOR := Color(0.4, 0.95, 1.0)
+## 初めて共鳴したときの、帯を出してから2人目が飛びこむまでの時間
+const RESONANCE_FIRST_HOLD := 1.05
 ## ボタンの最小の大きさ（画面の基準は幅400）
 const BUTTON_MIN_SIZE := Vector2(110, 56)
 const CHAIN_SHORT := {"starter": "始動", "relay": "中継", "finisher": "締め", "none": ""}
@@ -98,6 +102,9 @@ var _hit: Dictionary = {}
 var _last_hit_amount := 0
 ## いま表示している行動のすぐあとに共鳴が来るか（_run_turn が決める）
 var _link_next := false
+## 共鳴に加わっている味方（つながった順）と、頭の上の順番の印
+var _chain_uids: Array = []
+var _chain_badges: Dictionary = {}
 ## この戦闘で手に入れた道具（結果の画面で見せる）
 var _item_gains: Array = []
 ## この戦闘のあとで伸びた能力（結果の画面で見せる）
@@ -528,10 +535,85 @@ func _hide_combo() -> void:
 		create_tween().tween_property(_combo_label, "modulate:a", 0.0, 0.3)
 	_combo_hits = 0
 	_combo_total = 0
+	_end_chain()
 	_last_hit_amount = 0
 
 
 ## 回復した量を緑の数字で浮かべる
+## 共鳴に加わった人の頭の上に、攻撃した順番（1、2、3…）を出す
+func _mark_chain(uid, order: int) -> void:
+	if not _views.has(uid):
+		return
+	var view = _views[uid]
+	if not _chain_uids.has(uid):
+		_chain_uids.append(uid)
+	view.glow_color = RESONANCE_COLOR
+	view.glow = 0.8
+	if _chain_badges.has(uid):
+		_chain_badges[uid].queue_free()
+	var badge := Label.new()
+	badge.text = str(order)
+	badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	badge.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	badge.add_theme_font_size_override("font_size", 20)
+	badge.add_theme_color_override("font_color", Color(0.05, 0.1, 0.12))
+	var style := StyleBoxFlat.new()
+	style.bg_color = RESONANCE_COLOR
+	style.set_corner_radius_all(15)
+	style.set_border_width_all(2)
+	style.border_color = Color(1, 1, 1)
+	badge.add_theme_stylebox_override("normal", style)
+	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	badge.size = Vector2(30, 30)
+	badge.pivot_offset = badge.size / 2.0
+	badge.position = view.body_global_position() - global_position + Vector2(-15, -66)
+	add_child(badge)
+	_chain_badges[uid] = badge
+	create_tween().tween_property(badge, "scale", Vector2.ONE, 0.22).from(Vector2.ONE * 2.2) \
+		.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+
+## 前の人から次の人へ、光の筋で受け渡す。次の人に順番の印を付けて光らせる
+func _pass_chain(from_uid, to_uid, order: int) -> void:
+	if not is_inside_tree() or not _views.has(from_uid) or not _views.has(to_uid):
+		return
+	var from: Vector2 = _views[from_uid].body_global_position() - global_position
+	var to: Vector2 = _views[to_uid].body_global_position() - global_position
+	if from.distance_to(to) > 1.0:
+		var streak := _spawn_fx(from, "beam", RESONANCE_COLOR, 0.7, 1, 0.3)
+		streak.to = to - from
+	_mark_chain(to_uid, order)
+	var view = _views[to_uid]
+	create_tween().tween_property(view, "glow", 0.8, 0.25).from(1.6)
+	Sfx.play("chime", 1.15 + 0.1 * order, -6.0)
+
+
+## 共鳴に加わっていない同じ側の仲間を暗くして、誰と誰がつながっているかを見やすくする
+func _dim_outside_chain(uids: Array) -> void:
+	var side: Array = battle.party if battle.party.any(func(u): return u.uid == uids[0]) else battle.enemies
+	for u in side:
+		if _views.has(u.uid):
+			var target_alpha := 1.0 if uids.has(u.uid) else 0.35
+			create_tween().tween_property(_views[u.uid], "modulate:a", target_alpha, 0.2)
+
+
+## 共鳴が終わったら、印を消して明るさを戻す
+func _end_chain() -> void:
+	for uid in _chain_badges:
+		var badge: Control = _chain_badges[uid]
+		var tween := badge.create_tween()
+		tween.tween_property(badge, "modulate:a", 0.0, 0.3)
+		tween.tween_callback(badge.queue_free)
+	_chain_badges.clear()
+	for uid in _chain_uids:
+		if _views.has(uid):
+			create_tween().tween_property(_views[uid], "glow", 0.0, 0.4)
+	_chain_uids.clear()
+	for uid in _views:
+		if _views[uid].modulate.a < 1.0:
+			create_tween().tween_property(_views[uid], "modulate:a", 1.0, 0.3)
+
+
 func _pop_heal(view, amount: int) -> void:
 	var label := Label.new()
 	label.text = "+%d" % amount
@@ -916,12 +998,14 @@ func _run_turn() -> void:
 	_clear_buttons()
 	_prompt.text = ""
 	_last_commands = _commands.duplicate()
-	var events: Array = battle.resolve_turn(_commands)
+	var events: Array = _resonance_first(battle.resolve_turn(_commands))
 	for i in events.size():
 		var ev: Dictionary = events[i]
-		# 次の行動が共鳴でつながるか（つながるなら間を詰めて畳みかける）
-		_link_next = i + 1 < events.size() and events[i + 1]["type"] == "resonance"
-		var link_soon: bool = i + 2 < events.size() and events[i + 1]["type"] == "action" and events[i + 2]["type"] == "resonance"
+		# この行動が共鳴でつながる一撃か（つながるなら、構えの間を置かずに飛びこむ）
+		_link_next = ev["type"] == "action" and i + 1 < events.size() \
+			and events[i + 1]["type"] == "damage" and events[i + 1].get("linked", false)
+		# すぐあとに共鳴が来るか（来るなら間を詰めて、共鳴の帯につなぐ）
+		var link_soon: bool = _resonance_follows(events, i + 1)
 		_show_event(ev)
 		await get_tree().create_timer(_delay_for(ev, link_soon)).timeout
 		_banner.visible = false
@@ -938,6 +1022,26 @@ func _run_turn() -> void:
 		_show_result()
 
 
+## 計算では「2人目の行動 → 共鳴 → ダメージ」の順に並ぶ。見せるときは共鳴を2人目の行動（と、その前の閃き）の前に出し、
+## 「共鳴！ 1人目 → 2人目」と出てから2人目が飛びこむようにする
+func _resonance_first(events: Array) -> Array:
+	var out: Array = []
+	for ev in events:
+		if ev["type"] == "resonance" and not out.is_empty() and out[-1]["type"] == "action":
+			var at: int = out.size() - 1
+			var actor = out[at]["actor"]
+			if at > 0 and out[at - 1]["type"] == "awaken" and out[at - 1]["actor"] == actor:
+				at -= 1
+			out.insert(at, ev)
+		else:
+			out.append(ev)
+	return out
+
+
+func _resonance_follows(events: Array, i: int) -> bool:
+	return i < events.size() and events[i]["type"] == "resonance"
+
+
 ## 出来事のあとの間。ダメージは当たった瞬間の止まり（ヒットストップ）のぶん長くする
 ## 共鳴の最中（link_soon: すぐあとに共鳴でつながる行動が来る、_link_next: この行動が共鳴でつながる）は間を詰める
 func _delay_for(ev: Dictionary, link_soon: bool = false) -> float:
@@ -948,7 +1052,8 @@ func _delay_for(ev: Dictionary, link_soon: bool = false) -> float:
 			if _link_next or (not ev.get("support", false) and _hit.get("style", "") == "shot"):
 				base = 0.05
 		"resonance":
-			base = 0.3 if int(ev["count"]) == 2 else 0.04
+			# 初めてつながるときは帯を読ませてから、2人目へ受け渡す。3人目からは受け渡しだけ
+			base = RESONANCE_FIRST_HOLD if int(ev["count"]) == 2 else 0.42
 		"damage":
 			if ev.get("linked", false) or link_soon:
 				base = 0.18
@@ -1024,7 +1129,7 @@ func _show_event(ev: Dictionary) -> void:
 				view.glow = 1.0
 				tween.tween_property(view, "lunge", 34.0, 0.05).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 				tween.tween_property(view, "lunge", 0.0, 0.18)
-				tween.parallel().tween_property(view, "glow", 0.0, 0.5)
+				tween.parallel().tween_property(view, "glow", 0.6, 0.5)
 				Sfx.play("swing", 1.3 * _hit["pitch"], -2.0)
 			elif _hit["style"] == "shot":
 				# 銃は踏み込まず、撃った反動で少し下がる（撃つ側には光を出さない）
@@ -1040,21 +1145,31 @@ func _show_event(ev: Dictionary) -> void:
 				Sfx.play("swing", randf_range(0.9, 1.15) * (1.0 if power < 16 else 0.85) * _hit["pitch"], -4.0)
 			_log_line("%s の %s → %s" % [ev["actor_name"], ev["skill_name"], ev["target_name"]])
 		"resonance":
-			for uid in ev["actor_uids"]:
-				var view = _views[uid]
-				view.glow_color = RESONANCE_COLOR
-				create_tween().tween_property(view, "glow", 0.0, 1.1).from(1.0)
-			# 最初につながったときだけ帯を短く出し、あとは数を積み上げて畳みかける
-			if int(ev["count"]) == 2:
-				_cut_in("共鳴！", "＋".join(PackedStringArray(ev["skill_names"])), RESONANCE_COLOR, 0.35)
-				_flash(RESONANCE_COLOR, 0.35, 0.25)
-			else:
-				_flash(RESONANCE_COLOR, 0.2, 0.15)
-			Sfx.play("chime", 1.0 + 0.12 * (ev["count"] - 2))
+			var uids: Array = ev["actor_uids"]
+			var count := uids.size()
+			var prev_uid = uids[count - 2]
+			var next_uid = uids[count - 1]
 			# 連続ヒットの数え始め。1つ目は直前の当たり
 			if _combo_hits == 0:
 				_combo_hits = 1
 				_combo_total = _last_hit_amount
+			if count == 2:
+				# 初めてつながったとき: 1人目に「1」を付け、ほかの仲間を暗くして、
+				# 帯で「共鳴！ 1人目 → 2人目」と出す。帯が抜けたら2人目へ受け渡す
+				_chain_uids.clear()
+				_mark_chain(prev_uid, 1)
+				_dim_outside_chain(uids)
+				var names: Array = ev["actor_names"]
+				_cut_in("共鳴！ %d人の連続攻撃" % count, "%s → %s" % [names[0], names[1]], RESONANCE_COLOR, 0.5)
+				_flash(RESONANCE_COLOR, 0.35, 0.25)
+				Sfx.play("chime")
+				get_tree().create_timer(RESONANCE_FIRST_HOLD - 0.32).timeout.connect(
+					func(): _pass_chain(prev_uid, next_uid, count))
+			else:
+				_dim_outside_chain(uids)
+				_pass_chain(prev_uid, next_uid, count)
+				_flash(RESONANCE_COLOR, 0.2, 0.15)
+				Sfx.play("chime", 1.0 + 0.12 * (count - 2))
 			_log_line("[color=#%s]◆ 共鳴 ×%d: %s[/color]" % [
 				RESONANCE_COLOR.to_html(false), ev["count"], " → ".join(PackedStringArray(ev["actor_names"]))])
 		"damage":
@@ -1120,6 +1235,7 @@ func _show_event(ev: Dictionary) -> void:
 
 func _show_result() -> void:
 	var won := battle.outcome == BattleState.Outcome.WIN
+	battle_resolved.emit(won)
 	_prompt.text = "勝利しました" if won else "全滅しました"
 	_set_active("")
 	_lines.visible = false

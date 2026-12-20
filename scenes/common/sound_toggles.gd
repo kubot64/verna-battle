@@ -19,5 +19,6 @@ func _add(label: String, getter: Callable, setter: Callable) -> void:
 	b.text = "%s %s" % [label, "あり" if getter.call() else "なし"]
 	b.pressed.connect(func():
 		setter.call(not getter.call())
+		RunState.save_settings()
 		b.text = "%s %s" % [label, "あり" if getter.call() else "なし"])
 	add_child(b)

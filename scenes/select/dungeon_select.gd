@@ -4,6 +4,10 @@ extends Control
 
 signal chosen(dungeon_id: String)
 signal show_credits
+## セーブしたダンジョンの途中から続ける
+signal continue_run
+## 記録を消して初めからにする（2回押したとき）
+signal reset_save
 
 const CARD_HEIGHT := 166.0
 
@@ -42,6 +46,10 @@ func _ready() -> void:
 	sub.modulate = Color(1, 1, 1, 0.7)
 	root.add_child(sub)
 
+	# ダンジョンの途中でセーブしてあれば、つづきから
+	if RunState.in_dungeon:
+		root.add_child(_continue_button())
+
 	for g in GameData.data.dungeons:
 		root.add_child(_card(g))
 
@@ -54,14 +62,66 @@ func _ready() -> void:
 		again.pressed.connect(func(): show_credits.emit())
 		root.add_child(again)
 
+	# いちばん下: 記録を消すボタン（2回押すと消える）と版
+	var bottom := HBoxContainer.new()
+	bottom.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	bottom.alignment = BoxContainer.ALIGNMENT_END
+	root.add_child(bottom)
+	var reset := Button.new()
+	reset.flat = true
+	reset.text = "記録を消す"
+	reset.add_theme_font_size_override("font_size", 12)
+	reset.modulate = Color(1, 1, 1, 0.5)
+	reset.size_flags_vertical = Control.SIZE_SHRINK_END
+	reset.pressed.connect(func():
+		if reset.text == "記録を消す":
+			reset.text = "本当に消す？（もう一度押す）"
+			reset.modulate = Color(1.0, 0.55, 0.45, 1.0)
+		else:
+			reset_save.emit())
+	bottom.add_child(reset)
 	var version := Label.new()
-	version.text = "版 %s" % GameData.build_id
+	version.text = "自動でセーブ　版 %s" % GameData.build_id
 	version.add_theme_font_size_override("font_size", 11)
 	version.modulate = Color(1, 1, 1, 0.45)
 	version.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	version.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	version.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
-	root.add_child(version)
+	version.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	version.size_flags_vertical = Control.SIZE_SHRINK_END
+	bottom.add_child(version)
+
+
+## つづきから。ダンジョンの名前と、何戦目からかを出す
+func _continue_button() -> Button:
+	var run = RunState.dungeon
+	var button := Button.new()
+	button.custom_minimum_size = Vector2(0, 64)
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.2, 0.32, 0.36)
+	style.set_corner_radius_all(10)
+	style.set_border_width_all(2)
+	style.border_color = Color(0.4, 0.95, 1.0)
+	button.add_theme_stylebox_override("normal", style)
+	var hover := style.duplicate()
+	hover.bg_color = Color(0.26, 0.4, 0.45)
+	button.add_theme_stylebox_override("hover", hover)
+	button.add_theme_stylebox_override("pressed", hover)
+	button.pressed.connect(func():
+		Sfx.play("heal_cast")
+		continue_run.emit())
+	var box := VBoxContainer.new()
+	box.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	box.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.add_theme_constant_override("separation", 2)
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	button.add_child(box)
+	var head := _label("つづきから　%s %d / %d 戦目" % [run.dungeon.name, run.floor_index + 1, run.floor_count()], 18, Color(0.4, 0.95, 1.0))
+	head.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(head)
+	var note := _label("ほかの行き先を選ぶと、いまの挑戦はやめになる", 11, Color(1, 1, 1, 0.6))
+	note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(note)
+	return button
 
 
 ## ダンジョン1つぶんの札。押すとそのダンジョンに入る

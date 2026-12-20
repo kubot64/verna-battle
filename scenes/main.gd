@@ -2,14 +2,21 @@ extends Control
 ## 全体の進行。行き先（ダンジョン）を選ぶ画面 → 戦闘を5つ → 結果。
 ## 勝てば次の戦闘、ボスを倒せば踏破。負けたら、もう一度挑むか行き先を選び直す。
 ## 覚えた技・熟練・伸びた能力は、どのダンジョンにも持ち越す。
+## 進み具合は戦闘の始めと、勝ち負けが決まったところで自動でセーブする（RunState.save_game）。
 
 const BattleScene = preload("res://scenes/battle/battle_scene.tscn")
 const DungeonSelect = preload("res://scenes/select/dungeon_select.gd")
 const Credits = preload("res://scenes/credits/credits.gd")
 
 
+## 直前の戦闘でダンジョンを踏破したか（_on_battle_resolved で決め、_on_battle_finished で使う）
+var _just_cleared := false
+
+
 func _ready() -> void:
 	RunState.start_run()
+	RunState.load_settings()
+	RunState.load_game()
 	if GameData.data.dungeons.is_empty():
 		push_error("ダンジョンがありません。data/dungeons.json を確認してください")
 		return
@@ -30,6 +37,7 @@ func _url_has(key: String) -> bool:
 func _show_credits() -> void:
 	_clear()
 	RunState.credits_seen = true
+	RunState.save_game()
 	var credits := Credits.new()
 	credits.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(credits)
@@ -48,6 +56,10 @@ func _show_select() -> void:
 	select.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(select)
 	select.chosen.connect(_enter)
+	select.continue_run.connect(_start_battle)
+	select.reset_save.connect(func():
+		RunState.delete_save()
+		_show_select())
 	Bgm.play("select")
 	select.show_credits.connect(_show_credits)
 
@@ -61,8 +73,11 @@ func _start_battle() -> void:
 	_clear()
 	var run = RunState.dungeon
 	RunState.note_floor_reached()
+	RunState.in_dungeon = true
+	RunState.save_game()
 	var scene = BattleScene.instantiate()
 	add_child(scene)
+	scene.battle_resolved.connect(_on_battle_resolved)
 	scene.battle_finished.connect(_on_battle_finished)
 	Bgm.play("boss" if run.is_boss() else "battle")
 	scene.start(run.current_encounter(), run.level, {
@@ -78,22 +93,37 @@ func _start_battle() -> void:
 	})
 
 
-## choice は結果の画面で押したボタン: "next"（次の戦闘へ）、"again"（もう一度挑む）、"select"（行き先を選ぶ）
-func _on_battle_finished(won: bool, choice: String) -> void:
+## 勝ち負けが決まったところ（結果の画面でボタンを押す前）。進み具合を決めてセーブする。
+## ここで閉じても、勝っていれば次の戦闘から、負けていれば行き先を選ぶところから続けられる
+func _on_battle_resolved(won: bool) -> void:
 	var run = RunState.dungeon
 	var id: String = run.dungeon.id
+	_just_cleared = false
 	if won:
 		RunState.battles_won += 1
 		if run.advance():
+			_just_cleared = true
 			RunState.clears[id] = int(RunState.clears.get(id, 0)) + 1
-			# 3つのダンジョンを初めて全部踏破したら、スタッフロール
-			if RunState.all_cleared() and not RunState.credits_seen:
-				_show_credits()
-				return
-		elif choice == "next":
-			_start_battle()
+			RunState.in_dungeon = false
+	else:
+		RunState.in_dungeon = false
+	RunState.save_game()
+
+
+## choice は結果の画面で押したボタン: "next"（次の戦闘へ）、"again"（もう一度挑む）、"select"（行き先を選ぶ）
+func _on_battle_finished(won: bool, choice: String) -> void:
+	var id: String = RunState.dungeon.dungeon.id
+	if won and _just_cleared:
+		# 3つのダンジョンを初めて全部踏破したら、スタッフロール
+		if RunState.all_cleared() and not RunState.credits_seen:
+			_show_credits()
 			return
+	elif won and choice == "next":
+		_start_battle()
+		return
 	if choice == "select":
+		RunState.in_dungeon = false
+		RunState.save_game()
 		_show_select()
 	else:
 		_enter(id)

@@ -19,6 +19,14 @@ var attempts: Dictionary = {}
 var best_floor: Dictionary = {}
 ## スタッフロールをもう見たか（全部踏破したとき、初めての1回だけ流す）
 var credits_seen := false
+## ダンジョンの途中か（セーブして閉じても、つづきから遊べる）
+var in_dungeon := false
+
+## 進み具合のセーブ。Web版ではブラウザの中（IndexedDB）に残る
+const SAVE_PATH := "user://save.json"
+## 効果音・BGMのあり/なし。戦闘の途中でも変えられるので、進み具合とは別に書く
+const SETTINGS_PATH := "user://settings.json"
+const SAVE_VERSION := 1
 
 
 ## seed_value が負なら毎回違う種で始める
@@ -32,7 +40,9 @@ func start_run(seed_value: int = -1) -> void:
 	attempts.clear()
 	best_floor.clear()
 	credits_seen = false
+	in_dungeon = false
 	progress = PartyProgress.new()
+	dungeon = DungeonRun.new()
 	print("乱数の種: %d（同じ戦闘を再現するときは start_run にこの値を渡す）" % rng.seed)
 
 
@@ -63,3 +73,89 @@ func all_cleared() -> bool:
 		if int(clears.get(g.id, 0)) <= 0:
 			return false
 	return true
+
+
+
+# --- セーブ -------------------------------------------------------------
+# 戦闘の始めと、勝ち負けが決まったところで書く。戦闘の途中で閉じたら、その戦闘の始めからになる。
+
+func save_game() -> void:
+	var data := {
+		"version": SAVE_VERSION,
+		"battles_won": battles_won,
+		"clears": clears.duplicate(),
+		"attempts": attempts.duplicate(),
+		"best_floor": best_floor.duplicate(),
+		"credits_seen": credits_seen,
+		"progress": progress.to_dict(),
+		"in_dungeon": in_dungeon,
+		"dungeon": dungeon.to_dict() if in_dungeon else {},
+	}
+	_write_json(SAVE_PATH, data)
+
+
+func has_save() -> bool:
+	return FileAccess.file_exists(SAVE_PATH)
+
+
+## セーブがあれば読み込む。読めたら true
+func load_game() -> bool:
+	var d = _read_json(SAVE_PATH)
+	if not d is Dictionary:
+		return false
+	battles_won = int(d.get("battles_won", 0))
+	clears = PartyProgress._int_flat(d.get("clears", {}))
+	attempts = PartyProgress._int_flat(d.get("attempts", {}))
+	best_floor = PartyProgress._int_flat(d.get("best_floor", {}))
+	credits_seen = bool(d.get("credits_seen", false))
+	progress = PartyProgress.new()
+	progress.load_dict(d.get("progress", {}), GameData.data.skills)
+	in_dungeon = false
+	dungeon = DungeonRun.new()
+	var saved_run = d.get("dungeon", {})
+	if bool(d.get("in_dungeon", false)) and saved_run is Dictionary:
+		var def = _dungeon_by_id(str(saved_run.get("id", "")))
+		in_dungeon = dungeon.load_dict(GameData.data, def, saved_run)
+		if not in_dungeon:
+			dungeon = DungeonRun.new()
+	return true
+
+
+## 記録を消して、初めからにする（効果音・BGMの設定は残す）
+func delete_save() -> void:
+	if has_save():
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE_PATH))
+	start_run()
+
+
+func save_settings() -> void:
+	_write_json(SETTINGS_PATH, {"sfx": Sfx.enabled, "bgm": Bgm.enabled})
+
+
+func load_settings() -> void:
+	var d = _read_json(SETTINGS_PATH)
+	if d is Dictionary:
+		Sfx.enabled = bool(d.get("sfx", true))
+		Bgm.set_enabled(bool(d.get("bgm", true)))
+
+
+func _dungeon_by_id(dungeon_id: String):
+	for g in GameData.data.dungeons:
+		if g.id == dungeon_id:
+			return g
+	return null
+
+
+func _write_json(path: String, data: Dictionary) -> void:
+	var f := FileAccess.open(path, FileAccess.WRITE)
+	if f == null:
+		push_warning("セーブを書けませんでした: %s (%d)" % [path, FileAccess.get_open_error()])
+		return
+	f.store_string(JSON.stringify(data))
+	f.close()
+
+
+func _read_json(path: String) -> Variant:
+	if not FileAccess.file_exists(path):
+		return null
+	return JSON.parse_string(FileAccess.get_file_as_string(path))

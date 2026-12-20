@@ -47,3 +47,27 @@ func rest_heal(rules: Dictionary) -> float:
 	if is_boss():
 		return float(rules.get("dungeon_boss_rest_heal", 0.5))
 	return float(rules.get("dungeon_rest_heal", 0.3))
+
+
+## セーブ用。ダンジョンのIDと、いまの戦闘、踏破の回数、階ごとの編成
+func to_dict() -> Dictionary:
+	return {"id": dungeon.id if dungeon != null else "", "floor": floor_index, "level": level, "picks": picks.duplicate()}
+
+
+## セーブから戻す。ダンジョンの形が変わっていて合わなければ false（つづきからは出さない）
+func load_dict(data, dungeon_def, d: Dictionary) -> bool:
+	if dungeon_def == null or dungeon_def.id != str(d.get("id", "")):
+		return false
+	var saved: Array = d.get("picks", [])
+	if saved.size() != dungeon_def.floors.size():
+		return false
+	picks.clear()
+	for i in saved.size():
+		var enc_id := str(saved[i])
+		if not dungeon_def.floors[i].has(enc_id) or data.find_encounter(enc_id) == null:
+			return false
+		picks.append(enc_id)
+	dungeon = dungeon_def
+	floor_index = clampi(int(d.get("floor", 0)), 0, picks.size() - 1)
+	level = maxi(int(d.get("level", 0)), 0)
+	return true
