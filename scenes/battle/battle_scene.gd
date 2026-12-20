@@ -136,6 +136,19 @@ func _build_ui() -> void:
 	_banner.visible = false
 	add_child(_banner)
 
+	# 右上に版を小さく出す（新しい版が届いているか見分けるため）
+	var version := Label.new()
+	version.text = "版 %s" % GameData.build_id
+	version.add_theme_font_size_override("font_size", 11)
+	version.modulate = Color(1, 1, 1, 0.45)
+	version.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	version.offset_left = -120
+	version.offset_right = -8
+	version.offset_top = 4
+	version.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	version.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(version)
+
 	_views.clear()
 	for unit in battle.enemies:
 		_add_view(unit, _enemy_row)

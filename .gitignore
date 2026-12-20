@@ -2,3 +2,4 @@
 /android/
 /build/
 *.tmp
+/data/build.json

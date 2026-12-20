@@ -54,8 +54,10 @@ godot --headless --path . --script res://tools/simulate.gd -- 500 42 alley_thugs
 `export_presets.cfg` に「Web」の設定があります（スレッドなし。SharedArrayBuffer のヘッダーが付かないホストでも動きます）。Godot に Web 用のエクスポートテンプレートを入れたうえで、次を実行すると `build/web/` に書き出されます。
 
 ```sh
-godot --headless --path . --export-release "Web" build/web/index.html
+tools/build_web.sh /path/to/godot
 ```
+
+書き出しのファイル名には版（git のコミット）が入ります（`verna-<版>.html` など）。`index.html` は `version.json` をキャッシュを使わずに読んで最新の版のページへ移るだけなので、公開し直したあとに古い版がブラウザに残りません。版は戦闘画面の右上にも小さく出ます。`build/web/` の中身をそのまま gh-pages ブランチに置けば公開できます。
 
 ## 構成
 
