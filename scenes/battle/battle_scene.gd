@@ -7,6 +7,7 @@ signal battle_finished(won: bool)
 const BattleState = preload("res://scripts/core/battle_state.gd")
 const UnitView = preload("res://scenes/battle/unit_view.gd")
 const TargetLines = preload("res://scenes/battle/target_lines.gd")
+const ImpactFx = preload("res://scenes/battle/impact_fx.gd")
 
 ## 出来事ごとの間（秒）
 const DELAYS := {
@@ -14,8 +15,8 @@ const DELAYS := {
 	"action": 0.3,
 	"damage": 0.45,
 	"down": 0.35,
-	"awaken": 1.6,
-	"resonance": 1.2,
+	"awaken": 1.85,
+	"resonance": 1.0,
 	"battle_end": 0.4,
 	"ki_regen": 0.0,
 	"growth": 1.8,
@@ -27,6 +28,12 @@ const BUTTON_MIN_SIZE := Vector2(110, 56)
 const CHAIN_SHORT := {"starter": "始動", "relay": "中継", "finisher": "締め", "none": ""}
 const INFO_COLOR := Color(0.55, 0.85, 1.0)
 const GROWTH_COLOR := Color(0.55, 1.0, 0.55)
+## 大ダメージの色。相手の最大HPの BIG_HIT_RATIO 以上を削ったら大ダメージとして強調する
+const BIG_HIT_COLOR := Color(1.0, 0.62, 0.2)
+const BIG_HIT_RATIO := 0.3
+## 当たった瞬間に動きを止める長さ（秒）。強い攻撃ほど長い
+const HITSTOP_MIN := 0.04
+const HITSTOP_MAX := 0.13
 ## 敵の狙い方の説明（戦闘の始めに記録へ出す）
 const TARGET_RULE_TEXT := {
 	"weakest": "HPの少ない味方を狙う",
@@ -53,6 +60,14 @@ var _command_box: HFlowContainer
 var _log: RichTextLabel
 var _banner: Label
 var _lines: TargetLines
+## 画面全体を揺らすときに動かす入れ物、画面全体を光らせる板、共鳴の連続ヒットの表示
+var _margin: MarginContainer
+var _flash_rect: ColorRect
+var _combo_label: Label
+var _combo_hits := 0
+var _combo_total := 0
+## 直前に当たったダメージ（共鳴の合計の1つ目に使う）
+var _last_hit_amount := 0
 ## この戦闘のあとで伸びた能力（結果の画面で見せる）
 var _growth_items: Array = []
 
@@ -79,6 +94,7 @@ func start(encounter_id: String, lap: int = 0) -> void:
 
 func _build_ui() -> void:
 	var margin := MarginContainer.new()
+	_margin = margin
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	for side in ["left", "right", "top", "bottom"]:
 		margin.add_theme_constant_override("margin_" + side, 12)
@@ -176,6 +192,37 @@ func _build_ui() -> void:
 	version.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(version)
 
+	# 共鳴の連続ヒット数と合計ダメージ
+	_combo_label = Label.new()
+	_combo_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_combo_label.add_theme_font_size_override("font_size", 26)
+	_combo_label.add_theme_color_override("font_color", RESONANCE_COLOR)
+	_combo_label.add_theme_color_override("font_outline_color", Color(0, 0, 0))
+	_combo_label.add_theme_constant_override("outline_size", 9)
+	_combo_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_combo_label.visible = false
+	add_child(_combo_label)
+
+	# 大ダメージ・閃き・共鳴のときに画面全体を光らせる板（ふだんは透明）
+	_flash_rect = ColorRect.new()
+	_flash_rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_flash_rect.color = Color(1, 1, 1, 0)
+	_flash_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_flash_rect)
+
+	# 左上の音の切り替え
+	var sound := Button.new()
+	sound.text = "音 あり" if Sfx.enabled else "音 なし"
+	sound.add_theme_font_size_override("font_size", 12)
+	sound.flat = true
+	sound.modulate = Color(1, 1, 1, 0.6)
+	sound.position = Vector2(4, 0)
+	sound.pressed.connect(func():
+		Sfx.enabled = not Sfx.enabled
+		sound.text = "音 あり" if Sfx.enabled else "音 なし"
+		Sfx.play("hit"))
+	add_child(sound)
+
 	_views.clear()
 	for unit in battle.enemies:
 		_add_view(unit, _enemy_row)
@@ -192,7 +239,8 @@ func _make_row() -> HBoxContainer:
 
 func _add_view(unit, row: HBoxContainer) -> void:
 	var view := UnitView.new()
-	view.setup(unit)
+	var row_units: Array = battle.enemies if row == _enemy_row else battle.party
+	view.setup(unit, row_units.size() >= 4)
 	if row == _enemy_row:
 		view.set_tappable(true)
 		view.tapped.connect(_on_enemy_tapped)
@@ -236,23 +284,131 @@ func _show_banner(text: String, color: Color) -> void:
 	tween.tween_property(_banner, "scale", Vector2.ONE, 0.18)
 
 
-## 体の上に数字を出して、上へ動かしながら消す
-func _pop_number(view, text: String, color: Color, big: bool) -> void:
+## 当たった演出: 白く光って一瞬止まり（ヒットストップ）、それから揺れ・のけぞり・火花・数字・音
+func _play_hit(view, amount: int, intensity: float, linked: bool, big: bool) -> void:
+	var stop := _hitstop(intensity)
+	var fx_color: Color = RESONANCE_COLOR if linked else (BIG_HIT_COLOR if big else Color(1, 0.95, 0.85))
+	view.flash = 1.0
+	view.shake_scale = 0.8 + 1.6 * intensity
+	if big or linked:
+		Sfx.play("heavy", randf_range(0.95, 1.05) + (0.15 if linked else 0.0))
+	else:
+		Sfx.play("hit", randf_range(0.9, 1.1) + 0.2 * (1.0 - intensity))
+	var tween := create_tween()
+	tween.tween_interval(stop)
+	tween.tween_callback(func():
+		var fx := ImpactFx.new()
+		fx.setup(view.body_global_position() - global_position, fx_color, intensity + (0.25 if big else 0.0))
+		add_child(fx)
+		var t := create_tween()
+		t.tween_property(fx, "progress", 1.0, 0.32 + 0.18 * intensity).from(0.0)
+		t.tween_callback(fx.queue_free)
+		_pop_damage(view, amount, intensity, linked, big)
+		_screen_shake(3.0 + 11.0 * intensity + (5.0 if big else 0.0), 0.18 + 0.2 * intensity)
+		if big:
+			_flash(Color(1, 1, 1), 0.3, 0.18))
+	tween.tween_property(view, "flash", 0.0, 0.22)
+	tween.parallel().tween_property(view, "shake", 0.0, 0.3 + 0.2 * intensity).from(1.0)
+	tween.parallel().tween_property(view, "knock", 0.0, 0.28).from(6.0 + 14.0 * intensity)
+
+
+## ダメージの数字。強い攻撃ほど大きく、ぽんと弾んで出る
+func _pop_damage(view, amount: int, intensity: float, linked: bool, big: bool) -> void:
 	var label := Label.new()
-	label.text = text
-	label.add_theme_font_size_override("font_size", 30 if big else 24)
+	label.text = str(amount) + ("!" if big else "")
+	var font_size := roundi(22.0 + 22.0 * intensity + (8.0 if big else 0.0))
+	label.add_theme_font_size_override("font_size", font_size)
+	var color: Color = RESONANCE_COLOR if linked else (BIG_HIT_COLOR if big else Color.WHITE)
+	label.add_theme_color_override("font_color", color)
+	label.add_theme_color_override("font_outline_color", Color(0, 0, 0))
+	label.add_theme_constant_override("outline_size", 8 + roundi(4 * intensity))
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(label)
+	label.reset_size()
+	label.pivot_offset = label.size / 2.0
+	var start_pos: Vector2 = view.body_global_position() - global_position - label.size / 2.0 + Vector2(randf_range(-10, 10), -24)
+	label.position = start_pos
+	label.scale = Vector2.ONE * (1.9 if big else 1.5)
+	var tween := create_tween()
+	tween.tween_property(label, "scale", Vector2.ONE, 0.16).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tween.parallel().tween_property(label, "position:y", start_pos.y - 44.0, 0.85).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tween.parallel().tween_property(label, "modulate:a", 0.0, 0.3).set_delay(0.6)
+	tween.tween_callback(label.queue_free)
+
+
+## 画面全体を揺らす
+func _screen_shake(strength: float, duration: float) -> void:
+	var tween := create_tween()
+	tween.tween_method(func(k: float):
+		_margin.position = Vector2(randf_range(-1, 1), randf_range(-1, 1)) * strength * k,
+		1.0, 0.0, duration)
+	tween.tween_callback(func(): _margin.position = Vector2.ZERO)
+
+
+## 画面全体を一瞬光らせる
+func _flash(color: Color, alpha: float, duration: float) -> void:
+	_flash_rect.color = Color(color.r, color.g, color.b, alpha)
+	create_tween().tween_property(_flash_rect, "color:a", 0.0, duration)
+
+
+## 閃き・共鳴の名前を、帯ごと横から滑り込ませる（カットイン）
+func _cut_in(title: String, sub: String, color: Color, hold: float) -> void:
+	var width := size.x
+	var band := Control.new()
+	band.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	band.size = Vector2(width, 96)
+	band.position = Vector2(-width, (size.y - 240.0) / 2.0 - 48.0)
+	add_child(band)
+	var bg := ColorRect.new()
+	bg.color = Color(0, 0, 0, 0.72)
+	bg.size = band.size
+	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	band.add_child(bg)
+	for y in [0.0, band.size.y - 4.0]:
+		var line := ColorRect.new()
+		line.color = color
+		line.position = Vector2(0, y)
+		line.size = Vector2(width, 4)
+		line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		band.add_child(line)
+	var label := Label.new()
+	label.text = title + "\n" + sub
+	label.size = band.size
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	label.add_theme_font_size_override("font_size", 28)
 	label.add_theme_color_override("font_color", color)
 	label.add_theme_color_override("font_outline_color", Color(0, 0, 0))
 	label.add_theme_constant_override("outline_size", 8)
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(label)
-	label.reset_size()
-	var start_pos: Vector2 = view.body_global_position() - global_position - label.size / 2.0 + Vector2(0, -20)
-	label.position = start_pos
-	var tween := create_tween().set_parallel(true)
-	tween.tween_property(label, "position:y", start_pos.y - 40.0, 0.8)
-	tween.tween_property(label, "modulate:a", 0.0, 0.8).set_delay(0.3)
-	tween.chain().tween_callback(label.queue_free)
+	band.add_child(label)
+	var tween := create_tween()
+	tween.tween_property(band, "position:x", 0.0, 0.14).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tween.tween_interval(hold)
+	tween.tween_property(band, "position:x", width, 0.14).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tween.tween_callback(band.queue_free)
+
+
+## 共鳴の連続ヒットを、敵の列と味方の列の間の右側に積み上げて見せる
+func _show_combo() -> void:
+	_combo_label.text = "%d HIT\n合計 %d" % [_combo_hits, _combo_total]
+	_combo_label.reset_size()
+	# 閃き・共鳴の帯（_cut_in）のすぐ下に出す
+	var y: float = (size.y - 240.0) / 2.0 + 48.0 + 6.0
+	_combo_label.position = Vector2(size.x - _combo_label.size.x - 14.0, y)
+	_combo_label.pivot_offset = Vector2(_combo_label.size.x, 0)
+	_combo_label.visible = true
+	_combo_label.modulate.a = 1.0
+	var tween := create_tween()
+	tween.tween_property(_combo_label, "scale", Vector2.ONE, 0.15).from(Vector2.ONE * 1.5).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+
+func _hide_combo() -> void:
+	if _combo_hits > 0:
+		create_tween().tween_property(_combo_label, "modulate:a", 0.0, 0.3)
+	_combo_hits = 0
+	_combo_total = 0
+	_last_hit_amount = 0
 
 
 ## 能力が伸びたことを示す文字を、少し遅らせて浮かべる
@@ -481,14 +637,34 @@ func _run_turn() -> void:
 	var events: Array = battle.resolve_turn(_commands)
 	for ev in events:
 		_show_event(ev)
-		await get_tree().create_timer(DELAYS.get(ev["type"], 0.3)).timeout
+		await get_tree().create_timer(_delay_for(ev)).timeout
 		_banner.visible = false
 	_clear_targets()
+	_hide_combo()
 
 	if battle.outcome == BattleState.Outcome.ONGOING:
 		_begin_command_input()
 	else:
 		_show_result()
+
+
+## 出来事のあとの間。ダメージは当たった瞬間の止まり（ヒットストップ）のぶん長くする
+func _delay_for(ev: Dictionary) -> float:
+	var base: float = DELAYS.get(ev["type"], 0.3)
+	if ev["type"] == "damage":
+		base += _hitstop(_intensity(ev))
+	return base
+
+
+## ダメージの強さ（0〜1）。相手の最大HPのどれだけを削ったかと、技の威力で決める
+func _intensity(ev: Dictionary) -> float:
+	var ratio: float = float(ev["amount"]) / maxf(float(ev.get("max_hp", 100)), 1.0)
+	var by_power: float = (float(ev.get("power", 10)) - 8.0) / 24.0
+	return clampf(ratio * 2.2 + by_power * 0.5, 0.05, 1.0)
+
+
+func _hitstop(intensity: float) -> float:
+	return lerpf(HITSTOP_MIN, HITSTOP_MAX, intensity)
 
 
 func _show_event(ev: Dictionary) -> void:
@@ -498,8 +674,16 @@ func _show_event(ev: Dictionary) -> void:
 		"awaken":
 			var view = _views[ev["actor"]]
 			view.glow_color = AWAKEN_COLOR
-			create_tween().tween_property(view, "glow", 0.0, 1.5).from(1.0)
-			_show_banner("閃き！\n%s" % ev["skill_name"], AWAKEN_COLOR)
+			# 溜め: 画面を暗くして光を集め、弾けたところで技の名前を出す
+			Sfx.play("charge")
+			var tween := create_tween()
+			tween.tween_property(_flash_rect, "color", Color(0, 0, 0, 0.5), 0.3).from(Color(0, 0, 0, 0))
+			tween.parallel().tween_property(view, "glow", 1.4, 0.3).from(0.0)
+			tween.tween_callback(func():
+				Sfx.play("awaken")
+				_flash(Color(1.0, 0.95, 0.75), 0.75, 0.35)
+				_cut_in("閃き！", ev["skill_name"], AWAKEN_COLOR, 1.15))
+			tween.tween_property(view, "glow", 0.0, 1.0)
 			_log_line("[color=#%s]★ %s は %s から %s を閃いた！[/color]" % [
 				AWAKEN_COLOR.to_html(false), ev["actor_name"], ev["from_name"], ev["skill_name"]])
 		"action":
@@ -516,28 +700,52 @@ func _show_event(ev: Dictionary) -> void:
 				_show_banner(ev["skill_name"], Color(1.0, 0.55, 0.45))
 			else:
 				_views[ev["target"]].targeted = true
+			# 技が強いほど大きく振りかぶって踏み込む
+			var skill = GameData.data.skills.get(ev["skill"])
+			var power: int = skill.power if skill != null else 10
+			var reach := 16.0 + clampf((power - 10) * 0.9, 0.0, 16.0)
 			var tween := create_tween()
-			tween.tween_property(view, "lunge", 16.0, 0.1)
-			tween.tween_property(view, "lunge", 0.0, 0.15)
+			tween.tween_property(view, "lunge", -6.0 - reach * 0.25, 0.07)
+			tween.tween_property(view, "lunge", reach, 0.07).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+			tween.tween_property(view, "lunge", 0.0, 0.16)
+			Sfx.play("swing", randf_range(0.9, 1.15) * (1.0 if power < 16 else 0.85), -4.0)
 			_log_line("%s の %s → %s" % [ev["actor_name"], ev["skill_name"], ev["target_name"]])
 		"resonance":
 			for uid in ev["actor_uids"]:
 				var view = _views[uid]
 				view.glow_color = RESONANCE_COLOR
 				create_tween().tween_property(view, "glow", 0.0, 1.1).from(1.0)
-			_show_banner("共鳴 ×%d！\n%s" % [ev["count"], "＋".join(PackedStringArray(ev["skill_names"]))], RESONANCE_COLOR)
+			_cut_in("共鳴 ×%d！" % ev["count"], "＋".join(PackedStringArray(ev["skill_names"])), RESONANCE_COLOR, 1.0)
+			_flash(RESONANCE_COLOR, 0.35, 0.3)
+			Sfx.play("chime", 1.0 + 0.12 * (ev["count"] - 2))
+			# 連続ヒットの数え始め。1つ目は直前の当たり
+			if _combo_hits == 0:
+				_combo_hits = 1
+				_combo_total = _last_hit_amount
 			_log_line("[color=#%s]◆ 共鳴 ×%d: %s[/color]" % [
 				RESONANCE_COLOR.to_html(false), ev["count"], " → ".join(PackedStringArray(ev["actor_names"]))])
 		"damage":
 			var view = _views[ev["target"]]
 			view.set_hp(ev["hp"])
-			create_tween().tween_property(view, "shake", 0.0, 0.35).from(1.0)
-			create_tween().tween_property(view, "flash", 0.0, 0.25).from(0.9)
 			var linked: bool = ev.get("linked", false)
-			_pop_number(view, str(ev["amount"]), RESONANCE_COLOR if linked else Color.WHITE, linked)
+			var power_i := _intensity(ev)
+			var big: bool = float(ev["amount"]) >= float(ev.get("max_hp", 100)) * BIG_HIT_RATIO
+			_play_hit(view, ev["amount"], power_i, linked, big)
+			if linked:
+				_combo_hits += 1
+				_combo_total += int(ev["amount"])
+				_show_combo()
+			else:
+				# 共鳴が途切れたら連続ヒットの表示を消す
+				if _combo_hits > 0:
+					_hide_combo()
+				_last_hit_amount = int(ev["amount"])
 			_log_line("　%s に %d のダメージ%s" % [ev["target_name"], ev["amount"], "（共鳴）" if linked else ""])
 		"down":
-			_views[ev["target"]].set_hp(0)
+			var down_view = _views[ev["target"]]
+			down_view.set_hp(0)
+			Sfx.play("down")
+			create_tween().tween_property(down_view, "knock", 0.0, 0.4).from(18.0)
 			_log_line("　%s は倒れた" % ev["target_name"])
 		"ki_regen":
 			for m in battle.party:

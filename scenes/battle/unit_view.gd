@@ -40,20 +40,33 @@ var lunge := 0.0:
 	set(v):
 		lunge = v
 		queue_redraw()
+## 攻撃を受けて後ろへのけぞる量（相手から離れる向きへ動く）
+var knock := 0.0:
+	set(v):
+		knock = v
+		queue_redraw()
 var glow := 0.0:
 	set(v):
 		glow = v
 		queue_redraw()
 var glow_color := Color(1.0, 0.84, 0.3)
+## 揺れの大きさ（強い攻撃ほど大きく揺らす）
+var shake_scale := 1.0
 
 
-func setup(battler) -> void:
+## 4体以上並ぶときは幅を詰める（スマホの幅に収めるため）
+const COMPACT_WIDTH := 88.0
+var compact := false
+
+
+func setup(battler, is_compact: bool = false) -> void:
 	unit = battler
+	compact = is_compact
 	hp = battler.hp
 	max_hp = maxi(battler.max_hp, 1)
 	ki = battler.ki
 	max_ki = battler.max_ki
-	custom_minimum_size = VIEW_SIZE
+	custom_minimum_size = Vector2(COMPACT_WIDTH, VIEW_SIZE.y) if compact else VIEW_SIZE
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	queue_redraw()
 
@@ -92,8 +105,9 @@ func _draw() -> void:
 	var center := Vector2(size.x / 2.0, BODY_CENTER_Y)
 	# 攻撃するときは相手のほうへ踏み込む（味方は上へ、敵は下へ）
 	center.y += lunge * (-1.0 if is_party else 1.0)
+	center.y += knock * (1.0 if is_party else -1.0)
 	# 攻撃を受けると左右に揺れる
-	center.x += sin(shake * 30.0) * 7.0 * shake
+	center.x += sin(shake * 30.0) * 7.0 * shake * shake_scale
 
 	# 閃き・共鳴のときの光
 	if glow > 0.0:
@@ -122,9 +136,10 @@ func _draw() -> void:
 
 	var font := get_theme_default_font()
 	var text_color := Color(1, 1, 1, 1.0 if alive else 0.5)
-	draw_string(font, Vector2(0, 104), unit.name, HORIZONTAL_ALIGNMENT_CENTER, size.x, 15, text_color)
+	draw_string(font, Vector2(0, 104), unit.name, HORIZONTAL_ALIGNMENT_CENTER, size.x, 13 if compact else 15, text_color)
 
-	var bar := Rect2(12, 110, size.x - 24, 7)
+	var bar_margin := 8.0 if compact else 12.0
+	var bar := Rect2(bar_margin, 110, size.x - bar_margin * 2.0, 7)
 	draw_rect(bar, Color(0, 0, 0, 0.55))
 	var ratio := clampf(float(hp) / max_hp, 0.0, 1.0)
 	var bar_color := Color(0.35, 0.85, 0.45)

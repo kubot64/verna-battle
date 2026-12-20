@@ -9,7 +9,7 @@ extends RefCounted
 ##   {"type": "action", "actor": uid, "actor_name", "skill": id, "skill_name", "target": uid, "target_name", "ki": 残りの気力}
 ##   {"type": "ki_regen"}（ターンの終わりに味方の気力が戻った）
 ##   {"type": "resonance", "count": つながった数, "actor_uids": [...], "actor_names": [...], "skill_names": [...], "target": uid}
-##   {"type": "damage", "target": uid, "target_name", "amount": 数, "hp": 残りHP, "linked": 共鳴の2つ目以降か}
+##   {"type": "damage", "target": uid, "target_name", "amount": 数, "hp": 残りHP, "max_hp", "power": 威力, "linked": 共鳴の2つ目以降か}
 ##   {"type": "down", "target": uid, "target_name"}
 ##   {"type": "battle_end", "outcome": "win" または "lose"}
 ##   {"type": "growth", "items": [{"member": uid, "name", "stat", "stat_name", "amount"}]}（戦闘の後。負けても伸びることがある）
@@ -283,7 +283,7 @@ func _hit(actor, skill, target, power: int, linked: bool, events: Array) -> void
 		_hits_taken[target.uid] = int(_hits_taken.get(target.uid, 0)) + 1
 	else:
 		_last_attacker[target.uid] = actor
-	events.append({"type": "damage", "target": target.uid, "target_name": target.name, "amount": amount, "hp": target.hp, "linked": linked})
+	events.append({"type": "damage", "target": target.uid, "target_name": target.name, "amount": amount, "hp": target.hp, "max_hp": target.max_hp, "power": power, "linked": linked})
 	if not target.is_alive():
 		events.append({"type": "down", "target": target.uid, "target_name": target.name})
 
