@@ -44,6 +44,12 @@ const WEB_AUDIO_JS := """
 	function unlock() {
 		var ctx = ensure();
 		if (!ctx) { return; }
+		// 押した瞬間に作った音声は、すぐ動いていることがある。そのときも待っていた曲を始める
+		if (!ctx._vernaWatch) {
+			ctx._vernaWatch = true;
+			ctx.onstatechange = function () { if (ctx.state === 'running' && !B.song) { startSong(); } };
+		}
+		if (ctx.state === 'running' && B.want && !B.song) { startSong(); }
 		if (ctx.state !== 'running') {
 			setSession();
 			var r = ctx.resume();
@@ -145,6 +151,9 @@ const WEB_AUDIO_JS := """
 		src.start(t); src.stop(t + dur + 0.05);
 	}
 	function tick() {
+		try { tickInner(); } catch (e) {}
+	}
+	function tickInner() {
 		var ctx = S.ctx, song = B.song;
 		if (!ctx || !song || ctx.state !== 'running') { return; }
 		var sd = 60 / song.bpm / 2;
