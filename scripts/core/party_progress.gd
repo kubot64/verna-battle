@@ -6,6 +6,8 @@ extends RefCounted
 var learned: Dictionary = {}
 ## 味方のID -> {技のID: 使った回数}
 var mastery: Dictionary = {}
+## 味方のID -> {"max_hp": 数, "strength": 数, "agility": 数, "defense": 数}。戦闘後の成長の合計
+var bonus: Dictionary = {}
 ## 2人の組み合わせ（pair_key）-> 息（0〜10）。共鳴が成功するたびに上がる
 var breath: Dictionary = {}
 
@@ -49,3 +51,13 @@ func get_breath(a: String, b: String) -> int:
 
 func add_breath(a: String, b: String, max_value: int = 10) -> void:
 	breath[pair_key(a, b)] = mini(get_breath(a, b) + 1, max_value)
+
+
+func get_bonus(member_id: String, stat: String) -> int:
+	return int(bonus.get(member_id, {}).get(stat, 0))
+
+
+func add_bonus(member_id: String, stat: String, amount: int) -> void:
+	if not bonus.has(member_id):
+		bonus[member_id] = {}
+	bonus[member_id][stat] = get_bonus(member_id, stat) + amount

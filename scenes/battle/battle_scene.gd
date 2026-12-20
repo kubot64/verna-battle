@@ -18,6 +18,7 @@ const DELAYS := {
 	"resonance": 1.2,
 	"battle_end": 0.4,
 	"ki_regen": 0.0,
+	"growth": 1.8,
 }
 const AWAKEN_COLOR := Color(1.0, 0.84, 0.3)
 const RESONANCE_COLOR := Color(0.4, 0.95, 1.0)
@@ -25,6 +26,13 @@ const RESONANCE_COLOR := Color(0.4, 0.95, 1.0)
 const BUTTON_MIN_SIZE := Vector2(110, 56)
 const CHAIN_SHORT := {"starter": "始動", "relay": "中継", "finisher": "締め", "none": ""}
 const INFO_COLOR := Color(0.55, 0.85, 1.0)
+const GROWTH_COLOR := Color(0.55, 1.0, 0.55)
+## 敵の狙い方の説明（戦闘の始めに記録へ出す）
+const TARGET_RULE_TEXT := {
+	"weakest": "HPの少ない味方を狙う",
+	"revenge": "最後に殴ってきた相手を狙い返す",
+	"random": "狙う相手は気まぐれ",
+}
 
 var battle: BattleState
 
@@ -45,13 +53,25 @@ var _command_box: HFlowContainer
 var _log: RichTextLabel
 var _banner: Label
 var _lines: TargetLines
+## この戦闘のあとで伸びた能力（結果の画面で見せる）
+var _growth_items: Array = []
 
 
-func start(encounter_id: String) -> void:
+func start(encounter_id: String, lap: int = 0) -> void:
 	battle = BattleState.new(GameData.data, RunState.rng, RunState.progress)
-	battle.setup(encounter_id)
+	battle.setup(encounter_id, lap)
 	_build_ui()
-	_log_line("%s が現れた" % battle.encounter_name)
+	if lap > 0:
+		_log_line("%s が現れた（%d巡目。敵が強くなっている）" % [battle.encounter_name, lap + 1])
+	else:
+		_log_line("%s が現れた" % battle.encounter_name)
+	var seen: Dictionary = {}
+	for e in battle.enemies:
+		if seen.has(e.def_id):
+			continue
+		seen[e.def_id] = true
+		var def = GameData.data.enemies[e.def_id]
+		_log_line("　%s: %s" % [def.name, TARGET_RULE_TEXT.get(e.target_rule, "狙う相手は気まぐれ")])
 	_begin_command_input()
 
 
@@ -233,6 +253,52 @@ func _pop_number(view, text: String, color: Color, big: bool) -> void:
 	tween.tween_property(label, "position:y", start_pos.y - 40.0, 0.8)
 	tween.tween_property(label, "modulate:a", 0.0, 0.8).set_delay(0.3)
 	tween.chain().tween_callback(label.queue_free)
+
+
+## 能力が伸びたことを示す文字を、少し遅らせて浮かべる
+func _pop_growth(view, text: String, delay: float) -> void:
+	var label := Label.new()
+	label.text = text
+	label.add_theme_font_size_override("font_size", 20)
+	label.add_theme_color_override("font_color", GROWTH_COLOR)
+	label.add_theme_color_override("font_outline_color", Color(0, 0, 0))
+	label.add_theme_constant_override("outline_size", 7)
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	label.modulate.a = 0.0
+	add_child(label)
+	label.reset_size()
+	var start_pos: Vector2 = view.body_global_position() - global_position - label.size / 2.0 + Vector2(0, -10)
+	label.position = start_pos
+	var tween := create_tween()
+	tween.tween_interval(delay)
+	tween.tween_property(label, "modulate:a", 1.0, 0.1)
+	tween.parallel().tween_property(label, "position:y", start_pos.y - 46.0, 1.0)
+	tween.tween_property(label, "modulate:a", 0.0, 0.3)
+	tween.tween_callback(label.queue_free)
+
+
+## 結果の画面に出す、この戦闘で伸びた能力と今の値
+func _growth_summary() -> String:
+	if _growth_items.is_empty():
+		return "今回は能力が伸びなかった"
+	var lines: Array[String] = ["[color=#%s]この戦闘で伸びた能力[/color]" % GROWTH_COLOR.to_html(false)]
+	for m in battle.party:
+		var parts: Array[String] = []
+		for item in _growth_items:
+			if item["member"] == m.uid:
+				parts.append("%s %d→%d" % [item["stat_name"], _current_stat(m, item["stat"]) - item["amount"], _current_stat(m, item["stat"])])
+		if not parts.is_empty():
+			lines.append("%s: %s" % [m.name, "、".join(PackedStringArray(parts))])
+	return "\n".join(PackedStringArray(lines))
+
+
+## 成長を足したあとの能力値（次の戦闘で使う値）
+func _current_stat(m, stat: String) -> int:
+	var base: int = 0
+	for d in GameData.data.party:
+		if d.id == m.def_id:
+			base = int(d.get(stat))
+	return base + battle.progress.get_bonus(m.def_id, stat)
 
 
 func _set_active(uid: String) -> void:
@@ -440,8 +506,16 @@ func _show_event(ev: Dictionary) -> void:
 			if ev.has("ki") and _views.has(ev["actor"]):
 				_views[ev["actor"]].set_ki(ev["ki"])
 			_clear_targets()
-			_views[ev["target"]].targeted = true
 			var view = _views[ev["actor"]]
+			if ev["target"] == "all":
+				# 全体攻撃: 相手側の生きている全員に印を付ける
+				var foes: Array = battle.enemies if battle.party.has(view.unit) else battle.party
+				for u in foes:
+					if u.is_alive():
+						_views[u.uid].targeted = true
+				_show_banner(ev["skill_name"], Color(1.0, 0.55, 0.45))
+			else:
+				_views[ev["target"]].targeted = true
 			var tween := create_tween()
 			tween.tween_property(view, "lunge", 16.0, 0.1)
 			tween.tween_property(view, "lunge", 0.0, 0.15)
@@ -470,11 +544,32 @@ func _show_event(ev: Dictionary) -> void:
 				_views[m.uid].set_ki(m.ki)
 		"battle_end":
 			_log_line("勝利！" if ev["outcome"] == "win" else "全滅した…")
+		"growth":
+			_growth_items = ev["items"]
+			_show_banner("成長！", GROWTH_COLOR)
+			# 味方ごとにまとめて、図形の上に「+1 腕力」などを順に浮かべる
+			var per_member: Dictionary = {}
+			for item in _growth_items:
+				if not per_member.has(item["member"]):
+					per_member[item["member"]] = []
+				per_member[item["member"]].append(item)
+			for uid in per_member:
+				var view = _views[uid]
+				view.glow_color = GROWTH_COLOR
+				create_tween().tween_property(view, "glow", 0.0, 1.4).from(0.8)
+				var k := 0
+				for item in per_member[uid]:
+					_pop_growth(view, "+%d %s" % [item["amount"], item["stat_name"]], k * 0.35)
+					k += 1
+				_log_line("[color=#%s]▲ %s: %s[/color]" % [GROWTH_COLOR.to_html(false), per_member[uid][0]["name"],
+					"、".join(PackedStringArray(per_member[uid].map(func(it): return "%s +%d" % [it["stat_name"], it["amount"]])))])
 
 
 func _show_result() -> void:
 	var won := battle.outcome == BattleState.Outcome.WIN
 	_prompt.text = "勝利しました" if won else "全滅しました"
-	_set_info("")
+	_set_active("")
+	_lines.visible = false
+	_set_info(_growth_summary())
 	_clear_buttons()
 	_add_button("次の戦闘へ", func(): battle_finished.emit(won))

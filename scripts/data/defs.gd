@@ -45,6 +45,8 @@ class UnitDef:
 	## 画面での形（circle / triangle / diamond / square）と色
 	var shape: String
 	var color: Color
+	## 敵の狙い方（random: ランダム、weakest: HPが一番少ない味方、revenge: 最後に自分を攻撃した味方）
+	var target_rule: String
 	var skills: Array[String] = []
 	## 敵の行動の重み。[{"skill": id, "weight": 数}] の形
 	var ai: Array = []
@@ -62,6 +64,7 @@ class UnitDef:
 		u.weapon_family = str(d.get("weapon_family", ""))
 		u.rank = int(d.get("rank", 1))
 		u.shape = str(d.get("shape", "circle"))
+		u.target_rule = str(d.get("target_rule", "random"))
 		u.color = Color.from_string(str(d.get("color", "#cccccc")), Color(0.8, 0.8, 0.8))
 		for skill_id in d.get("skills", []):
 			u.skills.append(str(skill_id))

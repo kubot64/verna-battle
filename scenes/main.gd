@@ -23,7 +23,9 @@ func _start_next() -> void:
 	var scene = BattleScene.instantiate()
 	add_child(scene)
 	scene.battle_finished.connect(_on_battle_finished)
-	scene.start(encounters[_battle_count % encounters.size()].id)
+	# 編成を一巡するごとに敵が強くなる（lap は 0 が1巡目）
+	var lap: int = _battle_count / encounters.size()
+	scene.start(encounters[_battle_count % encounters.size()].id, lap)
 
 
 func _on_battle_finished(won: bool) -> void:

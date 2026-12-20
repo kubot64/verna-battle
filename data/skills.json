@@ -12,5 +12,8 @@
   {"id": "beacon_shot", "name": "灯台撃ち", "family": "gun", "power": 30, "cost": 4, "target": "single", "chain": "finisher", "desc": "灯台の光のように、まっすぐ遠くまで届く一撃。"},
 
   {"id": "bite", "name": "噛みつき", "family": "beast", "power": 12, "cost": 0, "target": "single", "chain": "none", "desc": "かみつく。"},
-  {"id": "club", "name": "棍棒", "family": "none", "power": 14, "cost": 0, "target": "single", "chain": "none", "desc": "棍棒で殴る。"}
+  {"id": "club", "name": "棍棒", "family": "none", "power": 14, "cost": 0, "target": "single", "chain": "none", "desc": "棍棒で殴る。"},
+  {"id": "swarm", "name": "群がる", "family": "beast", "power": 7, "cost": 0, "target": "all", "chain": "none", "desc": "群れで一斉にかみつく。味方全員に当たる。"},
+  {"id": "sweep", "name": "薙ぎ払い", "family": "none", "power": 12, "cost": 0, "target": "all", "chain": "none", "desc": "太い腕で薙ぎ払う。味方全員に当たる。"},
+  {"id": "crush", "name": "叩きつけ", "family": "none", "power": 24, "cost": 0, "target": "single", "chain": "none", "desc": "力まかせに叩きつける重い一撃。"}
 ]

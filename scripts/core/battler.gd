@@ -24,6 +24,7 @@ var weapon_family: String = ""
 var rank: int = 1
 ## 画面での形と色（計算には使わない）
 var shape: String = "circle"
+var target_rule: String = "random"
 var color: Color = Color(0.8, 0.8, 0.8)
 var skills: Array[String] = []
 ## 敵の行動の重み。[{"skill": id, "weight": 数}] の形

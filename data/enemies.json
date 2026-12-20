@@ -1,6 +1,5 @@
 [
-  {"id": "thug", "name": "ごろつき", "rank": 2, "shape": "triangle", "color": "#e05050", "max_hp": 70, "strength": 12, "agility": 8, "defense": 5, "weapon_atk": 6,
-   "ai": [{"skill": "club", "weight": 2}, {"skill": "attack", "weight": 2}]},
-  {"id": "sewer_rat", "name": "ドブネズミ", "rank": 1, "shape": "diamond", "color": "#a064c8", "max_hp": 45, "strength": 9, "agility": 12, "defense": 3, "weapon_atk": 4,
-   "ai": [{"skill": "bite", "weight": 3}, {"skill": "attack", "weight": 1}]}
+  {"id": "thug", "name": "ごろつき", "rank": 2, "shape": "triangle", "color": "#e05050", "target_rule": "weakest", "max_hp": 100, "strength": 21, "agility": 9, "defense": 7, "weapon_atk": 12, "ai": [{"skill": "club", "weight": 3}, {"skill": "attack", "weight": 1}]},
+  {"id": "sewer_rat", "name": "ドブネズミ", "rank": 1, "shape": "diamond", "color": "#a064c8", "target_rule": "random", "max_hp": 50, "strength": 14, "agility": 14, "defense": 3, "weapon_atk": 8, "ai": [{"skill": "bite", "weight": 3}, {"skill": "swarm", "weight": 1}, {"skill": "attack", "weight": 1}]},
+  {"id": "harbor_brute", "name": "港の荒くれ", "rank": 3, "shape": "square", "color": "#c87832", "target_rule": "revenge", "max_hp": 155, "strength": 14, "agility": 7, "defense": 8, "weapon_atk": 10, "ai": [{"skill": "sweep", "weight": 2}, {"skill": "crush", "weight": 2}, {"skill": "attack", "weight": 1}]}
 ]

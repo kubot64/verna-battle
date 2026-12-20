@@ -12,6 +12,8 @@ extends RefCounted
 ##   {"type": "damage", "target": uid, "target_name", "amount": 数, "hp": 残りHP, "linked": 共鳴の2つ目以降か}
 ##   {"type": "down", "target": uid, "target_name"}
 ##   {"type": "battle_end", "outcome": "win" または "lose"}
+##   {"type": "growth", "items": [{"member": uid, "name", "stat", "stat_name", "amount"}]}（戦闘の後。負けても伸びることがある）
+## 全体に当たる技の action は "target": "all" になり、damage が相手の数だけ続く。
 
 const Battler = preload("res://scripts/core/battler.gd")
 const TurnOrder = preload("res://scripts/core/turn_order.gd")
@@ -19,6 +21,7 @@ const Damage = preload("res://scripts/core/damage.gd")
 const Awakening = preload("res://scripts/core/awakening.gd")
 const PartyProgress = preload("res://scripts/core/party_progress.gd")
 const Resonance = preload("res://scripts/core/resonance.gd")
+const Growth = preload("res://scripts/core/growth.gd")
 
 enum Outcome { ONGOING, WIN, LOSE }
 
@@ -27,6 +30,8 @@ var enemies: Array = []
 var turn: int = 0
 var outcome: int = Outcome.ONGOING
 var encounter_name: String = ""
+## 連戦の何巡目か（0が1巡目）
+var lap: int = 0
 
 ## 連戦を通して残る味方の成長（覚えた技と熟練）
 var progress: PartyProgress
@@ -38,6 +43,11 @@ var _rng: RandomNumberGenerator
 var _awakened: Dictionary = {}
 ## このターンに続いている共鳴
 var _chain := Resonance.Chain.new()
+## この戦闘で味方が行動した回数・攻撃を受けた回数（戦闘後の成長に使う）
+var _actions_used: Dictionary = {}
+var _hits_taken: Dictionary = {}
+## 敵の uid -> 最後にその敵を攻撃した味方（「狙い返し」の敵が使う）
+var _last_attacker: Dictionary = {}
 
 
 func _init(data, rng: RandomNumberGenerator, party_progress: PartyProgress = null) -> void:
@@ -46,18 +56,28 @@ func _init(data, rng: RandomNumberGenerator, party_progress: PartyProgress = nul
 	progress = party_progress if party_progress != null else PartyProgress.new()
 
 
-## 味方全員と、encounter_id の敵の編成で戦闘を始める
-func setup(encounter_id: String) -> void:
+## 味方全員と、encounter_id の敵の編成で戦闘を始める。
+## lap は連戦の何巡目か（0が1巡目）。巡るたびに敵が強くなる（battle_rules.json の enemy_*_per_lap）。
+func setup(encounter_id: String, lap: int = 0) -> void:
 	party.clear()
 	enemies.clear()
 	turn = 0
 	outcome = Outcome.ONGOING
 	_awakened.clear()
+	_actions_used.clear()
+	_hits_taken.clear()
+	_last_attacker.clear()
 
 	var i := 0
 	for unit_def in _data.party:
 		var member = _make_battler(unit_def, "p%d" % i, Battler.SIDE_PARTY, unit_def.name)
 		member.skills = progress.skills_for(unit_def.id, unit_def.skills)
+		# 戦闘後の成長で伸びたぶんを足す
+		member.max_hp += progress.get_bonus(unit_def.id, "max_hp")
+		member.hp = member.max_hp
+		member.strength += progress.get_bonus(unit_def.id, "strength")
+		member.agility += progress.get_bonus(unit_def.id, "agility")
+		member.defense += progress.get_bonus(unit_def.id, "defense")
 		party.append(member)
 		i += 1
 
@@ -65,6 +85,7 @@ func setup(encounter_id: String) -> void:
 	if enc == null:
 		return
 	encounter_name = enc.name
+	self.lap = lap
 	var seen: Dictionary = {}
 	i = 0
 	for enemy_id in enc.enemies:
@@ -75,8 +96,23 @@ func setup(encounter_id: String) -> void:
 			var n: int = seen.get(enemy_id, 0)
 			seen[enemy_id] = n + 1
 			display_name += String.chr(65 + n)
-		enemies.append(_make_battler(unit_def, "e%d" % i, Battler.SIDE_ENEMY, display_name))
+		var enemy = _make_battler(unit_def, "e%d" % i, Battler.SIDE_ENEMY, display_name)
+		_scale_for_lap(enemy, lap)
+		enemies.append(enemy)
 		i += 1
+
+
+## 巡目に合わせて敵を強くする。最大HPは割合で、腕力・武器・守り・素早さは足し算で上げる
+func _scale_for_lap(enemy, lap: int) -> void:
+	if lap <= 0:
+		return
+	var rules: Dictionary = _data.rules
+	enemy.max_hp = int(round(enemy.max_hp * (1.0 + lap * float(rules.get("enemy_hp_per_lap", 0.0)))))
+	enemy.hp = enemy.max_hp
+	enemy.strength += int(round(lap * float(rules.get("enemy_strength_per_lap", 0.0))))
+	enemy.weapon_atk += int(round(lap * float(rules.get("enemy_weapon_per_lap", 0.0))))
+	enemy.defense += int(round(lap * float(rules.get("enemy_defense_per_lap", 0.0))))
+	enemy.agility += int(round(lap * float(rules.get("enemy_agility_per_lap", 0.0))))
 
 
 ## 1ターン分を処理する。party_commands は {"actor", "skill", "target"} の配列
@@ -108,6 +144,10 @@ func resolve_turn(party_commands: Array) -> Array:
 
 	if outcome != Outcome.ONGOING:
 		events.append({"type": "battle_end", "outcome": "win" if outcome == Outcome.WIN else "lose"})
+		# 負けても経験は残る（伸びる確率は growth_lose_scale 倍）
+		var items: Array = Growth.apply(self, _data.rules, outcome == Outcome.WIN)
+		if not items.is_empty():
+			events.append({"type": "growth", "items": items})
 	else:
 		var regen: int = int(_data.rules.get("ki_regen_per_turn", 1))
 		for m in party:
@@ -158,6 +198,7 @@ func _make_battler(unit_def, uid: String, side: int, display_name: String):
 	b.weapon_family = unit_def.weapon_family
 	b.rank = unit_def.rank
 	b.shape = unit_def.shape
+	b.target_rule = unit_def.target_rule
 	b.color = unit_def.color
 	b.skills.assign(unit_def.skills)
 	b.ai = unit_def.ai
@@ -202,6 +243,22 @@ func _execute(cmd: Dictionary, events: Array) -> void:
 
 	if actor.side == Battler.SIDE_PARTY:
 		progress.add_use(actor.def_id, skill.id)
+		_actions_used[actor.uid] = int(_actions_used.get(actor.uid, 0)) + 1
+
+	# 全体に当たる技
+	if skill.target == "all":
+		var targets: Array = alive(_opponents_of(actor))
+		events.append({
+			"type": "action",
+			"actor": actor.uid, "actor_name": actor.name,
+			"skill": skill.id, "skill_name": skill.name,
+			"target": "all", "target_name": "味方全員" if actor.side == Battler.SIDE_ENEMY else "敵全員",
+			"ki": actor.ki,
+		})
+		_update_chain(actor, skill, null, events)
+		for t in targets:
+			_hit(actor, skill, t, skill.power, false, events)
+		return
 
 	events.append({
 		"type": "action",
@@ -215,11 +272,29 @@ func _execute(cmd: Dictionary, events: Array) -> void:
 	var power: float = skill.power
 	if linked:
 		power *= float(_data.rules.get("resonance_power", 1.2))
-	var amount: int = Damage.calc(roundi(power), actor, target, _rng, _data.rules, linked)
+	_hit(actor, skill, target, roundi(power), linked, events)
+
+
+## 1体にダメージを与え、出来事を足す
+func _hit(actor, skill, target, power: int, linked: bool, events: Array) -> void:
+	var amount: int = Damage.calc(power, actor, target, _rng, _data.rules, linked)
 	target.hp = maxi(0, target.hp - amount)
+	if target.side == Battler.SIDE_PARTY:
+		_hits_taken[target.uid] = int(_hits_taken.get(target.uid, 0)) + 1
+	else:
+		_last_attacker[target.uid] = actor
 	events.append({"type": "damage", "target": target.uid, "target_name": target.name, "amount": amount, "hp": target.hp, "linked": linked})
 	if not target.is_alive():
 		events.append({"type": "down", "target": target.uid, "target_name": target.name})
+
+
+## 成長の計算（growth.gd）が読む、この戦闘での行動回数と受けた攻撃の回数
+func actions_used_by(member) -> int:
+	return int(_actions_used.get(member.uid, 0))
+
+
+func hits_taken_by(member) -> int:
+	return int(_hits_taken.get(member.uid, 0))
 
 
 ## 共鳴の判定。この行動が直前の味方の技につながったら true を返す
@@ -229,6 +304,9 @@ func _update_chain(actor, skill, target, events: Array) -> bool:
 			_chain.reset()
 		return false
 
+	if target == null:
+		_chain.reset()
+		return false
 	if Resonance.can_link(_chain, actor, skill, target):
 		var breath: int = progress.get_breath(_chain.last_def_id, actor.def_id)
 		if _rng.randf() < Resonance.rate(breath, _data.rules):
@@ -267,7 +345,28 @@ func _choose_enemy_command(e) -> Dictionary:
 			if roll <= 0.0:
 				skill_id = str(a["skill"])
 				break
-	return {"actor": e, "skill": skill_id, "target": _random_alive(party)}
+	return {"actor": e, "skill": skill_id, "target": _enemy_target(e)}
+
+
+## 敵の狙い方に合わせて、狙う味方を選ぶ
+func _enemy_target(e):
+	var candidates := alive(party)
+	if candidates.is_empty():
+		return null
+	match e.target_rule:
+		"weakest":
+			# HPが一番少ない味方（弱った者から狙う）
+			var weakest = candidates[0]
+			for m in candidates:
+				if m.hp < weakest.hp:
+					weakest = m
+			return weakest
+		"revenge":
+			# 最後に自分を攻撃した味方を狙い返す
+			var last = _last_attacker.get(e.uid)
+			if last != null and last.is_alive():
+				return last
+	return _random_alive(party)
 
 
 func _opponents_of(actor) -> Array:
