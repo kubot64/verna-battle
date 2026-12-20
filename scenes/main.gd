@@ -41,6 +41,7 @@ func _start_battle() -> void:
 	add_child(scene)
 	scene.battle_finished.connect(_on_battle_finished)
 	scene.start(run.current_encounter(), run.level, {
+		"dungeon_id": run.dungeon.id,
 		"dungeon_name": run.dungeon.name,
 		"bg": run.dungeon.bg,
 		"floor": run.floor_index,

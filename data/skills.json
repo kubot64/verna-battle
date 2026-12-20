@@ -27,5 +27,18 @@
   {"id": "pinch", "name": "挟みこみ", "family": "none", "power": 20, "cost": 0, "target": "single", "chain": "none", "desc": "硬いはさみで挟みこむ。", "hit": {"style": "bite", "color": "#ff8060", "pitch": 0.8}},
   {"id": "quick_draw", "name": "抜き打ち", "family": "none", "power": 19, "cost": 0, "target": "single", "chain": "none", "desc": "目にも留まらぬ速さで短刀を抜く。", "hit": {"style": "slash", "color": "#e0e0ff", "pitch": 1.2, "count": 2}},
   {"id": "swallow", "name": "丸呑み", "family": "none", "power": 30, "cost": 0, "target": "single", "chain": "none", "desc": "大顎で噛みついて振り回す。", "hit": {"style": "bite", "color": "#80ff90", "pitch": 0.6, "scale": 1.5}},
-  {"id": "tail_whip", "name": "尾の一撃", "family": "none", "power": 14, "cost": 0, "target": "all", "chain": "none", "desc": "太い尾で水ごと薙ぎ払う。味方全員に当たる。", "hit": {"style": "blunt", "color": "#60c0a0", "pitch": 0.7}}
+  {"id": "tail_whip", "name": "尾の一撃", "family": "none", "power": 14, "cost": 0, "target": "all", "chain": "none", "desc": "太い尾で水ごと薙ぎ払う。味方全員に当たる。", "hit": {"style": "blunt", "color": "#60c0a0", "pitch": 0.7}},
+
+  {"id": "mist_sweep", "name": "霧払い", "family": "sword", "power": 22, "cost": 2, "target": "single", "chain": "relay", "desc": "霧ごと横に払う。共鳴の途中に入れやすい。霧の灯台で閃く。", "hit": {"style": "slash", "color": "#d8e8ff", "pitch": 1.1, "count": 2}},
+  {"id": "lamp_cut", "name": "灯斬り", "family": "sword", "power": 32, "cost": 4, "target": "single", "chain": "finisher", "desc": "灯の光のように一直線に斬り下ろす。霧の灯台で閃く。", "hit": {"style": "slash", "color": "#ffe9a0", "pitch": 0.85, "scale": 1.3}},
+  {"id": "cape_kick", "name": "岬蹴り", "family": "martial", "power": 22, "cost": 2, "target": "single", "chain": "starter", "desc": "岬から跳ぶように高く蹴り上げる。霧の灯台で閃く。", "hit": {"style": "strike", "color": "#c8e0ff", "pitch": 1.15}},
+  {"id": "fog_pierce", "name": "霧穿ち", "family": "martial", "power": 30, "cost": 3, "target": "single", "chain": "relay", "desc": "霧を貫くまっすぐな突き。霧の灯台で閃く。", "hit": {"style": "strike", "color": "#e0f0ff", "pitch": 0.9, "scale": 1.3}},
+  {"id": "mist_shot", "name": "霧抜き撃ち", "family": "gun", "power": 22, "cost": 2, "target": "single", "chain": "starter", "desc": "霧の切れ間を抜いて撃つ。霧の灯台で閃く。", "hit": {"style": "shot", "color": "#d0e8ff", "pitch": 1.15}},
+  {"id": "thunder_shot", "name": "雷鳴撃ち", "family": "gun", "power": 34, "cost": 4, "target": "single", "chain": "finisher", "desc": "雷のような轟音の一発。霧の灯台で閃く。", "hit": {"style": "shot", "color": "#fff070", "pitch": 0.75, "scale": 1.4}},
+  {"id": "surface_cut", "name": "水面斬り", "family": "sword", "power": 26, "cost": 3, "target": "single", "chain": "starter", "desc": "水面をすべるように低く斬る。沈んだ運河通りで閃く。", "hit": {"style": "slash", "color": "#80e0d0", "pitch": 1.05, "count": 2}},
+  {"id": "whirl_cut", "name": "大渦斬り", "family": "sword", "power": 38, "cost": 5, "target": "single", "chain": "finisher", "desc": "渦を巻くように回って斬る大技。沈んだ運河通りで閃く。", "hit": {"style": "slash", "color": "#40c0b0", "pitch": 0.75, "count": 3, "scale": 1.5}},
+  {"id": "chain_strike", "name": "錨鎖打ち", "family": "martial", "power": 28, "cost": 3, "target": "single", "chain": "relay", "desc": "錨の鎖のように重く連ねて打つ。沈んだ運河通りで閃く。", "hit": {"style": "strike", "color": "#a0b8c0", "pitch": 0.85, "count": 2}},
+  {"id": "eddy_fist", "name": "渦潮拳", "family": "martial", "power": 38, "cost": 5, "target": "single", "chain": "finisher", "desc": "渦潮のようにねじりこむ拳。沈んだ運河通りで閃く。", "hit": {"style": "strike", "color": "#40d0c0", "pitch": 0.7, "scale": 1.5}},
+  {"id": "ricochet_shot", "name": "跳弾撃ち", "family": "gun", "power": 26, "cost": 2, "target": "single", "chain": "relay", "desc": "壁に跳ね返して死角から当てる。沈んだ運河通りで閃く。", "hit": {"style": "shot", "color": "#a0ffe0", "pitch": 1.2, "count": 2}},
+  {"id": "sink_shot", "name": "沈め撃ち", "family": "gun", "power": 40, "cost": 5, "target": "single", "chain": "finisher", "desc": "重い弾で水底へ沈めるような一発。沈んだ運河通りで閃く。", "hit": {"style": "shot", "color": "#60e0c0", "pitch": 0.65, "scale": 1.5}}
 ]

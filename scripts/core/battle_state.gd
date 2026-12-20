@@ -35,6 +35,8 @@ var outcome: int = Outcome.ONGOING
 var encounter_name: String = ""
 ## 連戦の何巡目か（0が1巡目）
 var lap: int = 0
+## いま入っているダンジョンのID（閃ける技が変わる）。空ならダンジョンの外
+var dungeon_id: String = ""
 ## 共鳴を先に判定した味方（uid -> つながったか）。_pull_resonance_partner が置く
 var _preroll: Dictionary = {}
 
@@ -298,7 +300,7 @@ func _execute(cmd: Dictionary, events: Array) -> void:
 
 	# 開眼: 味方が技を使うとき、派生した新しい技を閃くことがある
 	if actor.side == Battler.SIDE_PARTY and not _awakened.has(actor.uid):
-		var new_id: String = Awakening.try_awaken(actor, skill.id, target, _data.derivations, progress, _rng, _data.rules)
+		var new_id: String = Awakening.try_awaken(actor, skill.id, target, _data.derivations, progress, _rng, _data.rules, dungeon_id)
 		var new_skill = _data.skills.get(new_id) if new_id != "" else null
 		if new_skill != null:
 			_awakened[actor.uid] = true

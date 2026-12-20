@@ -9,6 +9,7 @@ const BattleState = preload("res://scripts/core/battle_state.gd")
 const UnitView = preload("res://scenes/battle/unit_view.gd")
 const TargetLines = preload("res://scenes/battle/target_lines.gd")
 const ImpactFx = preload("res://scenes/battle/impact_fx.gd")
+const Awakening = preload("res://scripts/core/awakening.gd")
 
 ## 出来事ごとの間（秒）
 const DELAYS := {
@@ -107,6 +108,7 @@ var _growth_items: Array = []
 func start(encounter_id: String, lap: int = 0, context: Dictionary = {}) -> void:
 	_context = context
 	battle = BattleState.new(GameData.data, RunState.rng, RunState.progress)
+	battle.dungeon_id = str(context.get("dungeon_id", ""))
 	battle.setup(encounter_id, lap, not context.is_empty(), float(context.get("rest_heal", -1.0)))
 	_build_ui()
 	if not context.is_empty():
@@ -763,7 +765,8 @@ func _add_item_button(item_id: String, last_choice: String) -> void:
 ## この技を使い続けると、まだ覚えていない技を閃くことがあるか
 func _can_awaken_from(member, skill_id: String) -> bool:
 	for v in GameData.data.derivations:
-		if v.from == skill_id and (v.family == "" or v.family == member.weapon_family) and not member.skills.has(v.to):
+		if v.from == skill_id and (v.family == "" or v.family == member.weapon_family) and not member.skills.has(v.to) \
+				and Awakening.available_here(v, battle.dungeon_id):
 			return true
 	return false
 

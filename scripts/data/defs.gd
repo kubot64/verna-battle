@@ -152,6 +152,8 @@ class DerivationDef:
 	var need_mastery: int
 	## 同格の敵を相手にしたときの、1回あたりの閃く確率
 	var base_rate: float
+	## このダンジョンの中でだけ閃く（空ならどこでも）。ダンジョンごとに閃ける技を変える
+	var dungeons: Array[String] = []
 
 	static func from_dict(d: Dictionary) -> DerivationDef:
 		var v := DerivationDef.new()
@@ -160,4 +162,6 @@ class DerivationDef:
 		v.family = str(d.get("family", ""))
 		v.need_mastery = int(d.get("need_mastery", 0))
 		v.base_rate = float(d.get("base_rate", 0.0))
+		for g in d.get("dungeons", []):
+			v.dungeons.append(str(g))
 		return v

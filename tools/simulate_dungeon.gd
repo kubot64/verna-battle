@@ -45,6 +45,7 @@ func _attempt(dungeon, progress, clears: int) -> int:
 	run.start(data, dungeon, rng, progress, clears)
 	while true:
 		var battle := BattleState.new(data, rng, progress)
+		battle.dungeon_id = dungeon.id
 		battle.setup(run.current_encounter(), run.level, true, run.rest_heal(data.rules))
 		while battle.outcome == BattleState.Outcome.ONGOING and battle.turn < max_turns:
 			battle.resolve_turn(battle.auto_party_commands())
@@ -97,7 +98,9 @@ func _campaign(players: int, tries: int) -> void:
 	var first_try: Dictionary = {}
 	var cleared: Dictionary = {}
 	var attempts_sum: Dictionary = {}
+	var learned_sum: Dictionary = {}
 	for g in order:
+		learned_sum[g.id] = 0
 		first_try[g.id] = 0
 		cleared[g.id] = 0
 		attempts_sum[g.id] = 0
@@ -112,11 +115,24 @@ func _campaign(players: int, tries: int) -> void:
 					if t == 0:
 						first_try[g.id] += 1
 					break
+			var seen := {}
+			for v in data.derivations:
+				if v.dungeons.has(g.id) and not seen.has(v.to):
+					seen[v.to] = true
+					for m in data.party:
+						if m.weapon_family == v.family and progress.learned.get(m.id, []).has(v.to):
+							learned_sum[g.id] += 1
+							break
 			if not done:
 				break
 			cleared[g.id] += 1
 	print("★の少ない順に進む（1つのダンジョンに最大 %d 回挑む） / 人数 %d" % [tries, players])
 	for g in order:
 		var reached: int = int(cleared[g.id])
-		print("%s（★%d）: 1回目で踏破 %.1f%%、%d回までに踏破 %.1f%%" % [
-			g.name, g.stars, 100.0 * first_try[g.id] / players, tries, 100.0 * reached / players])
+		var total := {}
+		for v in data.derivations:
+			if v.dungeons.has(g.id):
+				total[v.to] = true
+		print("%s（★%d）: 1回目で踏破 %.1f%%、%d回までに踏破 %.1f%%、出るまでに閃いた技 平均 %.1f / %d" % [
+			g.name, g.stars, 100.0 * first_try[g.id] / players, tries, 100.0 * reached / players,
+			float(learned_sum[g.id]) / players, total.size()])

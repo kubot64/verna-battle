@@ -4,7 +4,7 @@ extends Control
 
 signal chosen(dungeon_id: String)
 
-const CARD_HEIGHT := 150.0
+const CARD_HEIGHT := 166.0
 
 
 func _ready() -> void:
@@ -91,6 +91,7 @@ func _card(g) -> Button:
 	box.add_child(desc)
 	box.add_child(_label("ボス: %s　全%d戦" % [_boss_name(g), g.floors.size()], 13, Color(1.0, 0.62, 0.2)))
 	box.add_child(_label(_record(g), 12, Color(0.6, 0.95, 0.7)))
+	box.add_child(_label(_learn_text(g), 12, Color(1.0, 0.84, 0.3)))
 	return button
 
 
@@ -107,6 +108,20 @@ func _boss_name(g) -> String:
 	var last: Array = g.floors[g.floors.size() - 1]
 	var enc = GameData.data.find_encounter(last[0])
 	return enc.name if enc != null else "?"
+
+
+## このダンジョンで閃ける技の数と、もう覚えた数
+func _learn_text(g) -> String:
+	var targets: Dictionary = {}
+	for v in GameData.data.derivations:
+		if v.dungeons.has(g.id):
+			targets[v.to] = v.family
+	var learned := 0
+	for skill_id in targets:
+		for m in GameData.data.party:
+			if m.weapon_family == targets[skill_id] and RunState.progress.learned.get(m.id, []).has(skill_id):
+				learned += 1
+	return "★ この地で閃ける技: %d / %d 覚えた" % [learned, targets.size()]
 
 
 func _record(g) -> String:
