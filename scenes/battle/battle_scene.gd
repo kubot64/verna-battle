@@ -736,7 +736,8 @@ func _add_skill_button(member, skill_id: String, last_choice: String) -> void:
 	var usable: bool = battle.can_use(member, skill_id)
 	var sub: String
 	if skill.target == "ally":
-		sub = "回復%d　気力%d" % [skill.heal, skill.cost]
+		# 自分に使ったときの目安を出す（相手の最大HPで少し変わる）
+		sub = "回復 約%d　気力%d" % [battle.heal_amount(member, skill, member), skill.cost]
 	elif skill.target == "all":
 		sub = "威力%d　気力%d　全体" % [skill.power, skill.cost]
 	else:
@@ -752,7 +753,8 @@ func _add_item_button(item_id: String, last_choice: String) -> void:
 	var item = GameData.data.items[item_id]
 	var count: int = battle.progress.item_count(item_id)
 	var accent: Variant = AWAKEN_COLOR if item_id == last_choice else null
-	_add_menu_button("%s ×%d" % [item.name, count], "回復%d　道具" % item.heal,
+	var member = battle.party[_member_index]
+	_add_menu_button("%s ×%d" % [item.name, count], "回復 約%d　道具" % (item.heal + roundi(item.heal_ratio * member.max_hp)),
 		_on_item_chosen.bind(item_id), count > 0, SKILL_BUTTON_SIZE, accent)
 
 

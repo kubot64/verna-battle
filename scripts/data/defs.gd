@@ -18,6 +18,8 @@ class SkillDef:
 	var hit: Dictionary = {}
 	## 回復の技（target が "ally"）の回復量の目安
 	var heal: int
+	## 回復する相手の最大HPに対する割合（足し算で加える）。強くなっても回復が追いつくように
+	var heal_ratio: float
 
 	static func from_dict(d: Dictionary) -> SkillDef:
 		var s := SkillDef.new()
@@ -31,6 +33,7 @@ class SkillDef:
 		s.desc = str(d.get("desc", ""))
 		s.hit = d.get("hit", {})
 		s.heal = int(d.get("heal", 0))
+		s.heal_ratio = float(d.get("heal_ratio", 0.0))
 		return s
 
 
@@ -131,6 +134,8 @@ class ItemDef:
 	var id: String
 	var name: String
 	var heal: int
+	## 回復する相手の最大HPに対する割合（足し算で加える）。強くなっても回復が追いつくように
+	var heal_ratio: float
 	var desc: String
 
 	static func from_dict(d: Dictionary) -> ItemDef:
@@ -138,6 +143,7 @@ class ItemDef:
 		it.id = str(d["id"])
 		it.name = str(d.get("name", it.id))
 		it.heal = int(d.get("heal", 0))
+		it.heal_ratio = float(d.get("heal_ratio", 0.0))
 		it.desc = str(d.get("desc", ""))
 		return it
 

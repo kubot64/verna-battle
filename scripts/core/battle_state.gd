@@ -363,7 +363,7 @@ func _use_heal_skill(actor, skill, target, events: Array) -> void:
 	})
 	# 回復は共鳴をそこで途切れさせる
 	_update_chain(actor, skill, null, events)
-	_heal(target, skill.heal, events)
+	_heal(target, heal_amount(actor, skill, target), events)
 
 
 ## 道具を使う。持っていなければ false を返す
@@ -381,7 +381,7 @@ func _use_item(actor, item_id: String, target, events: Array) -> bool:
 		"ki": actor.ki,
 	})
 	_update_chain(actor, null, null, events)
-	_heal(target, item.heal, events)
+	_heal(target, item.heal + roundi(item.heal_ratio * target.max_hp), events)
 	return true
 
 
@@ -395,6 +395,15 @@ func _heal_target(actor, target):
 		if best == null or float(u.hp) / u.max_hp < float(best.hp) / best.max_hp:
 			best = u
 	return best
+
+
+## 回復の技の回復量の目安（乱数の前）。決まった量＋相手の最大HPの割合＋使い慣れたぶん
+func heal_amount(actor, skill, target) -> int:
+	var mastery_bonus: int = 0
+	if actor.side == Battler.SIDE_PARTY:
+		mastery_bonus = mini(progress.get_mastery(actor.def_id, skill.id) * int(_data.rules.get("heal_per_mastery", 1)),
+			int(_data.rules.get("heal_mastery_max", 20)))
+	return skill.heal + roundi(skill.heal_ratio * target.max_hp) + mastery_bonus
 
 
 func _heal(target, base: int, events: Array) -> void:
