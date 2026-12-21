@@ -1,5 +1,5 @@
 extends Control
-## 全体の進行。行き先（ダンジョン）を選ぶ画面 → 戦闘を5つ → 結果。
+## 全体の進行。大陸マップ → 港町ヴェルナの行き先（ダンジョン）を選ぶ画面 → 戦闘を5つ → 結果。
 ## 勝てば次の戦闘、ボスを倒せば踏破。負けたら、もう一度挑むか行き先を選び直す。
 ## 覚えた技・熟練・伸びた能力は、どのダンジョンにも持ち越す。
 ## 進み具合は戦闘の始めと、勝ち負けが決まったところで自動でセーブする（RunState.save_game）。
@@ -8,6 +8,7 @@ const BattleScene = preload("res://scenes/battle/battle_scene.tscn")
 const DungeonSelect = preload("res://scenes/select/dungeon_select.gd")
 const Credits = preload("res://scenes/credits/credits.gd")
 const StatusScreen = preload("res://scenes/status/status_screen.gd")
+const WorldMap = preload("res://scenes/map/world_map.gd")
 
 
 ## 直前の戦闘でダンジョンを踏破したか（_on_battle_resolved で決め、_on_battle_finished で使う）
@@ -25,7 +26,7 @@ func _ready() -> void:
 	if _url_has("credits"):
 		_show_credits()
 		return
-	_show_select()
+	_show_map()
 
 
 func _url_has(key: String) -> bool:
@@ -51,6 +52,17 @@ func _clear() -> void:
 		child.queue_free()
 
 
+## 大陸マップ。港町ヴェルナを選んで入ると、行き先を選ぶ画面
+func _show_map() -> void:
+	_clear()
+	var world := WorldMap.new()
+	world.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(world)
+	world.enter_town.connect(func(_id): _show_select())
+	world.show_status.connect(_show_status.bind(_show_map))
+	Bgm.play("select")
+
+
 func _show_select() -> void:
 	_clear()
 	var select := DungeonSelect.new()
@@ -63,15 +75,17 @@ func _show_select() -> void:
 		_show_select())
 	Bgm.play("select")
 	select.show_credits.connect(_show_credits)
-	select.show_status.connect(_show_status)
+	select.show_status.connect(_show_status.bind(_show_select))
+	select.back_to_map.connect(_show_map)
 
 
-func _show_status() -> void:
+## ステータス画面。閉じたら開く前の画面（back）に戻る
+func _show_status(back: Callable) -> void:
 	_clear()
 	var status := StatusScreen.new()
 	status.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(status)
-	status.closed.connect(_show_select)
+	status.closed.connect(back)
 
 
 func _enter(dungeon_id: String) -> void:

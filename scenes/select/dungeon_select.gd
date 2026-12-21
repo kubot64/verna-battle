@@ -10,6 +10,8 @@ signal continue_run
 signal reset_save
 ## 3人のステータスを見る
 signal show_status
+## 大陸マップに戻る
+signal back_to_map
 
 const CARD_HEIGHT := 166.0
 
@@ -56,11 +58,31 @@ func _ready() -> void:
 	status.pressed.connect(func(): show_status.emit())
 	add_child(status)
 
+	# 見出し: 左に「大陸マップへ」、まんなかに町の名前と「行き先を選ぶ」
+	var head := HBoxContainer.new()
+	root.add_child(head)
+	var back := Button.new()
+	back.text = "◀ 大陸マップ"
+	back.add_theme_font_size_override("font_size", 14)
+	back.custom_minimum_size = Vector2(0, 40)
+	back.mouse_filter = Control.MOUSE_FILTER_PASS
+	back.pressed.connect(func(): back_to_map.emit())
+	head.add_child(back)
 	var title := Label.new()
-	title.text = "行き先を選ぶ"
+	title.text = "港町ヴェルナ"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 24)
-	root.add_child(title)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title.add_theme_font_size_override("font_size", 22)
+	head.add_child(title)
+	# 左のボタンと釣り合わせて、町の名前をまんなかに置く
+	var pad := Control.new()
+	pad.custom_minimum_size = Vector2(96, 0)
+	head.add_child(pad)
+	var title2 := Label.new()
+	title2.text = "行き先を選ぶ"
+	title2.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title2.add_theme_font_size_override("font_size", 16)
+	root.add_child(title2)
 	var sub := Label.new()
 	sub.text = "閃いた技と伸びた能力は、どのダンジョンにも持ち越す。\n★の少ない所から挑むのがおすすめ。"
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
