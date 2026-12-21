@@ -8,6 +8,9 @@ const FAMILY_NAMES := {"sword": "剣", "martial": "拳", "gun": "銃"}
 const CHAIN_NAMES := {"starter": "始動", "relay": "中継", "finisher": "締め", "none": ""}
 const ACCENT := Color(0.55, 0.85, 1.0)
 const GROW := Color(0.55, 1.0, 0.55)
+const KEY_STEP := 80.0
+
+var _scroll: ScrollContainer
 
 
 func _ready() -> void:
@@ -38,10 +41,13 @@ func _ready() -> void:
 	back.pressed.connect(func(): closed.emit())
 	head.add_child(back)
 
+	# 指でなぞる・ホイール・キーで縦に動かす。中の札は入力を素通しにして、
+	# なぞりやホイールがこの ScrollContainer まで届くようにする。
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	outer.add_child(scroll)
+	_scroll = scroll
 	var list := VBoxContainer.new()
 	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	list.add_theme_constant_override("separation", 10)
@@ -50,6 +56,24 @@ func _ready() -> void:
 	for m in GameData.data.party:
 		list.add_child(_member_panel(m))
 	list.add_child(_breath_panel())
+
+
+## キーボード・ゲームパッドの上下で動かす
+func _input(event: InputEvent) -> void:
+	if _scroll == null or not is_visible_in_tree():
+		return
+	var step := 0.0
+	if event.is_action_pressed("ui_down", true):
+		step = KEY_STEP
+	elif event.is_action_pressed("ui_up", true):
+		step = -KEY_STEP
+	elif event.is_action_pressed("ui_page_down", true):
+		step = _scroll.size.y * 0.8
+	elif event.is_action_pressed("ui_page_up", true):
+		step = -_scroll.size.y * 0.8
+	if step != 0.0:
+		_scroll.scroll_vertical += int(step)
+		get_viewport().set_input_as_handled()
 
 
 ## 1人ぶんの札
@@ -145,6 +169,8 @@ func _stat(stat_name: String, value: String, grown: int) -> HBoxContainer:
 
 func _panel(color: Color) -> PanelContainer:
 	var panel := PanelContainer.new()
+	# PanelContainer は初めから入力を止めるので、素通しにしてスクロールを効かせる
+	panel.mouse_filter = Control.MOUSE_FILTER_PASS
 	var style := StyleBoxFlat.new()
 	style.bg_color = Color(0.18, 0.18, 0.21)
 	style.set_corner_radius_all(10)
