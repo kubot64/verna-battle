@@ -31,6 +31,7 @@ const DELAYS := {
 	"defend": 0.4,
 	"miss": 0.4,
 	"parry": 0.4,
+	"smoke_end": 0.0,
 }
 const AWAKEN_COLOR := Color(1.0, 0.84, 0.3)
 const RESONANCE_COLOR := Color(0.4, 0.95, 1.0)
@@ -1320,28 +1321,36 @@ func _show_event(ev: Dictionary) -> void:
 				create_tween().tween_property(dview, "glow", 0.0, 0.6).from(1.0)
 			Sfx.play("heal_cast", 0.8, -4.0)
 			if ev["kind"] == "smoke":
-				# 煙幕は味方全員に
-				_flash(Color(0.75, 0.75, 0.8), 0.3, 0.4)
-				for m in battle.party:
-					if m.is_alive():
-						_mark_guard(m.uid, ev["skill_name"])
-				_log_line("[color=#%s]%s の %s（味方全員に敵の攻撃が当たりにくい）[/color]" % [GUARD_COLOR.to_html(false), ev["actor_name"], ev["skill_name"]])
+				# 煙幕: 自分だけ煙に隠れる（数ターン続く）
+				_flash(Color(0.75, 0.75, 0.8), 0.25, 0.4)
+				_mark_guard(ev["actor"], "%s 残り%d" % [ev["skill_name"], ev["turns"]])
+				_log_line("[color=#%s]%s は %s に隠れた（%dターン狙われにくい）[/color]" % [GUARD_COLOR.to_html(false), ev["actor_name"], ev["skill_name"], ev["turns"]])
 			else:
 				_mark_guard(ev["actor"], ev["skill_name"])
 				_log_line("[color=#%s]%s は %s[/color]" % [GUARD_COLOR.to_html(false), ev["actor_name"], ev["skill_name"]])
 		"miss":
+			# 煙の中から撃って外れた
 			var mview = _views[ev["target"]]
-			_pop_text(mview, "かわした", GUARD_COLOR)
-			create_tween().tween_property(mview, "knock", 0.0, 0.3).from(-10.0)
+			_pop_text(mview, "外れた", Color(0.8, 0.8, 0.85))
 			Sfx.play("swing", 1.4, -6.0)
-			_log_line("　%s への攻撃は煙で外れた" % ev["target_name"])
+			_log_line("　煙で狙いがそれて、%s に外れた" % ev["target_name"])
 		"parry":
 			var pview = _views[ev["target"]]
-			_pop_text(pview, "受け流し！", Color(0.75, 0.9, 1.0))
-			_flash(Color(0.8, 0.9, 1.0), 0.3, 0.15)
-			_spawn_fx(pview.body_global_position() - global_position, "slash", Color(0.85, 0.95, 1.0), 0.6, 2, 0.3)
-			Sfx.play("chime", 1.3, -4.0)
-			_log_line("[color=#%s]　%s は攻撃を受け流した[/color]" % [GUARD_COLOR.to_html(false), ev["target_name"]])
+			if ev.get("kind", "parry") == "stance":
+				# 構え: よけて打ち返す
+				_pop_text(pview, "見切った！", Color(1.0, 0.8, 0.5))
+				create_tween().tween_property(pview, "knock", 0.0, 0.3).from(-14.0)
+				Sfx.play("swing", 1.3, -5.0)
+				_log_line("[color=#%s]　%s は攻撃をよけた[/color]" % [GUARD_COLOR.to_html(false), ev["target_name"]])
+			else:
+				_pop_text(pview, "受け流し！", Color(0.75, 0.9, 1.0))
+				_flash(Color(0.8, 0.9, 1.0), 0.3, 0.15)
+				_spawn_fx(pview.body_global_position() - global_position, "slash", Color(0.85, 0.95, 1.0), 0.6, 2, 0.3)
+				Sfx.play("chime", 1.3, -4.0)
+				_log_line("[color=#%s]　%s は攻撃を受け流した（無傷）[/color]" % [GUARD_COLOR.to_html(false), ev["target_name"]])
+		"smoke_end":
+			if _views.has(ev["target"]):
+				_log_line("　%s の煙幕が晴れた" % _views[ev["target"]].unit.name)
 		"chain_start":
 			# 連携が決まった: 加わる全員の頭の上に攻撃する順番を出し、ほかを暗くして、帯を出す
 			var uids: Array = ev["actor_uids"]
@@ -1382,11 +1391,8 @@ func _show_event(ev: Dictionary) -> void:
 			_last_hit_amount = int(ev["amount"])
 			var note := "（共鳴）" if linked else ""
 			if ev.has("guarded"):
-				note = "（守りで軽く）"
+				note = "（防御で半分）"
 			_log_line("　%s に %d のダメージ%s" % [ev["target_name"], ev["amount"], note])
-			if ev.get("endured", false):
-				_pop_text(view, "踏みとどまった", Color(1.0, 0.8, 0.5))
-				_log_line("　%s は踏みとどまった" % ev["target_name"])
 		"down":
 			var down_view = _views[ev["target"]]
 			down_view.set_hp(0)
@@ -1394,7 +1400,10 @@ func _show_event(ev: Dictionary) -> void:
 			create_tween().tween_property(down_view, "knock", 0.0, 0.4).from(18.0)
 			_log_line("　%s は倒れた" % ev["target_name"])
 		"ki_regen":
+			# このターンの守りの印を消す。煙幕は残りのターンを出し直す
 			_clear_guard_marks()
+			for uid in battle.smoke:
+				_mark_guard(uid, "煙幕 残り%d" % int(battle.smoke[uid]["turns"]))
 			for m in battle.party:
 				_views[m.uid].set_ki(m.ki)
 		"battle_end":
