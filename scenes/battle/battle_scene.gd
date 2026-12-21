@@ -12,6 +12,7 @@ const UnitView = preload("res://scenes/battle/unit_view.gd")
 const TargetLines = preload("res://scenes/battle/target_lines.gd")
 const ImpactFx = preload("res://scenes/battle/impact_fx.gd")
 const Awakening = preload("res://scripts/core/awakening.gd")
+const ComboName = preload("res://scripts/core/combo_name.gd")
 const SoundToggles = preload("res://scenes/common/sound_toggles.gd")
 
 ## 出来事ごとの間（秒）
@@ -105,6 +106,8 @@ var _link_next := false
 ## 共鳴に加わっている味方（つながった順）と、頭の上の順番の印
 var _chain_uids: Array = []
 var _chain_badges: Dictionary = {}
+## いまの共鳴の技名（帯と、最後の合計に出す）
+var _combo_name := ""
 ## この戦闘で手に入れた道具（結果の画面で見せる）
 var _item_gains: Array = []
 ## この戦闘のあとで伸びた能力（結果の画面で見せる）
@@ -520,7 +523,8 @@ func _show_combo() -> void:
 ## 共鳴が終わったら、合計を大きく弾ませてから消す
 func _hide_combo() -> void:
 	if _combo_hits >= 2:
-		_combo_label.text = "連携 %d連撃！ 合計 %d" % [_combo_hits, _combo_total]
+		_combo_label.text = "%s %d連撃！\n合計 %d" % [_combo_name if _combo_name != "" else "共鳴", _combo_hits, _combo_total]
+		_combo_label.add_theme_font_size_override("font_size", 24)
 		_combo_label.reset_size()
 		_combo_label.position.x = size.x - _combo_label.size.x - 14.0
 		_combo_label.pivot_offset = Vector2(_combo_label.size.x, 0)
@@ -1220,11 +1224,13 @@ func _show_event(ev: Dictionary) -> void:
 				if n > 0 and _chain_badges.has(uids[n]):
 					_chain_badges[uids[n]].modulate.a = 0.45
 			_dim_outside_chain(uids)
-			_cut_in("連携！ %d人の連続攻撃" % uids.size(), " → ".join(PackedStringArray(ev["actor_names"])), RESONANCE_COLOR, 0.55)
+			# 加わる技の名前を組み合わせた共鳴の技名（例: 拳打ち＋踏み込み斬り → 拳斬り）
+			_combo_name = ComboName.make(ev["skill_names"], GameData.data.rules.get("combo_parts", {}))
+			_cut_in("共鳴！ " + _combo_name, "→".join(PackedStringArray(ev["actor_names"])), RESONANCE_COLOR, 0.6)
 			_flash(RESONANCE_COLOR, 0.35, 0.25)
 			Sfx.play("chime")
-			_log_line("[color=#%s]◆ 連携 %d人: %s[/color]" % [
-				RESONANCE_COLOR.to_html(false), uids.size(), " → ".join(PackedStringArray(ev["actor_names"]))])
+			_log_line("[color=#%s]◆ 共鳴「%s」: %s[/color]" % [
+				RESONANCE_COLOR.to_html(false), _combo_name, " → ".join(PackedStringArray(ev["skill_names"]))])
 		"resonance":
 			# 前の人から次の人へ受け渡す
 			var uids: Array = ev["actor_uids"]
@@ -1244,7 +1250,7 @@ func _show_event(ev: Dictionary) -> void:
 				if _combo_hits >= 2:
 					_show_combo()
 			_last_hit_amount = int(ev["amount"])
-			_log_line("　%s に %d のダメージ%s" % [ev["target_name"], ev["amount"], "（連携）" if linked else ""])
+			_log_line("　%s に %d のダメージ%s" % [ev["target_name"], ev["amount"], "（共鳴）" if linked else ""])
 		"down":
 			var down_view = _views[ev["target"]]
 			down_view.set_hp(0)

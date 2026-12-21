@@ -1,15 +1,15 @@
 [
   {"id": "attack", "name": "攻撃", "family": "none", "power": 10, "cost": 0, "target": "single", "chain": "relay", "desc": "武器でふつうに攻撃する。気力を使わず、逆に気力が1たまるので、強い技へつなげられる。使い続けると、武器に合った技を閃くことがある。"},
-  {"id": "step_slash", "name": "踏み込み斬り", "family": "sword", "power": 16, "cost": 2, "target": "single", "chain": "starter", "desc": "一歩踏み込んで斬る。連携の最初の一撃に向く。", "hit": {"style": "slash", "color": "#bfe6ff", "pitch": 1.0, "count": 1}},
-  {"id": "palm_strike", "name": "掌底", "family": "martial", "power": 14, "cost": 1, "target": "single", "chain": "relay", "desc": "手のひらで打つ。軽い技で、連携の途中に入れやすい。", "hit": {"style": "strike", "color": "#ffc060", "pitch": 1.1}},
-  {"id": "first_aid", "name": "手当て", "family": "none", "power": 0, "cost": 3, "target": "ally", "chain": "none", "heal": 12, "heal_ratio": 0.24, "desc": "味方1人の傷を手当てして、HPを12＋最大HPの24%ほど回復する。使うほど上手になり、回復が増える（最大＋20）。行動は使うが、連携はそこで途切れる。"},
-  {"id": "aimed_shot", "name": "狙い撃ち", "family": "gun", "power": 18, "cost": 2, "target": "single", "chain": "finisher", "desc": "よく狙って撃つ。連携の最後を締める一撃に向く。", "hit": {"style": "shot", "color": "#ffe866", "pitch": 1.0}},
+  {"id": "step_slash", "name": "踏み込み斬り", "family": "sword", "power": 16, "cost": 2, "target": "single", "chain": "starter", "desc": "一歩踏み込んで斬る。共鳴の最初の一撃に向く。", "hit": {"style": "slash", "color": "#bfe6ff", "pitch": 1.0, "count": 1}},
+  {"id": "palm_strike", "name": "掌底", "family": "martial", "power": 14, "cost": 1, "target": "single", "chain": "relay", "desc": "手のひらで打つ。軽い技で、共鳴の途中に入れやすい。", "hit": {"style": "strike", "color": "#ffc060", "pitch": 1.1}},
+  {"id": "first_aid", "name": "手当て", "family": "none", "power": 0, "cost": 3, "target": "ally", "chain": "none", "heal": 12, "heal_ratio": 0.24, "desc": "味方1人の傷を手当てして、HPを12＋最大HPの24%ほど回復する。使うほど上手になり、回復が増える（最大＋20）。行動は使うが、共鳴はそこで途切れる。"},
+  {"id": "aimed_shot", "name": "狙い撃ち", "family": "gun", "power": 18, "cost": 2, "target": "single", "chain": "finisher", "desc": "よく狙って撃つ。共鳴の最後を締める一撃に向く。", "hit": {"style": "shot", "color": "#ffe866", "pitch": 1.0}},
 
   {"id": "gull_slash", "name": "双波", "family": "sword", "power": 20, "cost": 2, "target": "single", "chain": "starter", "desc": "二筋の斬り跡が、波のように重なる。", "hit": {"style": "slash", "color": "#ffffff", "pitch": 1.25, "count": 2}},
-  {"id": "tide_cleave", "name": "大潮割り", "family": "sword", "power": 28, "cost": 4, "target": "single", "chain": "finisher", "desc": "大潮を割るような重い一撃。連携の締めに向く。", "hit": {"style": "slash", "color": "#5aa8ff", "pitch": 0.78, "count": 1, "scale": 1.4}},
+  {"id": "tide_cleave", "name": "大潮割り", "family": "sword", "power": 28, "cost": 4, "target": "single", "chain": "finisher", "desc": "大潮を割るような重い一撃。共鳴の締めに向く。", "hit": {"style": "slash", "color": "#5aa8ff", "pitch": 0.78, "count": 1, "scale": 1.4}},
   {"id": "pier_kick", "name": "落石蹴り", "family": "martial", "power": 18, "cost": 1, "target": "single", "chain": "starter", "desc": "落ちる岩のように、低く鋭く蹴る。", "hit": {"style": "strike", "color": "#ffe070", "pitch": 1.25, "count": 2}},
   {"id": "anchor_palm", "name": "砕岩掌", "family": "martial", "power": 26, "cost": 3, "target": "single", "chain": "relay", "desc": "岩を割ってきた掌を、重く打ち込む。", "hit": {"style": "strike", "color": "#b4c0d8", "pitch": 0.75, "scale": 1.4}},
-  {"id": "spark_shot", "name": "火花撃ち", "family": "gun", "power": 20, "cost": 2, "target": "single", "chain": "relay", "desc": "火花を散らして連射する。連携の途中に入れやすい。", "hit": {"style": "shot", "color": "#9ffcff", "pitch": 1.3, "count": 3}},
+  {"id": "spark_shot", "name": "火花撃ち", "family": "gun", "power": 20, "cost": 2, "target": "single", "chain": "relay", "desc": "火花を散らして連射する。共鳴の途中に入れやすい。", "hit": {"style": "shot", "color": "#9ffcff", "pitch": 1.3, "count": 3}},
   {"id": "beacon_shot", "name": "熱線撃ち", "family": "gun", "power": 30, "cost": 4, "target": "single", "chain": "finisher", "desc": "熱を帯びた弾が、まっすぐ遠くまで光の筋を引く一撃。", "hit": {"style": "shot", "color": "#fff2b0", "pitch": 0.8, "beam": true, "scale": 1.4}},
 
   {"id": "bite", "name": "噛みつき", "family": "beast", "power": 12, "cost": 0, "target": "single", "chain": "none", "desc": "かみつく。", "hit": {"style": "bite", "color": "#ff6060", "pitch": 1.0}},
@@ -29,7 +29,7 @@
   {"id": "swallow", "name": "丸呑み", "family": "none", "power": 30, "cost": 0, "target": "single", "chain": "none", "desc": "大顎で噛みついて振り回す。", "hit": {"style": "bite", "color": "#80ff90", "pitch": 0.6, "scale": 1.5}},
   {"id": "tail_whip", "name": "尾の一撃", "family": "none", "power": 14, "cost": 0, "target": "all", "chain": "none", "desc": "太い尾で水ごと薙ぎ払う。味方全員に当たる。", "hit": {"style": "blunt", "color": "#60c0a0", "pitch": 0.7}},
 
-  {"id": "mist_sweep", "name": "エクスプレス", "family": "sword", "power": 22, "cost": 2, "target": "single", "chain": "relay", "desc": "荷を急いで届けるように、駆け抜けざまに横へ払う。連携の途中に入れやすい。霧の灯台で閃く。", "hit": {"style": "slash", "color": "#d8e8ff", "pitch": 1.1, "count": 2}},
+  {"id": "mist_sweep", "name": "エクスプレス", "family": "sword", "power": 22, "cost": 2, "target": "single", "chain": "relay", "desc": "荷を急いで届けるように、駆け抜けざまに横へ払う。共鳴の途中に入れやすい。霧の灯台で閃く。", "hit": {"style": "slash", "color": "#d8e8ff", "pitch": 1.1, "count": 2}},
   {"id": "lamp_cut", "name": "灯火", "family": "sword", "power": 32, "cost": 4, "target": "single", "chain": "finisher", "desc": "灯火の光のように一直線に斬り下ろす。霧の灯台で閃く。", "hit": {"style": "slash", "color": "#ffe9a0", "pitch": 0.85, "scale": 1.3}},
   {"id": "cape_kick", "name": "山颪蹴り", "family": "martial", "power": 22, "cost": 2, "target": "single", "chain": "starter", "desc": "山から吹き下ろす風のように、高く蹴り上げる。霧の灯台で閃く。", "hit": {"style": "strike", "color": "#c8e0ff", "pitch": 1.15}},
   {"id": "fog_pierce", "name": "風穿ち", "family": "martial", "power": 30, "cost": 3, "target": "single", "chain": "relay", "desc": "風を裂くまっすぐな突き。霧の灯台で閃く。", "hit": {"style": "strike", "color": "#e0f0ff", "pitch": 0.9, "scale": 1.3}},
