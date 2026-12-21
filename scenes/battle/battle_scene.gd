@@ -1329,11 +1329,12 @@ func _show_event(ev: Dictionary) -> void:
 				_mark_guard(ev["actor"], ev["skill_name"])
 				_log_line("[color=#%s]%s は %s[/color]" % [GUARD_COLOR.to_html(false), ev["actor_name"], ev["skill_name"]])
 		"miss":
-			# 煙の中から撃って外れた
+			# 煙幕に隠れた味方への攻撃が外れた
 			var mview = _views[ev["target"]]
-			_pop_text(mview, "外れた", Color(0.8, 0.8, 0.85))
+			_pop_text(mview, "かわした", GUARD_COLOR)
+			create_tween().tween_property(mview, "knock", 0.0, 0.3).from(-10.0)
 			Sfx.play("swing", 1.4, -6.0)
-			_log_line("　煙で狙いがそれて、%s に外れた" % ev["target_name"])
+			_log_line("　煙で狙いがそれて、%s への攻撃は外れた" % ev["target_name"])
 		"parry":
 			var pview = _views[ev["target"]]
 			if ev.get("kind", "parry") == "stance":

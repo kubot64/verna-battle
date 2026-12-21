@@ -21,7 +21,7 @@ extends RefCounted
 ##   {"type": "defend", "actor": uid, "actor_name", "skill": id, "skill_name", "kind": guard/parry/stance/smoke, "ki": 残りの気力, "turns": 煙幕の残りターン}
 ##   {"type": "parry", "kind": "parry" または "stance", "target": uid, "target_name", "attacker": uid}
 ##     受け流し（無傷）か、構え（よけた。続けて打ち返しの action と damage が来る）
-##   {"type": "miss", "target": uid, "target_name", "attacker": uid}（煙の中から撃った攻撃が外れた）
+##   {"type": "miss", "target": uid, "target_name", "attacker": uid}（煙幕に隠れた味方への攻撃が外れた）
 ##   {"type": "smoke_end", "target": uid}（煙幕が切れた）
 ##   防御で減った damage には "guarded": "guard" が付く。
 
@@ -64,7 +64,7 @@ var _hits_taken: Dictionary = {}
 var _last_attacker: Dictionary = {}
 ## このターンに守りを構えた味方の uid -> {"skill", "kind", "mult", "nullify", "dodge", "counter"}
 var _defending: Dictionary = {}
-## 煙幕に隠れている味方の uid -> {"turns": 残りターン, "hide": 狙われにくさ, "own_miss": 自分の攻撃が外れる率}
+## 煙幕に隠れている味方の uid -> {"turns": 残りターン, "hide": 狙われにくさ, "evade": 攻撃が外れる率}
 var smoke: Dictionary = {}
 
 
@@ -239,7 +239,7 @@ func _start_defense(cmd: Dictionary, events: Array) -> bool:
 		smoke[actor.uid] = {
 			"turns": int(skill.defend.get("turns", 3)),
 			"hide": float(skill.defend.get("hide", 0.8)),
-			"own_miss": float(skill.defend.get("own_miss", 0.35)),
+			"evade": float(skill.defend.get("evade", 0.4)),
 		}
 	else:
 		_defending[actor.uid] = {
@@ -489,8 +489,8 @@ func _heal(target, base: int, events: Array) -> void:
 ## 1体にダメージを与え、出来事を足す
 func _hit(actor, skill, target, power: int, linked: bool, events: Array) -> void:
 	var guarded := ""
-	# 煙幕に隠れたまま撃つと、外れやすい
-	if actor.side == Battler.SIDE_PARTY and smoke.has(actor.uid) and _rng.randf() < float(smoke[actor.uid]["own_miss"]):
+	# 煙幕に隠れた味方には、敵の攻撃が外れやすい（全体攻撃も1人ずつ）
+	if actor.side == Battler.SIDE_ENEMY and smoke.has(target.uid) and _rng.randf() < float(smoke[target.uid]["evade"]):
 		events.append({"type": "miss", "target": target.uid, "target_name": target.name, "attacker": actor.uid})
 		return
 	var amount: int = Damage.calc(power, actor, target, _rng, _data.rules, linked)

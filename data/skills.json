@@ -44,6 +44,6 @@
   {"id": "guard", "name": "防御", "family": "none", "power": 0, "cost": 0, "target": "self", "chain": "none", "short": "ダメージ半分　気力+1", "defend": {"kind": "guard", "mult": 0.5, "ki": 1}, "desc": "身を固める。このターンに受けるダメージが半分になり、気力が1たまる。素早さに関係なく、ターンの初めに構える。"},
   {"id": "parry", "name": "受け流し", "family": "sword", "power": 0, "cost": 2, "target": "self", "chain": "none", "short": "受ける攻撃を無傷に", "defend": {"kind": "parry", "nullify": true}, "desc": "刃で攻撃を受け流す。このターン、自分が受ける攻撃（全体攻撃も）をすべて無傷にする。"},
   {"id": "stance", "name": "構え", "family": "martial", "power": 0, "cost": 2, "target": "self", "chain": "none", "short": "よけて反撃", "defend": {"kind": "stance", "dodge": true, "counter": "counter_fist"}, "desc": "相手の動きを読んで構える。このターン、自分への攻撃（全体攻撃も）をよけ、そのたびに代わりに打ち返す（威力14）。"},
-  {"id": "smoke", "name": "煙幕", "family": "gun", "power": 0, "cost": 2, "target": "self", "chain": "none", "short": "3ターン狙われにくい", "defend": {"kind": "smoke", "turns": 3, "hide": 0.8, "own_miss": 0.35}, "desc": "煙に身を隠す。このターンから3ターン、敵に狙われにくくなる（全体攻撃は当たる）。代わりに自分の攻撃も煙で外れやすくなる（3割5分ほど）。"},
+  {"id": "smoke", "name": "煙幕", "family": "gun", "power": 0, "cost": 2, "target": "self", "chain": "none", "short": "3ターン当たりにくい", "defend": {"kind": "smoke", "turns": 3, "hide": 0.8, "evade": 0.4}, "desc": "煙に身を隠す。このターンから3ターン、敵に狙われにくくなり、敵の攻撃も4割ほど外れる（全体攻撃にも効く）。"},
   {"id": "counter_fist", "name": "打ち返し", "family": "martial", "power": 14, "cost": 0, "target": "single", "chain": "none", "desc": "構えのあとの反撃（技の一覧には出ない）。", "hit": {"style": "strike", "color": "#ffc060", "pitch": 1.15}}
 ]
