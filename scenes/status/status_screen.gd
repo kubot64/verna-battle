@@ -128,7 +128,9 @@ func _member_panel(m) -> PanelContainer:
 		if skill_id == "attack":
 			skill_name = str(GameData.data.rules.get("attack_names", {}).get(m.weapon_family, skill.name))
 		var detail: String
-		if skill.target == "ally":
+		if not skill.defend.is_empty():
+			detail = "守り　気力+%d" % int(skill.defend.get("ki", 0)) if skill.cost == 0 else "守り　気力%d" % skill.cost
+		elif skill.target == "ally":
 			detail = "回復　気力%d" % skill.cost
 		elif skill_id == "attack":
 			detail = "威力%d　気力+%d" % [skill.power, int(GameData.data.rules.get("ki_gain_on_attack", 1))]

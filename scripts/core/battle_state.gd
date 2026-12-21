@@ -17,6 +17,11 @@ extends RefCounted
 ## 回復の技・道具の action は "support": true が付く（道具なら "item": 道具のID も）。
 ##   {"type": "growth", "items": [{"member": uid, "name", "stat", "stat_name", "amount"}]}（戦闘の後。負けても伸びることがある）
 ## 全体に当たる技の action は "target": "all" になり、damage が相手の数だけ続く。
+## 守り（防御・受け流し・構え・煙幕）はターンの初めに、素早さに関係なく先に構える:
+##   {"type": "defend", "actor": uid, "actor_name", "skill": id, "skill_name", "kind": guard/parry/stance/smoke, "ki": 残りの気力}
+##   {"type": "miss", "target": uid, "target_name"}（煙幕で敵の攻撃が外れた）
+##   {"type": "parry", "target": uid, "target_name", "attacker": uid}（受け流した。続けて斬り返しの action と damage が来る）
+##   守りで減った damage には "guarded": kind が付き、構えで踏みとどまったら "endured": true が付く。
 
 const Battler = preload("res://scripts/core/battler.gd")
 const TurnOrder = preload("res://scripts/core/turn_order.gd")
@@ -55,6 +60,10 @@ var _actions_used: Dictionary = {}
 var _hits_taken: Dictionary = {}
 ## 敵の uid -> 最後にその敵を攻撃した味方（「狙い返し」の敵が使う）
 var _last_attacker: Dictionary = {}
+## このターンに守りを構えた味方の uid -> {"skill", "kind", "mult", "endure", "parry_ready"}
+var _defending: Dictionary = {}
+## このターン、敵の攻撃が外れる率（煙幕）
+var _smoke_miss: float = 0.0
 
 
 func _init(data, rng: RandomNumberGenerator, party_progress: PartyProgress = null) -> void:
@@ -143,10 +152,15 @@ func resolve_turn(party_commands: Array) -> Array:
 	turn += 1
 	events.append({"type": "turn_start", "turn": turn})
 	_chain.reset()
+	_defending.clear()
+	_smoke_miss = 0.0
 
 	# 行動する者の uid -> コマンドの配列（ボスは1ターンに2回動く）
 	var commands: Dictionary = {}
 	for c in party_commands:
+		# 守りの技は、素早さに関係なくターンの初めに構える
+		if _start_defense(c, events):
+			continue
 		commands[c["actor"].uid] = [c]
 	for e in enemies:
 		if e.is_alive():
@@ -199,6 +213,40 @@ func resolve_turn(party_commands: Array) -> Array:
 	return events
 
 
+## 守りの技なら、ここで気力を払って構え、true を返す。気力が足りなければ false（ふつうに攻撃する）
+func _start_defense(cmd: Dictionary, events: Array) -> bool:
+	if cmd.has("item"):
+		return false
+	var actor = cmd["actor"]
+	var skill = _data.skills.get(cmd.get("skill", ""))
+	if skill == null or skill.defend.is_empty() or not actor.is_alive():
+		return false
+	if actor.ki < skill.cost:
+		cmd["skill"] = "attack"
+		return false
+	actor.ki = mini(actor.ki - skill.cost + int(skill.defend.get("ki", 0)), actor.max_ki)
+	var kind: String = str(skill.defend.get("kind", "guard"))
+	if kind == "smoke":
+		_smoke_miss = maxf(_smoke_miss, float(skill.defend.get("miss", 0.4)))
+	else:
+		_defending[actor.uid] = {
+			"skill": skill.id, "kind": kind,
+			"mult": float(skill.defend.get("mult", 1.0)),
+			"endure": bool(skill.defend.get("endure", false)),
+			"counter": str(skill.defend.get("counter", "")),
+			"parry_ready": kind == "parry",
+		}
+	progress.add_use(actor.def_id, skill.id)
+	_actions_used[actor.uid] = int(_actions_used.get(actor.uid, 0)) + 1
+	events.append({
+		"type": "defend", "kind": kind,
+		"actor": actor.uid, "actor_name": actor.name,
+		"skill": skill.id, "skill_name": skill.name,
+		"ki": actor.ki,
+	})
+	return true
+
+
 ## 画面に出す技の名前。「攻撃」は武器の系統ごとに呼び名を変える（battle_rules.json の attack_names）
 func skill_name(actor, skill) -> String:
 	if skill.id == "attack":
@@ -229,7 +277,15 @@ func auto_party_commands() -> Array:
 			items_left["salve"] = int(items_left["salve"]) - 1
 			result.append({"actor": m, "item": "salve", "target": hurt})
 			continue
-		var usable: Array = m.skills.filter(func(s): return can_use(m, s) and (_data.skills[s].target != "ally" or hurt_ratio < 0.5))
+		# 守りの技は、自分のHPが4割を切ったときに半分の確率で使う（煙幕は誰かが弱っているとき）
+		var own_ratio: float = float(m.hp) / m.max_hp
+		var defenses: Array = m.skills.filter(func(s): return can_use(m, s) and not _data.skills[s].defend.is_empty())
+		if not defenses.is_empty() and minf(own_ratio, hurt_ratio) < 0.4 and _rng.randf() < 0.5:
+			var pick: String = defenses[_rng.randi_range(0, defenses.size() - 1)]
+			if _data.skills[pick].defend.get("kind", "") == "smoke" or own_ratio < 0.4:
+				result.append({"actor": m, "skill": pick, "target": null})
+				continue
+		var usable: Array = m.skills.filter(func(s): return can_use(m, s) and _data.skills[s].defend.is_empty() and (_data.skills[s].target != "ally" or hurt_ratio < 0.5))
 		if usable.is_empty():
 			usable = ["attack"]
 		var skill_id: String = usable[_rng.randi_range(0, usable.size() - 1)]
@@ -419,13 +475,49 @@ func _heal(target, base: int, events: Array) -> void:
 
 ## 1体にダメージを与え、出来事を足す
 func _hit(actor, skill, target, power: int, linked: bool, events: Array) -> void:
+	var guarded := ""
+	var endured := false
 	var amount: int = Damage.calc(power, actor, target, _rng, _data.rules, linked)
+	if target.side == Battler.SIDE_PARTY and actor.side == Battler.SIDE_ENEMY:
+		# 煙幕: 敵の攻撃が外れることがある（全体攻撃は1人ずつ）
+		if _smoke_miss > 0.0 and _rng.randf() < _smoke_miss:
+			events.append({"type": "miss", "target": target.uid, "target_name": target.name})
+			return
+		var guard: Dictionary = _defending.get(target.uid, {})
+		if not guard.is_empty():
+			# 受け流し: 最初に1人で受ける攻撃を無傷にし、すぐ斬り返す
+			if guard["parry_ready"] and skill != null and skill.target == "single":
+				guard["parry_ready"] = false
+				_hits_taken[target.uid] = int(_hits_taken.get(target.uid, 0)) + 1
+				events.append({"type": "parry", "target": target.uid, "target_name": target.name, "attacker": actor.uid})
+				var counter = _data.skills.get(guard["counter"])
+				if counter != null and actor.is_alive() and target.is_alive():
+					events.append({
+						"type": "action", "counter": true,
+						"actor": target.uid, "actor_name": target.name,
+						"skill": counter.id, "skill_name": counter.name,
+						"target": actor.uid, "target_name": actor.name,
+						"ki": target.ki,
+					})
+					_hit(target, counter, actor, counter.power, false, events)
+				return
+			amount = maxi(1, roundi(amount * float(guard["mult"])))
+			guarded = str(guard["kind"])
+			# 構え: 倒れるほどの攻撃でもHP1で踏みとどまる
+			if guard["endure"] and amount >= target.hp and target.hp > 1:
+				amount = target.hp - 1
+				endured = true
 	target.hp = maxi(0, target.hp - amount)
 	if target.side == Battler.SIDE_PARTY:
 		_hits_taken[target.uid] = int(_hits_taken.get(target.uid, 0)) + 1
 	else:
 		_last_attacker[target.uid] = actor
-	events.append({"type": "damage", "target": target.uid, "target_name": target.name, "amount": amount, "hp": target.hp, "max_hp": target.max_hp, "power": power, "linked": linked})
+	var ev := {"type": "damage", "target": target.uid, "target_name": target.name, "amount": amount, "hp": target.hp, "max_hp": target.max_hp, "power": power, "linked": linked}
+	if guarded != "":
+		ev["guarded"] = guarded
+	if endured:
+		ev["endured"] = true
+	events.append(ev)
 	if not target.is_alive():
 		events.append({"type": "down", "target": target.uid, "target_name": target.name})
 

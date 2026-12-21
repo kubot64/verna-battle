@@ -28,6 +28,9 @@ const DELAYS := {
 	"growth": 1.8,
 	"heal": 0.5,
 	"item_gain": 0.0,
+	"defend": 0.4,
+	"miss": 0.4,
+	"parry": 0.4,
 }
 const AWAKEN_COLOR := Color(1.0, 0.84, 0.3)
 const RESONANCE_COLOR := Color(0.4, 0.95, 1.0)
@@ -39,6 +42,7 @@ const CHAIN_SHORT := {"starter": "始動", "relay": "中継", "finisher": "締�
 const INFO_COLOR := Color(0.55, 0.85, 1.0)
 const GROWTH_COLOR := Color(0.55, 1.0, 0.55)
 const HEAL_COLOR := Color(0.5, 1.0, 0.65)
+const GUARD_COLOR := Color(0.7, 0.8, 1.0)
 ## 技のボタンの大きさ（2列に並べる）と、味方を選ぶボタンの大きさ（3列）
 const SKILL_BUTTON_SIZE := Vector2(180, 54)
 const ALLY_BUTTON_SIZE := Vector2(117, 54)
@@ -92,6 +96,8 @@ var _command_scroll: ScrollContainer
 var _log: RichTextLabel
 var _log_scroll: ScrollContainer
 var _log_follow := true
+## 守りを構えている味方の uid -> 頭の上の印
+var _guard_marks: Dictionary = {}
 var _banner: Label
 var _lines: TargetLines
 ## 画面全体を揺らすときに動かす入れ物、画面全体を光らせる板、共鳴の連続ヒットの表示
@@ -674,6 +680,55 @@ func _pop_heal(view, amount: int) -> void:
 	tween.tween_callback(label.queue_free)
 
 
+## 浮かんで消える短い文字（かわした・受け流し！など）
+func _pop_text(view, text: String, color: Color) -> void:
+	var label := Label.new()
+	label.text = text
+	label.add_theme_font_size_override("font_size", 22)
+	label.add_theme_color_override("font_color", color)
+	label.add_theme_color_override("font_outline_color", Color(0, 0, 0))
+	label.add_theme_constant_override("outline_size", 8)
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(label)
+	label.reset_size()
+	var start_pos: Vector2 = view.body_global_position() - global_position - label.size / 2.0 + Vector2(0, -24)
+	label.position = start_pos
+	var tween := create_tween()
+	tween.tween_property(label, "position:y", start_pos.y - 34.0, 0.8).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tween.parallel().tween_property(label, "modulate:a", 0.0, 0.3).set_delay(0.55)
+	tween.tween_callback(label.queue_free)
+
+
+## 守りを構えている味方の頭の上の印（ターンの終わりまで）
+func _mark_guard(uid: String, text: String) -> void:
+	if not _views.has(uid):
+		return
+	var view = _views[uid]
+	# 受け流しと煙幕のように2つ重なったら、並べて出す
+	var shown := "◆" + text
+	if _guard_marks.has(uid) and is_instance_valid(_guard_marks[uid]):
+		shown = _guard_marks[uid].text + " " + shown
+		_guard_marks[uid].queue_free()
+	var label := Label.new()
+	label.text = shown
+	label.add_theme_font_size_override("font_size", 12)
+	label.add_theme_color_override("font_color", GUARD_COLOR)
+	label.add_theme_color_override("font_outline_color", Color(0, 0, 0))
+	label.add_theme_constant_override("outline_size", 6)
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(label)
+	label.reset_size()
+	label.position = view.body_global_position() - global_position - Vector2(label.size.x / 2.0, 46)
+	_guard_marks[uid] = label
+
+
+func _clear_guard_marks() -> void:
+	for uid in _guard_marks:
+		if is_instance_valid(_guard_marks[uid]):
+			_guard_marks[uid].queue_free()
+	_guard_marks.clear()
+
+
 ## 能力が伸びたことを示す文字を、少し遅らせて浮かべる
 func _pop_growth(view, text: String, delay: float) -> void:
 	var label := Label.new()
@@ -848,8 +903,13 @@ func _show_member_menu() -> void:
 	_add_skill_button(member, "attack", last_choice)
 	if not item_ids.is_empty():
 		_add_item_button(item_ids[0], last_choice)
+	#   3段目 [防御] [その味方の守りの技]（全員同じ位置）
+	var defenses: Array = member.skills.filter(func(id): return id != "attack" and not data.skills[id].defend.is_empty())
+	defenses.sort_custom(func(a, b): return a == "guard" and b != "guard")
+	for skill_id in defenses:
+		_add_skill_button(member, skill_id, last_choice)
 	for skill_id in member.skills:
-		if skill_id != "attack":
+		if skill_id != "attack" and not defenses.has(skill_id):
 			_add_skill_button(member, skill_id, last_choice)
 	for k in range(1, item_ids.size()):
 		_add_item_button(item_ids[k], last_choice)
@@ -859,7 +919,10 @@ func _add_skill_button(member, skill_id: String, last_choice: String) -> void:
 	var skill = GameData.data.skills[skill_id]
 	var usable: bool = battle.can_use(member, skill_id)
 	var sub: String
-	if skill.target == "ally":
+	if not skill.defend.is_empty():
+		# 守りの技: 効き目を短く。防御は気力を使わず、ためる
+		sub = skill.short if skill.cost == 0 else "%s　気力%d" % [skill.short, skill.cost]
+	elif skill.target == "ally":
 		# 自分に使ったときの目安を出す（相手の最大HPで少し変わる）
 		sub = "回復 約%d　気力%d" % [battle.heal_amount(member, skill, member), skill.cost]
 	elif skill.target == "all":
@@ -1248,6 +1311,37 @@ func _show_event(ev: Dictionary) -> void:
 				tween.tween_property(view, "lunge", 0.0, 0.16)
 				Sfx.play("swing", randf_range(0.9, 1.15) * (1.0 if power < 16 else 0.85) * _hit["pitch"], -4.0)
 			_log_line("%s の %s → %s" % [ev["actor_name"], ev["skill_name"], ev["target_name"]])
+		"defend":
+			# 守りを構えた: 青白く光り、ターンの終わりまで頭の上に印を出す
+			if _views.has(ev["actor"]):
+				var dview = _views[ev["actor"]]
+				dview.set_ki(ev["ki"])
+				dview.glow_color = GUARD_COLOR
+				create_tween().tween_property(dview, "glow", 0.0, 0.6).from(1.0)
+			Sfx.play("heal_cast", 0.8, -4.0)
+			if ev["kind"] == "smoke":
+				# 煙幕は味方全員に
+				_flash(Color(0.75, 0.75, 0.8), 0.3, 0.4)
+				for m in battle.party:
+					if m.is_alive():
+						_mark_guard(m.uid, ev["skill_name"])
+				_log_line("[color=#%s]%s の %s（味方全員に敵の攻撃が当たりにくい）[/color]" % [GUARD_COLOR.to_html(false), ev["actor_name"], ev["skill_name"]])
+			else:
+				_mark_guard(ev["actor"], ev["skill_name"])
+				_log_line("[color=#%s]%s は %s[/color]" % [GUARD_COLOR.to_html(false), ev["actor_name"], ev["skill_name"]])
+		"miss":
+			var mview = _views[ev["target"]]
+			_pop_text(mview, "かわした", GUARD_COLOR)
+			create_tween().tween_property(mview, "knock", 0.0, 0.3).from(-10.0)
+			Sfx.play("swing", 1.4, -6.0)
+			_log_line("　%s への攻撃は煙で外れた" % ev["target_name"])
+		"parry":
+			var pview = _views[ev["target"]]
+			_pop_text(pview, "受け流し！", Color(0.75, 0.9, 1.0))
+			_flash(Color(0.8, 0.9, 1.0), 0.3, 0.15)
+			_spawn_fx(pview.body_global_position() - global_position, "slash", Color(0.85, 0.95, 1.0), 0.6, 2, 0.3)
+			Sfx.play("chime", 1.3, -4.0)
+			_log_line("[color=#%s]　%s は攻撃を受け流した[/color]" % [GUARD_COLOR.to_html(false), ev["target_name"]])
 		"chain_start":
 			# 連携が決まった: 加わる全員の頭の上に攻撃する順番を出し、ほかを暗くして、帯を出す
 			var uids: Array = ev["actor_uids"]
@@ -1286,7 +1380,13 @@ func _show_event(ev: Dictionary) -> void:
 				if _combo_hits >= 2:
 					_show_combo()
 			_last_hit_amount = int(ev["amount"])
-			_log_line("　%s に %d のダメージ%s" % [ev["target_name"], ev["amount"], "（共鳴）" if linked else ""])
+			var note := "（共鳴）" if linked else ""
+			if ev.has("guarded"):
+				note = "（守りで軽く）"
+			_log_line("　%s に %d のダメージ%s" % [ev["target_name"], ev["amount"], note])
+			if ev.get("endured", false):
+				_pop_text(view, "踏みとどまった", Color(1.0, 0.8, 0.5))
+				_log_line("　%s は踏みとどまった" % ev["target_name"])
 		"down":
 			var down_view = _views[ev["target"]]
 			down_view.set_hp(0)
@@ -1294,9 +1394,11 @@ func _show_event(ev: Dictionary) -> void:
 			create_tween().tween_property(down_view, "knock", 0.0, 0.4).from(18.0)
 			_log_line("　%s は倒れた" % ev["target_name"])
 		"ki_regen":
+			_clear_guard_marks()
 			for m in battle.party:
 				_views[m.uid].set_ki(m.ki)
 		"battle_end":
+			_clear_guard_marks()
 			_log_line("勝利！" if ev["outcome"] == "win" else "全滅した…")
 		"heal":
 			var heal_view = _views[ev["target"]]

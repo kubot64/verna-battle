@@ -20,6 +20,11 @@ class SkillDef:
 	var heal: int
 	## 回復する相手の最大HPに対する割合（足し算で加える）。強くなっても回復が追いつくように
 	var heal_ratio: float
+	## 守りの技（target が "self"）の効き目。kind: guard / parry / stance / smoke、
+	## mult（受けるダメージの倍率）、ki（たまる気力）、counter（斬り返しの技のID）、endure（HP1で踏みとどまる）、miss（敵の攻撃が外れる率）
+	var defend: Dictionary = {}
+	## ボタンに出す短い説明（守りの技）
+	var short: String
 
 	static func from_dict(d: Dictionary) -> SkillDef:
 		var s := SkillDef.new()
@@ -34,6 +39,8 @@ class SkillDef:
 		s.hit = d.get("hit", {})
 		s.heal = int(d.get("heal", 0))
 		s.heal_ratio = float(d.get("heal_ratio", 0.0))
+		s.defend = d.get("defend", {})
+		s.short = str(d.get("short", ""))
 		return s
 
 
