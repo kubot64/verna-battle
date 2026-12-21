@@ -2,6 +2,7 @@ extends Control
 ## 大陸マップ。町を押すと下に説明が出て、行ける町なら「入る」ボタンが出る。
 ## いま入れるのは港町ヴェルナだけで、入ると3つのダンジョンから行き先を選ぶ画面になる。
 ## 町と道は data/world.json。ほかの町の名前は仮で、まだ入れない。
+## 大陸は画面より大きく（world.json の size）、指でなぞる（マウスならドラッグ・ホイール）と動かせる。
 
 signal enter_town(place_id: String)
 signal show_status
@@ -12,18 +13,36 @@ const LAND_EDGE := Color(0.62, 0.6, 0.45)
 const MOUNTAIN := Color(0.5, 0.5, 0.46)
 const ROAD := Color(0.85, 0.78, 0.6, 0.55)
 const OPEN_COLOR := Color(0.4, 0.95, 1.0)
+## 右上の小さな全体図の幅
+const MINI_W := 78.0
 const LOCKED_COLOR := Color(0.75, 0.75, 0.75)
-## 大陸の形（地図の枠に対する割合）。手で置いた点を滑らかにつなぐ
+const FOREST := Color(0.24, 0.36, 0.24)
+const SAND := Color(0.62, 0.56, 0.38)
+const WATER := Color(0.2, 0.34, 0.48)
+## 大陸の形（大陸の大きさに対する割合）。手で置いた点を滑らかにつなぐ
 const COAST := [
-	[0.20, 0.12], [0.33, 0.05], [0.50, 0.07], [0.62, 0.04], [0.76, 0.10], [0.86, 0.22],
-	[0.90, 0.38], [0.86, 0.50], [0.92, 0.62], [0.84, 0.74], [0.70, 0.78], [0.60, 0.88],
-	[0.48, 0.86], [0.40, 0.92], [0.30, 0.84], [0.18, 0.80], [0.12, 0.66], [0.16, 0.54],
-	[0.08, 0.42], [0.12, 0.28],
+	[0.14, 0.10], [0.28, 0.04], [0.44, 0.06], [0.56, 0.03], [0.72, 0.07], [0.86, 0.15],
+	[0.93, 0.30], [0.88, 0.40], [0.95, 0.52], [0.91, 0.66], [0.82, 0.74], [0.74, 0.86],
+	[0.60, 0.90], [0.52, 0.95], [0.42, 0.92], [0.30, 0.95], [0.20, 0.86], [0.08, 0.76],
+	[0.05, 0.60], [0.10, 0.48], [0.04, 0.34], [0.08, 0.20],
 ]
-## 山（北に連なる）
-const MOUNTAINS := [[0.30, 0.22], [0.36, 0.25], [0.44, 0.21], [0.52, 0.18], [0.24, 0.30], [0.58, 0.24]]
+## 山（北に連なる山脈）
+const MOUNTAINS := [[0.26, 0.15], [0.31, 0.18], [0.36, 0.20], [0.46, 0.17], [0.52, 0.14], [0.58, 0.18],
+	[0.22, 0.22], [0.29, 0.25], [0.50, 0.22], [0.63, 0.12], [0.70, 0.17], [0.33, 0.10]]
+## 森（木の丸の固まり）
+const FORESTS := [[0.70, 0.36, 0.07], [0.60, 0.40, 0.05], [0.30, 0.40, 0.06], [0.82, 0.25, 0.05], [0.62, 0.72, 0.05]]
+## 湖（中心と半径）と川（点の列）
+const LAKE := [0.69, 0.26, 0.06]
+const RIVER := [[0.69, 0.30], [0.66, 0.40], [0.60, 0.50], [0.58, 0.62], [0.55, 0.74], [0.56, 0.86], [0.58, 0.92]]
+## 西の砂地
+const DESERT := [[0.07, 0.50], [0.18, 0.46], [0.28, 0.52], [0.26, 0.66], [0.15, 0.72], [0.07, 0.64]]
 
 var _world: Dictionary = {}
+## 大陸の大きさ（画面より大きい）と、いま見ている左上の位置
+var _world_size := Vector2(1000, 1300)
+var _offset := Vector2.ZERO
+var _dragging := false
+var _drag_moved := 0.0
 var _selected := ""
 var _map: Control
 var _info: RichTextLabel
@@ -32,6 +51,8 @@ var _enter_button: Button
 
 func _ready() -> void:
 	_world = _load_world()
+	var ws = _world.get("size", [1000, 1300])
+	_world_size = Vector2(float(ws[0]), float(ws[1]))
 	var bg := ColorRect.new()
 	bg.color = Color(0.13, 0.13, 0.15)
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -54,7 +75,7 @@ func _ready() -> void:
 	title.add_theme_font_size_override("font_size", 24)
 	root.add_child(title)
 	var sub := Label.new()
-	sub.text = "%s　町を押すと説明が出る" % str(_world.get("name", ""))
+	sub.text = "%s　なぞると地図が動く・町を押すと説明" % str(_world.get("name", ""))
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	sub.add_theme_font_size_override("font_size", 12)
 	sub.modulate = Color(1, 1, 1, 0.6)
@@ -64,9 +85,12 @@ func _ready() -> void:
 	_map = Control.new()
 	_map.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_map.custom_minimum_size = Vector2(0, 360)
+	_map.mouse_default_cursor_shape = Control.CURSOR_DRAG
 	_map.clip_contents = true
 	_map.draw.connect(_draw_map)
-	_map.resized.connect(_map.queue_redraw)
+	_map.resized.connect(func():
+		_clamp_offset()
+		_map.queue_redraw())
 	_map.gui_input.connect(_on_map_input)
 	root.add_child(_map)
 
@@ -112,8 +136,9 @@ func _ready() -> void:
 	status.pressed.connect(func(): show_status.emit())
 	add_child(status)
 
-	# 初めは入れる町（ヴェルナ）を選んでおく
-	_select("verna")
+	# 初めは入れる町（ヴェルナ）を選び、そこを画面のまんなかに
+	_select(str(_world.get("start", "verna")))
+	_center_on.call_deferred(_selected)
 
 
 func _load_world() -> Dictionary:
@@ -129,20 +154,34 @@ func _place(id: String) -> Dictionary:
 	return {}
 
 
-## 地図の枠に対する割合 → 画面の位置
+## 大陸の大きさに対する割合 → 画面の位置（いまの見ている位置を引く）
 func _to_map(v) -> Vector2:
-	return Vector2(float(v[0]) * _map.size.x, float(v[1]) * _map.size.y)
+	return Vector2(float(v[0]) * _world_size.x, float(v[1]) * _world_size.y) - _offset
+
+
+func _clamp_offset() -> void:
+	var max_off := (_world_size - _map.size).max(Vector2.ZERO)
+	_offset = _offset.clamp(Vector2.ZERO, max_off)
+
+
+## その町が画面のまんなかに来るように動かす
+func _center_on(id: String) -> void:
+	var p := _place(id)
+	if p.is_empty():
+		return
+	_offset = Vector2(float(p["pos"][0]) * _world_size.x, float(p["pos"][1]) * _world_size.y) - _map.size / 2.0
+	_clamp_offset()
+	_map.queue_redraw()
 
 
 func _draw_map() -> void:
 	var rect := Rect2(Vector2.ZERO, _map.size)
 	_map.draw_rect(rect, SEA)
-	# 波の線
-	for i in 9:
-		var y := _map.size.y * (0.08 + i * 0.11)
-		for k in 4:
-			var x := _map.size.x * (0.05 + k * 0.27 + (i % 2) * 0.12)
-			_map.draw_arc(Vector2(x, y), 6.0, PI * 1.1, PI * 1.9, 6, Color(1, 1, 1, 0.08), 1.5)
+	# 波の線（大陸ごと動く）
+	for i in 14:
+		for k in 8:
+			var w := Vector2(_world_size.x * (0.03 + k * 0.13 + (i % 2) * 0.06), _world_size.y * (0.04 + i * 0.07)) - _offset
+			_map.draw_arc(w, 6.0, PI * 1.1, PI * 1.9, 6, Color(1, 1, 1, 0.08), 1.5)
 	# 陸（点を滑らかにつないだ形）
 	var coast := PackedVector2Array()
 	for i in COAST.size():
@@ -155,6 +194,34 @@ func _draw_map() -> void:
 	_map.draw_colored_polygon(coast, LAND)
 	coast.append(coast[0])
 	_map.draw_polyline(coast, LAND_EDGE, 2.0, true)
+	# 西の砂地
+	var desert := PackedVector2Array()
+	for i in DESERT.size():
+		var p0: Vector2 = _to_map(DESERT[(i - 1 + DESERT.size()) % DESERT.size()])
+		var a: Vector2 = _to_map(DESERT[i])
+		var b: Vector2 = _to_map(DESERT[(i + 1) % DESERT.size()])
+		var c: Vector2 = _to_map(DESERT[(i + 2) % DESERT.size()])
+		for t in 5:
+			desert.append(_catmull(p0, a, b, c, t / 5.0))
+	_map.draw_colored_polygon(desert, SAND)
+	for i in 6:
+		var d: Vector2 = _to_map([0.12 + (i % 3) * 0.05, 0.54 + (i / 3) * 0.07])
+		_map.draw_arc(d, 8.0, PI * 1.15, PI * 1.85, 6, Color(0.45, 0.38, 0.22), 2.0)
+	# 川と湖
+	var river := PackedVector2Array()
+	for r in RIVER:
+		river.append(_to_map(r))
+	_map.draw_polyline(river, WATER, 5.0, true)
+	_map.draw_circle(_to_map(LAKE), LAKE[2] * _world_size.x, WATER)
+	# 森（木の丸を固めて描く）
+	for fo in FORESTS:
+		var center: Vector2 = _to_map(fo)
+		var r: float = float(fo[2]) * _world_size.x
+		for k in 9:
+			var ang := k * 2.4
+			var rr := r * (0.25 + 0.75 * fmod(k * 0.37, 1.0))
+			_map.draw_circle(center + Vector2(cos(ang), sin(ang)) * rr, 11.0, FOREST)
+			_map.draw_circle(center + Vector2(cos(ang), sin(ang)) * rr + Vector2(-3, -3), 4.0, FOREST.lightened(0.15))
 	# 山
 	for m in MOUNTAINS:
 		var p: Vector2 = _to_map(m)
@@ -190,6 +257,29 @@ func _draw_map() -> void:
 		pos.x = clampf(pos.x, 4.0, _map.size.x - w - 4.0)
 		_map.draw_string_outline(font, pos, label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 4, Color(0, 0, 0, 0.8))
 		_map.draw_string(font, pos, label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color.WHITE if open else Color(1, 1, 1, 0.75))
+	_draw_minimap()
+
+
+## 右上の小さな全体図。いま見ている所を枠で示す（押すとそこへ動く）
+func _mini_rect() -> Rect2:
+	var h := MINI_W * _world_size.y / _world_size.x
+	return Rect2(Vector2(_map.size.x - MINI_W - 6.0, 6.0), Vector2(MINI_W, h))
+
+
+func _draw_minimap() -> void:
+	var r := _mini_rect()
+	var k := r.size.x / _world_size.x
+	_map.draw_rect(r.grow(2.0), Color(0, 0, 0, 0.55))
+	_map.draw_rect(r, SEA.darkened(0.2))
+	var shape := PackedVector2Array()
+	for c in COAST:
+		shape.append(r.position + Vector2(float(c[0]) * _world_size.x, float(c[1]) * _world_size.y) * k)
+	_map.draw_colored_polygon(shape, LAND)
+	for p in _world.get("places", []):
+		var at: Vector2 = r.position + Vector2(float(p["pos"][0]) * _world_size.x, float(p["pos"][1]) * _world_size.y) * k
+		_map.draw_circle(at, 2.5 if p.get("open", false) else 1.8, OPEN_COLOR if p.get("open", false) else LOCKED_COLOR)
+	var view := Rect2(r.position + _offset * k, _map.size * k).intersection(r)
+	_map.draw_rect(view, Color(1, 1, 1, 0.9), false, 1.5)
 
 
 static func _catmull(p0: Vector2, p1: Vector2, p2: Vector2, p3: Vector2, t: float) -> Vector2:
@@ -198,14 +288,40 @@ static func _catmull(p0: Vector2, p1: Vector2, p2: Vector2, p3: Vector2, t: floa
 	return 0.5 * ((2.0 * p1) + (-p0 + p2) * t + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t2 + (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * t3)
 
 
-## 地図を押したら、いちばん近い町を選ぶ（指で押しやすいよう、少し離れていても拾う）
+## 地図をなぞると動かす。動かさずに離したら、いちばん近い町を選ぶ（指で押しやすいよう、少し離れていても拾う）
+## 指の操作はマウスのまねとしても届くので、マウスの出来事だけを見る
 func _on_map_input(event: InputEvent) -> void:
-	var pressed := false
-	var at := Vector2.ZERO
-	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		pressed = true
-		at = event.position
-	if not pressed:
+	if event is InputEventMouseButton:
+		if event.button_index == MOUSE_BUTTON_WHEEL_DOWN or event.button_index == MOUSE_BUTTON_WHEEL_UP:
+			if event.pressed:
+				_offset.y += 60.0 if event.button_index == MOUSE_BUTTON_WHEEL_DOWN else -60.0
+				_clamp_offset()
+				_map.queue_redraw()
+			return
+		if event.button_index != MOUSE_BUTTON_LEFT:
+			return
+		if event.pressed:
+			_dragging = true
+			_drag_moved = 0.0
+		else:
+			_dragging = false
+			if _drag_moved < 10.0:
+				_tap(event.position)
+	elif event is InputEventMouseMotion and _dragging:
+		_drag_moved += event.relative.length()
+		_offset -= event.relative
+		_clamp_offset()
+		_map.queue_redraw()
+
+
+func _tap(at: Vector2) -> void:
+	# 全体図を押したら、そこを画面のまんなかに
+	var r := _mini_rect()
+	if r.grow(4.0).has_point(at):
+		var k := _world_size.x / r.size.x
+		_offset = (at - r.position) * k - _map.size / 2.0
+		_clamp_offset()
+		_map.queue_redraw()
 		return
 	var best := ""
 	var best_d := 44.0

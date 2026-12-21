@@ -1,14 +1,21 @@
 {
   "name": "（大陸の名前は仮）",
+  "size": [820, 1080],
+  "start": "verna",
   "places": [
-    {"id": "verna", "name": "港町ヴェルナ", "kind": "port", "pos": [0.47, 0.83], "open": true,
+    {"id": "verna", "name": "港町ヴェルナ", "kind": "port", "pos": [0.47, 0.885], "open": true,
      "desc": "南の海に開いた港町。黒帆団・灯台・沈んだ運河、3つの行き先がある。"},
-    {"id": "north_village", "name": "北の山の村（仮）", "kind": "village", "pos": [0.38, 0.17], "open": false,
+    {"id": "north_village", "name": "北の山の村（仮）", "kind": "village", "pos": [0.40, 0.12], "open": false,
      "desc": "ガルドが出稼ぎに出てきた山あいの鉱山の村。"},
-    {"id": "factory_town", "name": "工場の町（仮）", "kind": "town", "pos": [0.74, 0.52], "open": false,
+    {"id": "factory_town", "name": "工場の町（仮）", "kind": "town", "pos": [0.78, 0.55], "open": false,
      "desc": "煙突の並ぶ工場の町。ノアの家の機械工房がある。"},
-    {"id": "capital", "name": "王都（仮）", "kind": "city", "pos": [0.40, 0.47], "open": false,
-     "desc": "大陸のまんなかにある古い都。"}
+    {"id": "capital", "name": "王都（仮）", "kind": "city", "pos": [0.47, 0.50], "open": false,
+     "desc": "大陸のまんなかにある古い都。"},
+    {"id": "sand_town", "name": "砂の町（仮）", "kind": "town", "pos": [0.17, 0.58], "open": false,
+     "desc": "西の砂地のふちにある、隊商の集まる町。"},
+    {"id": "lake_village", "name": "湖の村（仮）", "kind": "village", "pos": [0.66, 0.29], "open": false,
+     "desc": "大きな湖のほとりの、漁と木こりの村。"}
   ],
-  "roads": [["verna", "capital"], ["capital", "north_village"], ["capital", "factory_town"], ["verna", "factory_town"]]
+  "roads": [["verna", "capital"], ["capital", "north_village"], ["capital", "factory_town"], ["verna", "factory_town"],
+            ["capital", "sand_town"], ["sand_town", "verna"], ["capital", "lake_village"], ["lake_village", "north_village"]]
 }
