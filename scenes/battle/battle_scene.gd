@@ -504,8 +504,8 @@ func _cut_in(title: String, sub: String, color: Color, hold: float) -> void:
 
 ## 共鳴の連続ヒットを、敵の列と味方の列の間の右側に積み上げて見せる
 func _show_combo() -> void:
-	_combo_label.text = "%d連撃\n合計 %d" % [_combo_hits, _combo_total]
-	_combo_label.add_theme_font_size_override("font_size", 22 + 3 * mini(_combo_hits, 5))
+	_combo_label.text = "%d連撃　合計 %d" % [_combo_hits, _combo_total]
+	_combo_label.add_theme_font_size_override("font_size", 20 + 2 * mini(_combo_hits, 5))
 	_combo_label.reset_size()
 	# 敵の列と味方の列のあいだ、右寄せに出す
 	var y: float = _enemy_row.get_global_rect().end.y - global_position.y + 2.0
@@ -520,7 +520,7 @@ func _show_combo() -> void:
 ## 共鳴が終わったら、合計を大きく弾ませてから消す
 func _hide_combo() -> void:
 	if _combo_hits >= 2:
-		_combo_label.text = "共鳴 %d連撃！\n合計 %d" % [_combo_hits, _combo_total]
+		_combo_label.text = "連携 %d連撃！ 合計 %d" % [_combo_hits, _combo_total]
 		_combo_label.reset_size()
 		_combo_label.position.x = size.x - _combo_label.size.x - 14.0
 		_combo_label.pivot_offset = Vector2(_combo_label.size.x, 0)
@@ -550,7 +550,11 @@ func _mark_chain(uid, order: int) -> void:
 	view.glow_color = RESONANCE_COLOR
 	view.glow = 0.8
 	if _chain_badges.has(uid):
-		_chain_badges[uid].queue_free()
+		var old_badge: Control = _chain_badges[uid]
+		old_badge.modulate.a = 1.0
+		create_tween().tween_property(old_badge, "scale", Vector2.ONE, 0.22).from(Vector2.ONE * 1.8) \
+			.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		return
 	var badge := Label.new()
 	badge.text = str(order)
 	badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -1001,21 +1005,22 @@ func _run_turn() -> void:
 	_clear_buttons()
 	_prompt.text = ""
 	_last_commands = _commands.duplicate()
-	var events: Array = _resonance_first(battle.resolve_turn(_commands))
+	var events: Array = _arrange_chains(battle.resolve_turn(_commands))
 	for i in events.size():
 		var ev: Dictionary = events[i]
-		# この行動が共鳴でつながる一撃か（つながるなら、構えの間を置かずに飛びこむ）
-		_link_next = ev["type"] == "action" and i + 1 < events.size() \
-			and events[i + 1]["type"] == "damage" and events[i + 1].get("linked", false)
-		# すぐあとに共鳴が来るか（来るなら間を詰めて、共鳴の帯につなぐ）
-		var link_soon: bool = _resonance_follows(events, i + 1)
+		# 連携に加わる一撃か（加わるなら、構えの間を置かずに飛びこむ）
+		_link_next = ev.get("chain_action", false)
+		# 連携の途中の当たりか（途中なら間を詰めて、次の人へつなぐ）
+		var link_soon: bool = ev.get("chain_hit", false) and not ev.get("chain_end", false)
 		_show_event(ev)
 		await get_tree().create_timer(_delay_for(ev, link_soon)).timeout
 		_banner.visible = false
-		# 共鳴の最後の一撃のあと: 合計を見せてから次へ
-		if ev["type"] == "damage" and ev.get("linked", false) and not link_soon and _combo_hits >= 2:
+		# 連携の最後の一撃のあと: 合計を見せてから次へ
+		if ev.get("chain_end", false):
+			var shown := _combo_hits >= 2
 			_hide_combo()
-			await get_tree().create_timer(0.75).timeout
+			if shown:
+				await get_tree().create_timer(0.75).timeout
 	_clear_targets()
 	_hide_combo()
 
@@ -1025,24 +1030,77 @@ func _run_turn() -> void:
 		_show_result()
 
 
-## 計算では「2人目の行動 → 共鳴 → ダメージ」の順に並ぶ。見せるときは共鳴を2人目の行動（と、その前の閃き）の前に出し、
-## 「共鳴！ 1人目 → 2人目」と出てから2人目が飛びこむようにする
-func _resonance_first(events: Array) -> Array:
-	var out: Array = []
+## 計算では「1人目の行動 → ダメージ → 2人目の行動 → 共鳴 → ダメージ …」の順に並ぶ。
+## 見せるときは、連携が決まった時点で1人目の前に「連携！」（chain_start）を出し、参加する全員が順に攻撃するように並べ直す。
+## 2人目からの共鳴は、その人の行動（と、その前の閃き）の前に移して「受け渡し」として見せる。
+## 連携に加わる行動には chain_action、そのダメージには chain_hit、連携の最後のダメージには chain_end を付ける
+func _arrange_chains(events: Array) -> Array:
+	# 2人目からの共鳴を、その人の行動の前へ
+	var result: Array = []
 	for ev in events:
-		if ev["type"] == "resonance" and not out.is_empty() and out[-1]["type"] == "action":
-			var at: int = out.size() - 1
-			var actor = out[at]["actor"]
-			if at > 0 and out[at - 1]["type"] == "awaken" and out[at - 1]["actor"] == actor:
+		if ev["type"] == "resonance" and not result.is_empty() and result[-1]["type"] == "action":
+			var at: int = result.size() - 1
+			var actor = result[at]["actor"]
+			if at > 0 and result[at - 1]["type"] == "awaken" and result[at - 1]["actor"] == actor:
 				at -= 1
-			out.insert(at, ev)
+			result.insert(at, ev)
 		else:
-			out.append(ev)
-	return out
-
-
-func _resonance_follows(events: Array, i: int) -> bool:
-	return i < events.size() and events[i]["type"] == "resonance"
+			result.append(ev)
+	# 連携ごとに、1人目の行動の前に「連携！」を入れる。最後までつながった人数で出す
+	var k := 0
+	while k < result.size():
+		var ev: Dictionary = result[k]
+		if ev["type"] == "resonance" and int(ev["count"]) == 2:
+			var last: Dictionary = ev
+			for j in range(k + 1, result.size()):
+				var other: Dictionary = result[j]
+				if other["type"] != "resonance":
+					continue
+				if int(other["count"]) == 2:
+					break
+				if other["actor_uids"][0] == ev["actor_uids"][0]:
+					last = other
+			var first_uid = ev["actor_uids"][0]
+			var a := k - 1
+			while a >= 0 and not (result[a]["type"] == "action" and result[a]["actor"] == first_uid):
+				a -= 1
+			if a >= 0:
+				if a > 0 and result[a - 1]["type"] == "awaken" and result[a - 1]["actor"] == first_uid:
+					a -= 1
+				result.insert(a, {
+					"type": "chain_start", "count": last["count"],
+					"actor_uids": last["actor_uids"], "actor_names": last["actor_names"],
+					"skill_names": last["skill_names"], "target": last["target"],
+				})
+				k += 1
+		k += 1
+	# 連携に加わる行動とダメージに印を付ける
+	var pending := false
+	var in_chain := false
+	var last_hit := -1
+	for idx in result.size():
+		var ev: Dictionary = result[idx]
+		match ev["type"]:
+			"chain_start", "resonance":
+				if ev["type"] == "chain_start" and last_hit >= 0:
+					result[last_hit]["chain_end"] = true
+					last_hit = -1
+				pending = true
+			"action":
+				if not pending and last_hit >= 0:
+					result[last_hit]["chain_end"] = true
+					last_hit = -1
+				in_chain = pending
+				pending = false
+				if in_chain:
+					ev["chain_action"] = true
+			"damage":
+				if in_chain:
+					ev["chain_hit"] = true
+					last_hit = idx
+	if last_hit >= 0:
+		result[last_hit]["chain_end"] = true
+	return result
 
 
 ## 出来事のあとの間。ダメージは当たった瞬間の止まり（ヒットストップ）のぶん長くする
@@ -1054,11 +1112,14 @@ func _delay_for(ev: Dictionary, link_soon: bool = false) -> float:
 			# 共鳴でつながる一撃と銃は、構えの間を置かずにすぐ当てる
 			if _link_next or (not ev.get("support", false) and _hit.get("style", "") == "shot"):
 				base = 0.05
+		"chain_start":
+			# 「連携！」の帯を読ませてから、1人目が飛びこむ
+			base = RESONANCE_FIRST_HOLD
 		"resonance":
-			# 初めてつながるときは帯を読ませてから、2人目へ受け渡す。3人目からは受け渡しだけ
-			base = RESONANCE_FIRST_HOLD if int(ev["count"]) == 2 else 0.42
+			# 次の人への受け渡し
+			base = 0.36
 		"damage":
-			if ev.get("linked", false) or link_soon:
+			if link_soon:
 				base = 0.18
 	if ev["type"] == "damage":
 		base += _hitstop(_intensity(ev)) * float(_hit.get("stop", 1.0))
@@ -1147,34 +1208,29 @@ func _show_event(ev: Dictionary) -> void:
 				tween.tween_property(view, "lunge", 0.0, 0.16)
 				Sfx.play("swing", randf_range(0.9, 1.15) * (1.0 if power < 16 else 0.85) * _hit["pitch"], -4.0)
 			_log_line("%s の %s → %s" % [ev["actor_name"], ev["skill_name"], ev["target_name"]])
+		"chain_start":
+			# 連携が決まった: 加わる全員の頭の上に攻撃する順番を出し、ほかを暗くして、帯を出す
+			var uids: Array = ev["actor_uids"]
+			_end_chain()
+			_combo_hits = 0
+			_combo_total = 0
+			for n in uids.size():
+				_mark_chain(uids[n], n + 1)
+				# 2人目からは、受け渡されるまで印を薄くしておく
+				if n > 0 and _chain_badges.has(uids[n]):
+					_chain_badges[uids[n]].modulate.a = 0.45
+			_dim_outside_chain(uids)
+			_cut_in("連携！ %d人の連続攻撃" % uids.size(), " → ".join(PackedStringArray(ev["actor_names"])), RESONANCE_COLOR, 0.55)
+			_flash(RESONANCE_COLOR, 0.35, 0.25)
+			Sfx.play("chime")
+			_log_line("[color=#%s]◆ 連携 %d人: %s[/color]" % [
+				RESONANCE_COLOR.to_html(false), uids.size(), " → ".join(PackedStringArray(ev["actor_names"]))])
 		"resonance":
+			# 前の人から次の人へ受け渡す
 			var uids: Array = ev["actor_uids"]
 			var count := uids.size()
-			var prev_uid = uids[count - 2]
-			var next_uid = uids[count - 1]
-			# 連続ヒットの数え始め。1つ目は直前の当たり
-			if _combo_hits == 0:
-				_combo_hits = 1
-				_combo_total = _last_hit_amount
-			if count == 2:
-				# 初めてつながったとき: 1人目に「1」を付け、ほかの仲間を暗くして、
-				# 帯で「共鳴！ 1人目 → 2人目」と出す。帯が抜けたら2人目へ受け渡す
-				_chain_uids.clear()
-				_mark_chain(prev_uid, 1)
-				_dim_outside_chain(uids)
-				var names: Array = ev["actor_names"]
-				_cut_in("共鳴！ %d人の連続攻撃" % count, "%s → %s" % [names[0], names[1]], RESONANCE_COLOR, 0.5)
-				_flash(RESONANCE_COLOR, 0.35, 0.25)
-				Sfx.play("chime")
-				get_tree().create_timer(RESONANCE_FIRST_HOLD - 0.32).timeout.connect(
-					func(): _pass_chain(prev_uid, next_uid, count))
-			else:
-				_dim_outside_chain(uids)
-				_pass_chain(prev_uid, next_uid, count)
-				_flash(RESONANCE_COLOR, 0.2, 0.15)
-				Sfx.play("chime", 1.0 + 0.12 * (count - 2))
-			_log_line("[color=#%s]◆ 共鳴 ×%d: %s[/color]" % [
-				RESONANCE_COLOR.to_html(false), ev["count"], " → ".join(PackedStringArray(ev["actor_names"]))])
+			_pass_chain(uids[count - 2], uids[count - 1], count)
+			_flash(RESONANCE_COLOR, 0.18, 0.12)
 		"damage":
 			var view = _views[ev["target"]]
 			view.set_hp(ev["hp"])
@@ -1182,16 +1238,13 @@ func _show_event(ev: Dictionary) -> void:
 			var power_i := _intensity(ev)
 			var big: bool = float(ev["amount"]) >= float(ev.get("max_hp", 100)) * BIG_HIT_RATIO
 			_play_hit(view, ev["amount"], power_i, linked, big)
-			if linked:
+			if ev.get("chain_hit", false):
 				_combo_hits += 1
 				_combo_total += int(ev["amount"])
-				_show_combo()
-			else:
-				# 共鳴が途切れたら連続ヒットの表示を消す
-				if _combo_hits > 0:
-					_hide_combo()
-				_last_hit_amount = int(ev["amount"])
-			_log_line("　%s に %d のダメージ%s" % [ev["target_name"], ev["amount"], "（共鳴）" if linked else ""])
+				if _combo_hits >= 2:
+					_show_combo()
+			_last_hit_amount = int(ev["amount"])
+			_log_line("　%s に %d のダメージ%s" % [ev["target_name"], ev["amount"], "（連携）" if linked else ""])
 		"down":
 			var down_view = _views[ev["target"]]
 			down_view.set_hp(0)
