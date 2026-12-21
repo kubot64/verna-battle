@@ -7,6 +7,7 @@ extends Control
 const BattleScene = preload("res://scenes/battle/battle_scene.tscn")
 const DungeonSelect = preload("res://scenes/select/dungeon_select.gd")
 const Credits = preload("res://scenes/credits/credits.gd")
+const StatusScreen = preload("res://scenes/status/status_screen.gd")
 
 
 ## 直前の戦闘でダンジョンを踏破したか（_on_battle_resolved で決め、_on_battle_finished で使う）
@@ -62,6 +63,15 @@ func _show_select() -> void:
 		_show_select())
 	Bgm.play("select")
 	select.show_credits.connect(_show_credits)
+	select.show_status.connect(_show_status)
+
+
+func _show_status() -> void:
+	_clear()
+	var status := StatusScreen.new()
+	status.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(status)
+	status.closed.connect(_show_select)
 
 
 func _enter(dungeon_id: String) -> void:

@@ -8,6 +8,8 @@ signal show_credits
 signal continue_run
 ## 記録を消して初めからにする（2回押したとき）
 signal reset_save
+## 3人のステータスを見る
+signal show_status
 
 const CARD_HEIGHT := 166.0
 
@@ -32,6 +34,18 @@ func _ready() -> void:
 	var toggles := preload("res://scenes/common/sound_toggles.gd").new()
 	toggles.position = Vector2(4, 0)
 	add_child(toggles)
+
+	# 右上: 3人のステータス
+	var status := Button.new()
+	status.text = "ステータス"
+	status.add_theme_font_size_override("font_size", 14)
+	status.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	status.offset_left = -104
+	status.offset_right = -6
+	status.offset_top = 4
+	status.offset_bottom = 40
+	status.pressed.connect(func(): show_status.emit())
+	add_child(status)
 
 	var title := Label.new()
 	title.text = "行き先を選ぶ"

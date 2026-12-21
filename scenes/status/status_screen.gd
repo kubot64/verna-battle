@@ -1,0 +1,167 @@
+extends Control
+## 3人のステータス画面。行き先を選ぶ画面から開く。
+## 能力値（初めの値＋戦闘後の成長）、気力、覚えた技と熟練（使った回数）、2人ずつの息を出す。
+
+signal closed
+
+const FAMILY_NAMES := {"sword": "剣", "martial": "拳", "gun": "銃"}
+const CHAIN_NAMES := {"starter": "始動", "relay": "中継", "finisher": "締め", "none": ""}
+const ACCENT := Color(0.55, 0.85, 1.0)
+const GROW := Color(0.55, 1.0, 0.55)
+
+
+func _ready() -> void:
+	var bg := ColorRect.new()
+	bg.color = Color(0.13, 0.13, 0.15)
+	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(bg)
+
+	var outer := VBoxContainer.new()
+	outer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	outer.offset_left = 12
+	outer.offset_right = -12
+	outer.offset_top = 10
+	outer.offset_bottom = -10
+	outer.add_theme_constant_override("separation", 8)
+	add_child(outer)
+
+	var head := HBoxContainer.new()
+	outer.add_child(head)
+	var title := _label("ステータス", 22, Color.WHITE)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(title)
+	var back := Button.new()
+	back.text = "戻る"
+	back.custom_minimum_size = Vector2(96, 44)
+	back.add_theme_font_size_override("font_size", 18)
+	back.pressed.connect(func(): closed.emit())
+	head.add_child(back)
+
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	outer.add_child(scroll)
+	var list := VBoxContainer.new()
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	list.add_theme_constant_override("separation", 10)
+	scroll.add_child(list)
+
+	for m in GameData.data.party:
+		list.add_child(_member_panel(m))
+	list.add_child(_breath_panel())
+
+
+## 1人ぶんの札
+func _member_panel(m) -> PanelContainer:
+	var progress = RunState.progress
+	var panel := _panel(m.color)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 3)
+	panel.add_child(box)
+
+	var top := HBoxContainer.new()
+	box.add_child(top)
+	var name_label := _label(m.name, 20, m.color.lightened(0.25))
+	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(name_label)
+	top.add_child(_label("武器: %s（攻撃力 %d）" % [FAMILY_NAMES.get(m.weapon_family, "?"), m.weapon_atk], 13, Color(1, 1, 1, 0.75)))
+	if m.profile != "":
+		var prof := _label(m.profile, 12, Color(1, 1, 1, 0.6))
+		prof.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		box.add_child(prof)
+
+	# 能力値。伸びたぶんは緑で「（+3）」と出す
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 18)
+	grid.add_theme_constant_override("v_separation", 2)
+	box.add_child(grid)
+	var max_hp: int = m.max_hp + progress.get_bonus(m.id, "max_hp")
+	var hp_text := "%d" % max_hp
+	if RunState.in_dungeon and progress.carry_hp.has(m.id):
+		hp_text = "%d / %d" % [mini(int(progress.carry_hp[m.id]), max_hp), max_hp]
+	grid.add_child(_stat("HP", hp_text, progress.get_bonus(m.id, "max_hp")))
+	grid.add_child(_stat("気力", "%d" % m.max_ki, 0))
+	grid.add_child(_stat("腕力", "%d" % (m.strength + progress.get_bonus(m.id, "strength")), progress.get_bonus(m.id, "strength")))
+	grid.add_child(_stat("素早さ", "%d" % (m.agility + progress.get_bonus(m.id, "agility")), progress.get_bonus(m.id, "agility")))
+	grid.add_child(_stat("守り", "%d" % (m.defense + progress.get_bonus(m.id, "defense")), progress.get_bonus(m.id, "defense")))
+
+	# 技。覚えた順に、威力・気力・型・熟練
+	box.add_child(_label("技", 14, ACCENT))
+	for skill_id in progress.skills_for(m.id, m.skills):
+		var skill = GameData.data.skills.get(skill_id)
+		if skill == null:
+			continue
+		var skill_name: String = skill.name
+		if skill_id == "attack":
+			skill_name = str(GameData.data.rules.get("attack_names", {}).get(m.weapon_family, skill.name))
+		var detail: String
+		if skill.target == "ally":
+			detail = "回復　気力%d" % skill.cost
+		elif skill_id == "attack":
+			detail = "威力%d　気力+%d" % [skill.power, int(GameData.data.rules.get("ki_gain_on_attack", 1))]
+		else:
+			detail = "威力%d　気力%d　%s" % [skill.power, skill.cost, CHAIN_NAMES.get(skill.chain, "")]
+		var row := HBoxContainer.new()
+		box.add_child(row)
+		var n := _label(skill_name, 14, Color.WHITE)
+		n.custom_minimum_size = Vector2(118, 0)
+		row.add_child(n)
+		var d := _label(detail, 12, Color(1, 1, 1, 0.7))
+		d.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(d)
+		row.add_child(_label("熟練 %d" % progress.get_mastery(m.id, skill_id), 12, Color(1.0, 0.84, 0.3)))
+	return panel
+
+
+## 2人ずつの息（共鳴が起きやすくなる）
+func _breath_panel() -> PanelContainer:
+	var panel := _panel(ACCENT)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 3)
+	panel.add_child(box)
+	box.add_child(_label("息（2人で共鳴するほど上がり、共鳴しやすくなる）", 13, ACCENT))
+	var party: Array = GameData.data.party
+	for i in party.size():
+		for j in range(i + 1, party.size()):
+			var a = party[i]
+			var b = party[j]
+			box.add_child(_label("%s と %s　%d / 10" % [a.name, b.name, RunState.progress.get_breath(a.id, b.id)], 14, Color.WHITE))
+	return panel
+
+
+func _stat(stat_name: String, value: String, grown: int) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.custom_minimum_size = Vector2(150, 0)
+	var n := _label(stat_name, 14, Color(1, 1, 1, 0.65))
+	n.custom_minimum_size = Vector2(56, 0)
+	row.add_child(n)
+	row.add_child(_label(value, 16, Color.WHITE))
+	if grown > 0:
+		row.add_child(_label("（+%d）" % grown, 12, GROW))
+	return row
+
+
+func _panel(color: Color) -> PanelContainer:
+	var panel := PanelContainer.new()
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.18, 0.18, 0.21)
+	style.set_corner_radius_all(10)
+	style.set_border_width_all(2)
+	style.border_color = color.darkened(0.2)
+	style.content_margin_left = 12
+	style.content_margin_right = 12
+	style.content_margin_top = 8
+	style.content_margin_bottom = 10
+	panel.add_theme_stylebox_override("panel", style)
+	return panel
+
+
+func _label(text: String, font_size: int, color: Color) -> Label:
+	var label := Label.new()
+	label.text = text
+	label.add_theme_font_size_override("font_size", font_size)
+	label.add_theme_color_override("font_color", color)
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return label

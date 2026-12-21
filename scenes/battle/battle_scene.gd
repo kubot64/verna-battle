@@ -32,7 +32,7 @@ const DELAYS := {
 const AWAKEN_COLOR := Color(1.0, 0.84, 0.3)
 const RESONANCE_COLOR := Color(0.4, 0.95, 1.0)
 ## 初めて共鳴したときの、帯を出してから2人目が飛びこむまでの時間
-const RESONANCE_FIRST_HOLD := 1.05
+const RESONANCE_FIRST_HOLD := 0.8
 ## ボタンの最小の大きさ（画面の基準は幅400）
 const BUTTON_MIN_SIZE := Vector2(110, 56)
 const CHAIN_SHORT := {"starter": "始動", "relay": "中継", "finisher": "締め", "none": ""}
@@ -1024,7 +1024,7 @@ func _run_turn() -> void:
 			var shown := _combo_hits >= 2
 			_hide_combo()
 			if shown:
-				await get_tree().create_timer(0.75).timeout
+				await get_tree().create_timer(0.55).timeout
 	_clear_targets()
 	_hide_combo()
 
@@ -1120,13 +1120,14 @@ func _delay_for(ev: Dictionary, link_soon: bool = false) -> float:
 			# 「連携！」の帯を読ませてから、1人目が飛びこむ
 			base = RESONANCE_FIRST_HOLD
 		"resonance":
-			# 次の人への受け渡し
-			base = 0.36
+			# 次の人への受け渡し。受け渡しの光と飛びこみを重ねて畳みかける
+			base = 0.1
 		"damage":
 			if link_soon:
-				base = 0.18
+				base = 0.08
 	if ev["type"] == "damage":
-		base += _hitstop(_intensity(ev)) * float(_hit.get("stop", 1.0))
+		# 共鳴の途中は当たりの止まりも半分にして、続けざまに当てる
+		base += _hitstop(_intensity(ev)) * float(_hit.get("stop", 1.0)) * (0.5 if link_soon else 1.0)
 	return base
 
 
@@ -1226,7 +1227,7 @@ func _show_event(ev: Dictionary) -> void:
 			_dim_outside_chain(uids)
 			# 加わる技の名前を組み合わせた共鳴の技名（例: 拳打ち＋踏み込み斬り → 拳斬り）
 			_combo_name = ComboName.make(ev["skill_names"], GameData.data.rules.get("combo_parts", {}))
-			_cut_in("共鳴！ " + _combo_name, "→".join(PackedStringArray(ev["actor_names"])), RESONANCE_COLOR, 0.6)
+			_cut_in("共鳴！ " + _combo_name, "→".join(PackedStringArray(ev["actor_names"])), RESONANCE_COLOR, 0.42)
 			_flash(RESONANCE_COLOR, 0.35, 0.25)
 			Sfx.play("chime")
 			_log_line("[color=#%s]◆ 共鳴「%s」: %s[/color]" % [
