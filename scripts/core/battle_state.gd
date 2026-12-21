@@ -192,6 +192,10 @@ func resolve_turn(party_commands: Array) -> Array:
 					times = int(e.gimmick["covered_actions"])
 				for _i in times:
 					list.append(_choose_enemy_command(e))
+				# 1人への連続攻撃（focus）: そのターンは全部同じ味方を狙う
+				if e.gimmick.get("focus", false) and list.size() > 1:
+					for c in list:
+						c["target"] = list[0]["target"]
 			commands[e.uid] = list
 
 	var spread: float = float(_data.rules.get("speed_spread", 0.2))
