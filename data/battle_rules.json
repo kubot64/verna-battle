@@ -13,6 +13,7 @@
   "resonance_power": 1.2,
   "resonance_break_on_enemy": false,
   "ki_regen_per_turn": 1,
+  "ki_gain_on_attack": 1,
   "growth_hp_chance": 0.5,
   "growth_hp_min": 2,
   "growth_hp_max": 4,

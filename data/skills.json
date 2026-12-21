@@ -1,5 +1,5 @@
 [
-  {"id": "attack", "name": "攻撃", "family": "none", "power": 10, "cost": 0, "target": "single", "chain": "relay", "desc": "武器でふつうに攻撃する。気力を使わないので毎ターン出せる。使い続けると、武器に合った技を閃くことがある。"},
+  {"id": "attack", "name": "攻撃", "family": "none", "power": 10, "cost": 0, "target": "single", "chain": "relay", "desc": "武器でふつうに攻撃する。気力を使わず、逆に気力が1たまるので、強い技へつなげられる。使い続けると、武器に合った技を閃くことがある。"},
   {"id": "step_slash", "name": "踏み込み斬り", "family": "sword", "power": 16, "cost": 2, "target": "single", "chain": "starter", "desc": "一歩踏み込んで斬る。共鳴の最初の一撃に向く。", "hit": {"style": "slash", "color": "#bfe6ff", "pitch": 1.0, "count": 1}},
   {"id": "palm_strike", "name": "掌底", "family": "martial", "power": 14, "cost": 1, "target": "single", "chain": "relay", "desc": "手のひらで打つ。軽い技で、共鳴の途中に入れやすい。", "hit": {"style": "strike", "color": "#ffc060", "pitch": 1.1}},
   {"id": "first_aid", "name": "手当て", "family": "none", "power": 0, "cost": 3, "target": "ally", "chain": "none", "heal": 12, "heal_ratio": 0.24, "desc": "味方1人の傷を手当てして、HPを12＋最大HPの24%ほど回復する。使うほど上手になり、回復が増える（最大＋20）。行動は使うが、共鳴はそこで途切れる。"},

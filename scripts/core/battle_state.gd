@@ -285,6 +285,9 @@ func _execute(cmd: Dictionary, events: Array) -> void:
 		if actor.ki < skill.cost:
 			skill = _data.skills.get("attack")
 		actor.ki -= skill.cost
+		# 攻撃は気力を使わず、逆に気力をためる（強い技へつなぐため）
+		if skill.id == "attack":
+			actor.ki = mini(actor.ki + int(_data.rules.get("ki_gain_on_attack", 1)), actor.max_ki)
 
 	# 回復の技
 	if skill.target == "ally":

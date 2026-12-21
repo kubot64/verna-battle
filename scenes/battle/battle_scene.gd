@@ -822,6 +822,9 @@ func _add_skill_button(member, skill_id: String, last_choice: String) -> void:
 		sub = "回復 約%d　気力%d" % [battle.heal_amount(member, skill, member), skill.cost]
 	elif skill.target == "all":
 		sub = "威力%d　気力%d　全体" % [skill.power, skill.cost]
+	elif skill_id == "attack":
+		# 攻撃は気力を使わず、ためる
+		sub = "威力%d　気力+%d　%s" % [skill.power, int(GameData.data.rules.get("ki_gain_on_attack", 1)), CHAIN_SHORT.get(skill.chain, "")]
 	else:
 		sub = "威力%d　気力%d　%s" % [skill.power, skill.cost, CHAIN_SHORT.get(skill.chain, "")]
 	if not usable:
