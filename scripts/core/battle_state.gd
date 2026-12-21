@@ -26,7 +26,9 @@ extends RefCounted
 ##   防御で減った damage には "guarded": "guard" が付く。
 ## ボスの仕掛け:
 ##   {"type": "blocked", "target": 隠れた敵の uid, "target_name", "cover": 当たった物の uid, "cover_name"}（木箱に阻まれ、木箱に当たる）
-##   {"type": "telegraph", "actor": uid, "actor_name", "skill": id, "skill_name", "text": 予告の文}（次のターンに大技が来る）
+##   {"type": "telegraph", "actor": uid, "actor_name", "skill": id, "skill_name", "target": 狙う味方の uid（全体なら ""）, "text": 予告の文}（次のターンに大技が来る）
+##   {"type": "fog_warn", "actor": uid, "text"}（次のターンは霧。こちらの攻撃がその敵に外れやすい）
+##   {"type": "fog_end", "actor": uid, "text"}（霧が晴れた）
 ##   {"type": "enrage", "actor": uid, "actor_name", "text"}（HPが半分を切って、狙い方が変わった）
 ##   {"type": "telegraph_fail", "actor": uid, "actor_name", "text"}（予告した大技が使えなくなった。木箱を全部壊したなど）
 
@@ -69,7 +71,7 @@ var _hits_taken: Dictionary = {}
 var _last_attacker: Dictionary = {}
 ## このターンに守りを構えた味方の uid -> {"skill", "kind", "mult", "nullify", "dodge", "counter"}
 var _defending: Dictionary = {}
-## 予告した大技（敵の uid -> 技のID）。次のターンはその技だけを使う
+## 予告した大技（敵の uid -> {"skill": 技のID, "target": 狙う味方の uid（全体なら ""）}）。次のターンはその技だけを使う
 var telegraph: Dictionary = {}
 ## 煙幕に隠れている味方の uid -> {"turns": 残りターン, "hide": 狙われにくさ, "evade": 攻撃が外れる率}
 var smoke: Dictionary = {}
@@ -177,7 +179,11 @@ func resolve_turn(party_commands: Array) -> Array:
 			var list: Array = []
 			if telegraph.has(e.uid):
 				# 予告した大技は、そのターンそれだけを使う
-				list.append({"actor": e, "skill": telegraph[e.uid], "target": null, "telegraphed": true})
+				var planned: Dictionary = telegraph[e.uid]
+				var aim = _find_member(str(planned.get("target", "")))
+				if aim == null or not aim.is_alive():
+					aim = _enemy_target(e)
+				list.append({"actor": e, "skill": planned["skill"], "target": aim, "telegraphed": true})
 				telegraph.erase(e.uid)
 			else:
 				# 木箱の陰に隠れている間は、動きが少ない（covered_actions）
@@ -236,6 +242,7 @@ func resolve_turn(party_commands: Array) -> Array:
 				smoke.erase(uid)
 				events.append({"type": "smoke_end", "target": uid})
 		_plan_telegraphs(events)
+		_plan_fog(events)
 		events.append({"type": "ki_regen"})
 	return events
 
@@ -308,8 +315,22 @@ func auto_party_commands() -> Array:
 			items_left["salve"] = int(items_left["salve"]) - 1
 			result.append({"actor": m, "item": "salve", "target": hurt})
 			continue
-		# 大技の予告が出ていたら、たいてい防御する
-		if not telegraph.is_empty() and m.skills.has("guard") and _rng.randf() < 0.8:
+		# 大技の予告が出ていたら、たいてい守る（全体なら全員、1人なら狙われた者だけ。守りの技が使えればそれを）
+		var aimed := false
+		for e_uid in telegraph:
+			var aim_uid: String = str(telegraph[e_uid].get("target", ""))
+			if aim_uid == "" or aim_uid == m.uid:
+				aimed = true
+		if aimed and _rng.randf() < 0.8:
+			var own: Array = m.skills.filter(func(s): return can_use(m, s) and s != "guard" and _data.skills[s].defend.get("kind", "") in ["parry", "stance"])
+			var only_one := false
+			for e_uid in telegraph:
+				if str(telegraph[e_uid].get("target", "")) == m.uid:
+					only_one = true
+			result.append({"actor": m, "skill": own[0] if (only_one and not own.is_empty()) else "guard", "target": null})
+			continue
+		# 霧のターンは、半分くらい守りに回す
+		if not fogged_next().is_empty() and _rng.randf() < 0.5:
 			result.append({"actor": m, "skill": "guard", "target": null})
 			continue
 		# 守りの技は、自分のHPが4割を切ったときに半分の確率で使う（煙幕は誰かが弱っているとき）
@@ -523,6 +544,10 @@ func _heal(target, base: int, events: Array) -> void:
 ## 1体にダメージを与え、出来事を足す
 func _hit(actor, skill, target, power: int, linked: bool, events: Array) -> void:
 	var guarded := ""
+	# 霧に隠れた敵には、こちらの攻撃が外れやすい
+	if actor.side == Battler.SIDE_PARTY and _fog_on(target, turn) and _rng.randf() < float(target.gimmick["fog"].get("miss", 0.5)):
+		events.append({"type": "miss", "target": target.uid, "target_name": target.name, "attacker": actor.uid, "fog": true})
+		return
 	# 煙幕に隠れた味方には、敵の攻撃が外れやすい（全体攻撃も1人ずつ）
 	if actor.side == Battler.SIDE_ENEMY and smoke.has(target.uid) and _rng.randf() < float(smoke[target.uid]["evade"]):
 		events.append({"type": "miss", "target": target.uid, "target_name": target.name, "attacker": actor.uid})
@@ -728,9 +753,59 @@ func _plan_telegraphs(events: Array) -> void:
 		var skill = _data.skills.get(str(t.get("skill", "")))
 		if skill == null:
 			continue
-		telegraph[e.uid] = skill.id
+		# 1人を狙う大技は、ここで狙う味方を決めて知らせる
+		var aim_uid := ""
+		var aim_name := ""
+		if bool(t.get("single", false)):
+			var aim = _enemy_target(e)
+			if aim == null:
+				continue
+			aim_uid = aim.uid
+			aim_name = aim.name
+		telegraph[e.uid] = {"skill": skill.id, "target": aim_uid}
 		events.append({"type": "telegraph", "actor": e.uid, "actor_name": e.name,
-			"skill": skill.id, "skill_name": skill.name, "text": str(t.get("warn", ""))})
+			"skill": skill.id, "skill_name": skill.name, "target": aim_uid,
+			"text": str(t.get("warn", "")).replace("{target}", aim_name)})
+
+
+## 予告の説明（技を選ぶ画面に出す）。[{"actor", "skill", "target", "hint"}]
+func telegraph_notes() -> Array:
+	var notes: Array = []
+	for e in enemies:
+		if not e.is_alive() or not telegraph.has(e.uid):
+			continue
+		var planned: Dictionary = telegraph[e.uid]
+		var aim = _find_member(str(planned.get("target", "")))
+		var hint: String = str(e.gimmick.get("telegraph", {}).get("hint", ""))
+		notes.append({"actor": e, "skill": _data.skills.get(planned["skill"]), "target": aim,
+			"hint": hint.replace("{target}", aim.name if aim != null else "")})
+	return notes
+
+
+## その敵が、そのターンに霧に隠れているか
+func _fog_on(e, at_turn: int) -> bool:
+	if not e.is_alive() or not e.gimmick.has("fog"):
+		return false
+	var f: Dictionary = e.gimmick["fog"]
+	var first: int = int(f.get("first", 2))
+	var every: int = maxi(int(f.get("every", 3)), 1)
+	return at_turn >= first and (at_turn - first) % every == 0
+
+
+## 次のターン（いま選んでいるターン）に霧に隠れる敵
+func fogged_next() -> Array:
+	return enemies.filter(func(e): return _fog_on(e, turn + 1))
+
+
+## ターンの終わりに、霧が晴れたことと、次のターンの霧を知らせる
+func _plan_fog(events: Array) -> void:
+	for e in enemies:
+		if not e.gimmick.has("fog"):
+			continue
+		if _fog_on(e, turn):
+			events.append({"type": "fog_end", "actor": e.uid, "text": str(e.gimmick["fog"].get("end", ""))})
+		if _fog_on(e, turn + 1):
+			events.append({"type": "fog_warn", "actor": e.uid, "text": str(e.gimmick["fog"].get("warn", ""))})
 
 
 func _telegraph_needs_cover(e) -> bool:

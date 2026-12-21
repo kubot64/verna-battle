@@ -19,6 +19,7 @@
   {"id": "hook_strike", "name": "鉤縄打ち", "family": "none", "power": 22, "cost": 0, "target": "single", "chain": "none", "desc": "鉤の付いた縄を振り回して叩きつける。", "hit": {"style": "strike", "color": "#c0c8d8", "pitch": 0.85}},
   {"id": "volley", "name": "一斉射撃", "family": "none", "power": 12, "cost": 0, "target": "all", "chain": "none", "desc": "手下に号令して一斉に撃たせる。味方全員に当たる。", "hit": {"style": "shot", "color": "#ffb060", "pitch": 0.9, "count": 2}},
   {"id": "crate_throw", "name": "木箱投げ", "family": "none", "power": 26, "cost": 0, "target": "all", "chain": "none", "desc": "積んだ木箱を担ぎ上げ、味方全員に投げつける。前のターンに予告がある。", "hit": {"style": "blunt", "color": "#c8a070", "pitch": 0.75, "count": 2, "scale": 1.3}},
+  {"id": "beam_strike", "name": "灯の一閃", "family": "none", "power": 42, "cost": 0, "target": "single", "chain": "none", "desc": "灯台の光を一本に束ね、照らした者を撃ち抜く。前のターンに予告がある。", "hit": {"style": "shot", "color": "#fff6c0", "pitch": 0.6, "count": 3, "scale": 1.5, "beam": true}},
   {"id": "crush", "name": "叩きつけ", "family": "none", "power": 24, "cost": 0, "target": "single", "chain": "none", "desc": "力まかせに叩きつける重い一撃。", "hit": {"style": "blunt", "color": "#ff9050", "pitch": 0.7, "scale": 1.4}},
 
   {"id": "screech", "name": "超音波", "family": "none", "power": 7, "cost": 0, "target": "all", "chain": "none", "desc": "耳を裂く甲高い声。味方全員に当たる。", "hit": {"style": "shot", "color": "#c8d8ff", "pitch": 1.5, "count": 2}},

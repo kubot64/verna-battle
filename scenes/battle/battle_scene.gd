@@ -36,6 +36,8 @@ const DELAYS := {
 	"telegraph": 1.4,
 	"enrage": 1.2,
 	"telegraph_fail": 0.6,
+	"fog_warn": 0.9,
+	"fog_end": 0.3,
 }
 const AWAKEN_COLOR := Color(1.0, 0.84, 0.3)
 const RESONANCE_COLOR := Color(0.4, 0.95, 1.0)
@@ -1121,13 +1123,14 @@ func _refresh_info() -> void:
 	var data = GameData.data
 	var target = _target_of(member)
 	var lines: Array[String] = []
-	# 大技の予告が出ているときは、いちばん上に
-	for uid in battle.telegraph:
-		for e in battle.enemies:
-			if e.uid == uid and e.is_alive():
-				var sk = data.skills.get(battle.telegraph[uid])
-				lines.append("[color=#%s]▲ %s が%sを狙っている（全員に当たる）。防御で耐えよう[/color]" % [
-					WARN_COLOR.to_html(false), e.name, sk.name if sk != null else "大技"])
+	# 大技の予告や霧が出ているときは、いちばん上に
+	for note in battle.telegraph_notes():
+		var sk = note["skill"]
+		lines.append("[color=#%s]▲ 次は%sの%sが来る。%s[/color]" % [
+			WARN_COLOR.to_html(false), note["actor"].name, sk.name if sk != null else "大技", note["hint"]])
+	for e in battle.fogged_next():
+		lines.append("[color=#%s]▲ 霧で%sが見えにくい。このターン、攻撃は半分ほど外れる[/color]" % [
+			WARN_COLOR.to_html(false), e.name])
 	var target_name: String = target.name if target != null else "-"
 	if target != null and battle.is_covered(target):
 		target_name += "（木箱の陰。先に木箱に当たる）"
@@ -1307,6 +1310,8 @@ func _show_event(ev: Dictionary) -> void:
 		"action":
 			if _warn_marks.has(ev["actor"]):
 				_clear_warn(ev["actor"])
+				if typeof(ev["target"]) == TYPE_STRING:
+					_clear_warn(ev["target"])
 			if ev.has("ki") and _views.has(ev["actor"]):
 				_views[ev["actor"]].set_ki(ev["ki"])
 			_clear_targets()
@@ -1375,8 +1380,14 @@ func _show_event(ev: Dictionary) -> void:
 				_mark_guard(ev["actor"], ev["skill_name"])
 				_log_line("[color=#%s]%s は %s[/color]" % [GUARD_COLOR.to_html(false), ev["actor_name"], ev["skill_name"]])
 		"miss":
-			# 煙幕に隠れた味方への攻撃が外れた
 			var mview = _views[ev["target"]]
+			if ev.get("fog", false):
+				# 霧に隠れた敵への攻撃が外れた
+				_pop_text(mview, "霧で外れた", Color(0.8, 0.85, 0.9))
+				Sfx.play("swing", 1.4, -6.0)
+				_log_line("　霧で見失い、%s への攻撃は外れた" % ev["target_name"])
+				return
+			# 煙幕に隠れた味方への攻撃が外れた
 			_pop_text(mview, "かわした", GUARD_COLOR)
 			create_tween().tween_property(mview, "knock", 0.0, 0.3).from(-10.0)
 			Sfx.play("swing", 1.4, -6.0)
@@ -1408,7 +1419,23 @@ func _show_event(ev: Dictionary) -> void:
 			_cut_in("予告！ " + ev["skill_name"], ev["text"], WARN_COLOR, 1.1)
 			Sfx.play("charge", 0.8, -2.0)
 			_mark_warn(ev["actor"], ev["skill_name"])
+			if str(ev.get("target", "")) != "" and _views.has(ev["target"]):
+				# 照らされた味方にも印を出す
+				_mark_warn(ev["target"], "狙われている")
+				var aimed_view = _views[ev["target"]]
+				aimed_view.glow_color = WARN_COLOR
+				create_tween().tween_property(aimed_view, "glow", 0.0, 1.2).from(1.0)
 			_log_line("[color=#%s]▲ %s[/color]" % [WARN_COLOR.to_html(false), ev["text"]])
+		"fog_warn":
+			# 次のターンは霧: 敵の姿を薄くする
+			if _views.has(ev["actor"]):
+				create_tween().tween_property(_views[ev["actor"]], "self_modulate:a", 0.25, 0.6)
+			_flash(Color(0.8, 0.85, 0.9), 0.25, 0.6)
+			_log_line("[color=#%s]▲ %s[/color]" % [WARN_COLOR.to_html(false), ev["text"]])
+		"fog_end":
+			if _views.has(ev["actor"]):
+				create_tween().tween_property(_views[ev["actor"]], "self_modulate:a", 1.0, 0.4)
+			_log_line("　%s" % ev["text"])
 		"telegraph_fail":
 			_clear_warn(ev["actor"])
 			_log_line("[color=#%s]　%s[/color]" % [GUARD_COLOR.to_html(false), ev["text"]])
