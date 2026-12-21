@@ -86,9 +86,16 @@ func _member_panel(m) -> PanelContainer:
 
 	var top := HBoxContainer.new()
 	box.add_child(top)
+	top.add_theme_constant_override("separation", 10)
 	var name_label := _label(m.name, 20, m.color.lightened(0.25))
-	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top.add_child(name_label)
+	if m.title != "":
+		var title_label := _label(m.title, 14, Color(1, 1, 1, 0.85))
+		title_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		title_label.size_flags_vertical = Control.SIZE_SHRINK_END
+		top.add_child(title_label)
+	else:
+		name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top.add_child(_label("武器: %s（攻撃力 %d）" % [FAMILY_NAMES.get(m.weapon_family, "?"), m.weapon_atk], 13, Color(1, 1, 1, 0.75)))
 	if m.profile != "":
 		var prof := _label(m.profile, 12, Color(1, 1, 1, 0.6))

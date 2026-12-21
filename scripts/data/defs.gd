@@ -52,6 +52,7 @@ class UnitDef:
 	var weapon_family: String
 	## 味方の生い立ち（ステータス画面に出す1行）
 	var profile: String = ""
+	var title: String = ""  # ステータスに出す肩書き（職業と武器）
 	## 強さの格。開眼のしやすさを決める（格上の敵ほど閃きやすい）
 	var rank: int
 	## 画面での形（circle / triangle / diamond / square / hexagon / star）と色
@@ -79,6 +80,7 @@ class UnitDef:
 		u.weapon_atk = int(d.get("weapon_atk", 0))
 		u.weapon_family = str(d.get("weapon_family", ""))
 		u.profile = str(d.get("profile", ""))
+		u.title = str(d.get("title", ""))
 		u.rank = int(d.get("rank", 1))
 		u.shape = str(d.get("shape", "circle"))
 		u.target_rule = str(d.get("target_rule", "random"))
