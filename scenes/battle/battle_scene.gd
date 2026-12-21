@@ -35,6 +35,7 @@ const DELAYS := {
 	"blocked": 0.35,
 	"telegraph": 1.4,
 	"enrage": 1.2,
+	"telegraph_fail": 0.6,
 }
 const AWAKEN_COLOR := Color(1.0, 0.84, 0.3)
 const RESONANCE_COLOR := Color(0.4, 0.95, 1.0)
@@ -1408,6 +1409,9 @@ func _show_event(ev: Dictionary) -> void:
 			Sfx.play("charge", 0.8, -2.0)
 			_mark_warn(ev["actor"], ev["skill_name"])
 			_log_line("[color=#%s]▲ %s[/color]" % [WARN_COLOR.to_html(false), ev["text"]])
+		"telegraph_fail":
+			_clear_warn(ev["actor"])
+			_log_line("[color=#%s]　%s[/color]" % [GUARD_COLOR.to_html(false), ev["text"]])
 		"enrage":
 			var eview = _views[ev["actor"]]
 			eview.glow_color = Color(1.0, 0.35, 0.3)

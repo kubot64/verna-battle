@@ -28,6 +28,7 @@ extends RefCounted
 ##   {"type": "blocked", "target": 隠れた敵の uid, "target_name", "cover": 当たった物の uid, "cover_name"}（木箱に阻まれ、木箱に当たる）
 ##   {"type": "telegraph", "actor": uid, "actor_name", "skill": id, "skill_name", "text": 予告の文}（次のターンに大技が来る）
 ##   {"type": "enrage", "actor": uid, "actor_name", "text"}（HPが半分を切って、狙い方が変わった）
+##   {"type": "telegraph_fail", "actor": uid, "actor_name", "text"}（予告した大技が使えなくなった。木箱を全部壊したなど）
 
 const Battler = preload("res://scripts/core/battler.gd")
 const TurnOrder = preload("res://scripts/core/turn_order.gd")
@@ -176,7 +177,7 @@ func resolve_turn(party_commands: Array) -> Array:
 			var list: Array = []
 			if telegraph.has(e.uid):
 				# 予告した大技は、そのターンそれだけを使う
-				list.append({"actor": e, "skill": telegraph[e.uid], "target": null})
+				list.append({"actor": e, "skill": telegraph[e.uid], "target": null, "telegraphed": true})
 				telegraph.erase(e.uid)
 			else:
 				# 木箱の陰に隠れている間は、動きが少ない（covered_actions）
@@ -361,6 +362,11 @@ func _make_battler(unit_def, uid: String, side: int, display_name: String):
 
 func _execute(cmd: Dictionary, events: Array) -> void:
 	var actor = cmd["actor"]
+	# 木箱投げのように木箱が要る大技は、木箱が全部壊れていたら使えない。いつもの行動にする
+	if cmd.get("telegraphed", false) and _telegraph_needs_cover(actor) and _cover_of(actor) == null:
+		events.append({"type": "telegraph_fail", "actor": actor.uid, "actor_name": actor.name,
+			"text": str(actor.gimmick["telegraph"].get("fail", ""))})
+		cmd = _choose_enemy_command(actor)
 	if cmd.has("item"):
 		if _use_item(actor, str(cmd["item"]), cmd.get("target"), events):
 			return
@@ -716,12 +722,19 @@ func _plan_telegraphs(events: Array) -> void:
 		var every: int = maxi(int(t.get("every", 3)), 1)
 		if turn < first or (turn - first) % every != 0:
 			continue
+		# 木箱が要る大技は、木箱が全部壊れたらもう予告しない
+		if _telegraph_needs_cover(e) and _cover_of(e) == null:
+			continue
 		var skill = _data.skills.get(str(t.get("skill", "")))
 		if skill == null:
 			continue
 		telegraph[e.uid] = skill.id
 		events.append({"type": "telegraph", "actor": e.uid, "actor_name": e.name,
 			"skill": skill.id, "skill_name": skill.name, "text": str(t.get("warn", ""))})
+
+
+func _telegraph_needs_cover(e) -> bool:
+	return e.gimmick.has("telegraph") and bool(e.gimmick["telegraph"].get("needs_cover", false))
 
 
 func _find_member(uid: String):
