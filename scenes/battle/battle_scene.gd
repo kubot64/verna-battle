@@ -40,10 +40,10 @@ const INFO_COLOR := Color(0.55, 0.85, 1.0)
 const GROWTH_COLOR := Color(0.55, 1.0, 0.55)
 const HEAL_COLOR := Color(0.5, 1.0, 0.65)
 ## 技のボタンの大きさ（2列に並べる）と、味方を選ぶボタンの大きさ（3列）
-const SKILL_BUTTON_SIZE := Vector2(184, 54)
-const ALLY_BUTTON_SIZE := Vector2(118, 54)
+const SKILL_BUTTON_SIZE := Vector2(180, 54)
+const ALLY_BUTTON_SIZE := Vector2(117, 54)
 ## 「前回と同じ」「戻る」の段（技より少し低い）
-const TOOL_BUTTON_SIZE := Vector2(184, 42)
+const TOOL_BUTTON_SIZE := Vector2(180, 42)
 ## 大ダメージの色。相手の最大HPの BIG_HIT_RATIO 以上を削ったら大ダメージとして強調する
 const BIG_HIT_COLOR := Color(1.0, 0.62, 0.2)
 const BIG_HIT_RATIO := 0.3
@@ -88,7 +88,10 @@ var _party_row: HBoxContainer
 var _prompt: Label
 var _info: RichTextLabel
 var _command_box: HFlowContainer
+var _command_scroll: ScrollContainer
 var _log: RichTextLabel
+var _log_scroll: ScrollContainer
+var _log_follow := true
 var _banner: Label
 var _lines: TargetLines
 ## 画面全体を揺らすときに動かす入れ物、画面全体を光らせる板、共鳴の連続ヒットの表示
@@ -217,16 +220,42 @@ func _build_ui() -> void:
 	_command_box.alignment = FlowContainer.ALIGNMENT_BEGIN
 	_command_box.add_theme_constant_override("h_separation", 8)
 	_command_box.add_theme_constant_override("v_separation", 8)
-	# 技のボタンが増えても戦闘の画面が上下に動かないよう、4段ぶんの高さを取っておく
-	_command_box.custom_minimum_size = Vector2(0, SKILL_BUTTON_SIZE.y * 4 + 8 * 3)
-	root.add_child(_command_box)
+	_command_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	# 技のボタンの欄。入りきらないときは指でなぞって（ホイールでも）上下に動かす。
+	# 高さは画面の高さで決まり、ターンごとには変わらない（背の高いiPhoneで4段ほど、
+	# Safariのバーが出ている低い画面でも2段半は見える）
+	_command_scroll = ScrollContainer.new()
+	_command_scroll.custom_minimum_size = Vector2(0, SKILL_BUTTON_SIZE.y * 2.5 + 8 * 2)
+	_command_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_command_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	# 細いバーの幅をいつも空けておき、ボタンの並びが変わらないようにする（ボタンは2つで幅いっぱい）
+	_command_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_RESERVE
+	# 上や下に続きがあるときは、その端に影を出す
+	_command_scroll.scroll_hint_mode = ScrollContainer.SCROLL_HINT_MODE_TOP_AND_BOTTOM
+	_command_scroll.follow_focus = true
+	root.add_child(_command_scroll)
+	_command_scroll.add_child(_command_box)
 
+	# 戦闘の記録。RichTextLabel は指のなぞりでは動かないので、ScrollContainer に入れる。
+	# いちばん下を見ているときだけ新しい行に付いていき、さかのぼって読んでいる間は動かさない
+	_log_scroll = ScrollContainer.new()
+	_log_scroll.custom_minimum_size = Vector2(0, 84)
+	_log_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	root.add_child(_log_scroll)
 	_log = RichTextLabel.new()
-	_log.custom_minimum_size = Vector2(0, 84)
-	_log.scroll_following = true
+	_log.fit_content = true
+	_log.scroll_active = false
 	_log.bbcode_enabled = true
+	_log.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_log.mouse_filter = Control.MOUSE_FILTER_PASS
 	_log.add_theme_font_size_override("normal_font_size", 14)
-	root.add_child(_log)
+	_log_scroll.add_child(_log)
+	var log_bar := _log_scroll.get_v_scroll_bar()
+	log_bar.changed.connect(func():
+		if _log_follow:
+			_log_scroll.scroll_vertical = int(log_bar.max_value))
+	log_bar.value_changed.connect(func(value: float):
+		_log_follow = value >= log_bar.max_value - log_bar.page - 4)
 
 	# 誰が誰を狙っているかの線（味方と敵の図形の上に重ねる）
 	_lines = TargetLines.new()
@@ -327,6 +356,8 @@ func _add_button(text: String, on_pressed: Callable, font_size: int = 18, enable
 	button.text = text
 	# 指で押しやすい大きさにする（高さ48以上）
 	button.custom_minimum_size = BUTTON_MIN_SIZE
+	# 押せるまま、なぞりは技の欄のスクロールまで届かせる（なぞり始めると押したことにはならない）
+	button.mouse_filter = Control.MOUSE_FILTER_PASS
 	button.add_theme_font_size_override("font_size", font_size)
 	button.disabled = not enabled
 	button.pressed.connect(on_pressed)
@@ -342,6 +373,9 @@ func _set_info(bbcode: String) -> void:
 func _clear_buttons() -> void:
 	for child in _command_box.get_children():
 		child.queue_free()
+	# 次の味方の技は、いちばん上から見せる
+	if _command_scroll != null:
+		_command_scroll.scroll_vertical = 0
 
 
 func _log_line(text: String) -> void:
@@ -864,6 +898,7 @@ func _can_awaken_from(member, skill_id: String) -> bool:
 func _add_menu_button(title: String, sub: String, on_pressed: Callable, enabled: bool, min_size: Vector2, accent: Variant = null) -> void:
 	var button := Button.new()
 	button.custom_minimum_size = min_size
+	button.mouse_filter = Control.MOUSE_FILTER_PASS
 	button.disabled = not enabled
 	button.pressed.connect(on_pressed)
 	if accent != null:

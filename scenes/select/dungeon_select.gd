@@ -26,10 +26,19 @@ func _ready() -> void:
 	for side in ["left", "right", "top", "bottom"]:
 		margin.add_theme_constant_override("margin_" + side, 14)
 	add_child(margin)
+	# 低い画面でも下まで見られるよう、指でなぞって上下に動かせるようにする。
+	# 中身が短いときは画面の高さまで伸ばし、「記録を消す」と版をいちばん下に置く
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
+	scroll.scroll_hint_mode = ScrollContainer.SCROLL_HINT_MODE_TOP_AND_BOTTOM
+	margin.add_theme_constant_override("margin_top", 30)
+	margin.add_child(scroll)
 	var root := VBoxContainer.new()
 	root.add_theme_constant_override("separation", 12)
-	margin.add_theme_constant_override("margin_top", 30)
-	margin.add_child(root)
+	root.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(root)
+	scroll.resized.connect(func(): root.custom_minimum_size.y = scroll.size.y)
 
 	var toggles := preload("res://scenes/common/sound_toggles.gd").new()
 	toggles.position = Vector2(4, 0)
@@ -72,6 +81,7 @@ func _ready() -> void:
 		var again := Button.new()
 		again.text = "スタッフロールをもう一度見る"
 		again.flat = true
+		again.mouse_filter = Control.MOUSE_FILTER_PASS
 		again.add_theme_font_size_override("font_size", 14)
 		again.pressed.connect(func(): show_credits.emit())
 		root.add_child(again)
@@ -83,6 +93,7 @@ func _ready() -> void:
 	root.add_child(bottom)
 	var reset := Button.new()
 	reset.flat = true
+	reset.mouse_filter = Control.MOUSE_FILTER_PASS
 	reset.text = "記録を消す"
 	reset.add_theme_font_size_override("font_size", 12)
 	reset.modulate = Color(1, 1, 1, 0.5)
@@ -110,6 +121,7 @@ func _continue_button() -> Button:
 	var run = RunState.dungeon
 	var button := Button.new()
 	button.custom_minimum_size = Vector2(0, 64)
+	button.mouse_filter = Control.MOUSE_FILTER_PASS
 	var style := StyleBoxFlat.new()
 	style.bg_color = Color(0.2, 0.32, 0.36)
 	style.set_corner_radius_all(10)
@@ -142,6 +154,7 @@ func _continue_button() -> Button:
 func _card(g) -> Button:
 	var button := Button.new()
 	button.custom_minimum_size = Vector2(0, CARD_HEIGHT)
+	button.mouse_filter = Control.MOUSE_FILTER_PASS
 	var style := StyleBoxFlat.new()
 	style.bg_color = g.bg.lightened(0.08)
 	style.set_corner_radius_all(10)
