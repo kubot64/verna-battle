@@ -32,6 +32,9 @@ const DELAYS := {
 	"miss": 0.4,
 	"parry": 0.4,
 	"smoke_end": 0.0,
+	"blocked": 0.35,
+	"telegraph": 1.4,
+	"enrage": 1.2,
 }
 const AWAKEN_COLOR := Color(1.0, 0.84, 0.3)
 const RESONANCE_COLOR := Color(0.4, 0.95, 1.0)
@@ -44,6 +47,7 @@ const INFO_COLOR := Color(0.55, 0.85, 1.0)
 const GROWTH_COLOR := Color(0.55, 1.0, 0.55)
 const HEAL_COLOR := Color(0.5, 1.0, 0.65)
 const GUARD_COLOR := Color(0.7, 0.8, 1.0)
+const WARN_COLOR := Color(1.0, 0.6, 0.35)
 ## 技のボタンの大きさ（2列に並べる）と、味方を選ぶボタンの大きさ（3列）
 const SKILL_BUTTON_SIZE := Vector2(180, 54)
 const ALLY_BUTTON_SIZE := Vector2(117, 54)
@@ -99,6 +103,8 @@ var _log_scroll: ScrollContainer
 var _log_follow := true
 ## 守りを構えている味方の uid -> 頭の上の印
 var _guard_marks: Dictionary = {}
+## 大技を予告した敵の uid -> 頭の上の印
+var _warn_marks: Dictionary = {}
 var _banner: Label
 var _lines: TargetLines
 ## 画面全体を揺らすときに動かす入れ物、画面全体を光らせる板、共鳴の連続ヒットの表示
@@ -153,7 +159,11 @@ func start(encounter_id: String, lap: int = 0, context: Dictionary = {}) -> void
 			continue
 		seen[e.def_id] = true
 		var def = GameData.data.enemies[e.def_id]
+		if e.is_prop():
+			continue
 		_log_line("　%s: %s" % [def.name, TARGET_RULE_TEXT.get(e.target_rule, "狙う相手は気まぐれ")])
+		if e.gimmick.has("cover"):
+			_log_line("[color=#%s]　%s は木箱の陰に隠れている。先に木箱を壊さないと当たらない[/color]" % [WARN_COLOR.to_html(false), def.name])
 	_begin_command_input()
 
 
@@ -723,6 +733,30 @@ func _mark_guard(uid: String, text: String) -> void:
 	_guard_marks[uid] = label
 
 
+## 大技を予告した敵の頭の上の印（その技を使うまで）
+func _mark_warn(uid: String, text: String) -> void:
+	_clear_warn(uid)
+	var view = _views[uid]
+	var label := Label.new()
+	label.text = "▲" + text
+	label.add_theme_font_size_override("font_size", 13)
+	label.add_theme_color_override("font_color", WARN_COLOR)
+	label.add_theme_color_override("font_outline_color", Color(0, 0, 0))
+	label.add_theme_constant_override("outline_size", 6)
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(label)
+	label.reset_size()
+	label.position = view.body_global_position() - global_position - Vector2(label.size.x / 2.0, 62)
+	_warn_marks[uid] = label
+
+
+func _clear_warn(uid: String) -> void:
+	if _warn_marks.has(uid):
+		if is_instance_valid(_warn_marks[uid]):
+			_warn_marks[uid].queue_free()
+		_warn_marks.erase(uid)
+
+
 func _clear_guard_marks() -> void:
 	for uid in _guard_marks:
 		if is_instance_valid(_guard_marks[uid]):
@@ -1086,7 +1120,16 @@ func _refresh_info() -> void:
 	var data = GameData.data
 	var target = _target_of(member)
 	var lines: Array[String] = []
+	# 大技の予告が出ているときは、いちばん上に
+	for uid in battle.telegraph:
+		for e in battle.enemies:
+			if e.uid == uid and e.is_alive():
+				var sk = data.skills.get(battle.telegraph[uid])
+				lines.append("[color=#%s]▲ %s が%sを狙っている（全員に当たる）。防御で耐えよう[/color]" % [
+					WARN_COLOR.to_html(false), e.name, sk.name if sk != null else "大技"])
 	var target_name: String = target.name if target != null else "-"
+	if target != null and battle.is_covered(target):
+		target_name += "（木箱の陰。先に木箱に当たる）"
 	if battle.alive(battle.enemies).size() > 1:
 		lines.append("%sの狙い: [b]%s[/b]（敵を押すと変わる）" % [member.name, target_name])
 	else:
@@ -1261,6 +1304,8 @@ func _show_event(ev: Dictionary) -> void:
 			_log_line("[color=#%s]★ %s は %s から %s を閃いた！[/color]" % [
 				AWAKEN_COLOR.to_html(false), ev["actor_name"], ev["from_name"], ev["skill_name"]])
 		"action":
+			if _warn_marks.has(ev["actor"]):
+				_clear_warn(ev["actor"])
 			if ev.has("ki") and _views.has(ev["actor"]):
 				_views[ev["actor"]].set_ki(ev["ki"])
 			_clear_targets()
@@ -1349,6 +1394,26 @@ func _show_event(ev: Dictionary) -> void:
 				_spawn_fx(pview.body_global_position() - global_position, "slash", Color(0.85, 0.95, 1.0), 0.6, 2, 0.3)
 				Sfx.play("chime", 1.3, -4.0)
 				_log_line("[color=#%s]　%s は攻撃を受け流した（無傷）[/color]" % [GUARD_COLOR.to_html(false), ev["target_name"]])
+		"blocked":
+			# 木箱に阻まれた: 隠れた敵の上に印を出し、攻撃は木箱へ
+			var bview = _views[ev["target"]]
+			_pop_text(bview, "木箱の陰", Color(0.85, 0.7, 0.5))
+			_log_line("　%s は木箱の陰にいる → %s に当たる" % [ev["target_name"], ev["cover_name"]])
+		"telegraph":
+			# 次のターンの大技の予告
+			var tview = _views[ev["actor"]]
+			tview.glow_color = WARN_COLOR
+			create_tween().tween_property(tview, "glow", 0.3, 0.8).from(1.2)
+			_cut_in("予告！ " + ev["skill_name"], ev["text"], WARN_COLOR, 1.1)
+			Sfx.play("charge", 0.8, -2.0)
+			_mark_warn(ev["actor"], ev["skill_name"])
+			_log_line("[color=#%s]▲ %s[/color]" % [WARN_COLOR.to_html(false), ev["text"]])
+		"enrage":
+			var eview = _views[ev["actor"]]
+			eview.glow_color = Color(1.0, 0.35, 0.3)
+			create_tween().tween_property(eview, "glow", 0.0, 1.0).from(1.3)
+			_show_banner("狙いが変わった！", Color(1.0, 0.45, 0.4))
+			_log_line("[color=#%s]▲ %s[/color]" % [WARN_COLOR.to_html(false), ev["text"]])
 		"smoke_end":
 			if _views.has(ev["target"]):
 				_log_line("　%s の煙幕が晴れた" % _views[ev["target"]].unit.name)
@@ -1409,6 +1474,8 @@ func _show_event(ev: Dictionary) -> void:
 				_views[m.uid].set_ki(m.ki)
 		"battle_end":
 			_clear_guard_marks()
+			for uid in _warn_marks.keys():
+				_clear_warn(uid)
 			_log_line("勝利！" if ev["outcome"] == "win" else "全滅した…")
 		"heal":
 			var heal_view = _views[ev["target"]]

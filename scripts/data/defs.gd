@@ -74,6 +74,9 @@ class UnitDef:
 	var skills: Array[String] = []
 	## 敵の行動の重み。[{"skill": id, "weight": 数}] の形
 	var ai: Array = []
+	## ボスの仕掛け（cover: 隠れる物の敵ID、telegraph: 予告つきの大技、half_target_rule: HPが半分を切ったあとの狙い方、
+	## prop: 動かない置き物で、倒さなくても勝てる）
+	var gimmick: Dictionary = {}
 
 	static func from_dict(d: Dictionary) -> UnitDef:
 		var u := UnitDef.new()
@@ -97,6 +100,7 @@ class UnitDef:
 		u.ai = d.get("ai", [])
 		u.actions = int(d.get("actions", 1))
 		u.size = float(d.get("size", 1.0))
+		u.gimmick = d.get("gimmick", {})
 		return u
 
 

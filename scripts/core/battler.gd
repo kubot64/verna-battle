@@ -33,6 +33,13 @@ var color: Color = Color(0.8, 0.8, 0.8)
 var skills: Array[String] = []
 ## 敵の行動の重み。[{"skill": id, "weight": 数}] の形
 var ai: Array = []
+## ボスの仕掛け（UnitDef.gimmick と同じ）
+var gimmick: Dictionary = {}
+
+
+## 動かない置き物（木箱など）。倒さなくても勝てる
+func is_prop() -> bool:
+	return gimmick.get("prop", false)
 
 
 func is_alive() -> bool:

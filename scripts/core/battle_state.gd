@@ -24,6 +24,10 @@ extends RefCounted
 ##   {"type": "miss", "target": uid, "target_name", "attacker": uid}（煙幕に隠れた味方への攻撃が外れた）
 ##   {"type": "smoke_end", "target": uid}（煙幕が切れた）
 ##   防御で減った damage には "guarded": "guard" が付く。
+## ボスの仕掛け:
+##   {"type": "blocked", "target": 隠れた敵の uid, "target_name", "cover": 当たった物の uid, "cover_name"}（木箱に阻まれ、木箱に当たる）
+##   {"type": "telegraph", "actor": uid, "actor_name", "skill": id, "skill_name", "text": 予告の文}（次のターンに大技が来る）
+##   {"type": "enrage", "actor": uid, "actor_name", "text"}（HPが半分を切って、狙い方が変わった）
 
 const Battler = preload("res://scripts/core/battler.gd")
 const TurnOrder = preload("res://scripts/core/turn_order.gd")
@@ -64,6 +68,8 @@ var _hits_taken: Dictionary = {}
 var _last_attacker: Dictionary = {}
 ## このターンに守りを構えた味方の uid -> {"skill", "kind", "mult", "nullify", "dodge", "counter"}
 var _defending: Dictionary = {}
+## 予告した大技（敵の uid -> 技のID）。次のターンはその技だけを使う
+var telegraph: Dictionary = {}
 ## 煙幕に隠れている味方の uid -> {"turns": 残りターン, "hide": 狙われにくさ, "evade": 攻撃が外れる率}
 var smoke: Dictionary = {}
 
@@ -87,6 +93,7 @@ func setup(encounter_id: String, lap: int = 0, carry_hp: bool = false, rest_heal
 	outcome = Outcome.ONGOING
 	_awakened.clear()
 	smoke.clear()
+	telegraph.clear()
 	_actions_used.clear()
 	_hits_taken.clear()
 	_last_attacker.clear()
@@ -165,10 +172,19 @@ func resolve_turn(party_commands: Array) -> Array:
 			continue
 		commands[c["actor"].uid] = [c]
 	for e in enemies:
-		if e.is_alive():
+		if e.is_alive() and e.actions > 0:
 			var list: Array = []
-			for _i in maxi(e.actions, 1):
-				list.append(_choose_enemy_command(e))
+			if telegraph.has(e.uid):
+				# 予告した大技は、そのターンそれだけを使う
+				list.append({"actor": e, "skill": telegraph[e.uid], "target": null})
+				telegraph.erase(e.uid)
+			else:
+				# 木箱の陰に隠れている間は、動きが少ない（covered_actions）
+				var times: int = e.actions
+				if e.gimmick.has("covered_actions") and _cover_of(e) != null:
+					times = int(e.gimmick["covered_actions"])
+				for _i in times:
+					list.append(_choose_enemy_command(e))
 			commands[e.uid] = list
 
 	var spread: float = float(_data.rules.get("speed_spread", 0.2))
@@ -218,6 +234,7 @@ func resolve_turn(party_commands: Array) -> Array:
 			if int(smoke[uid]["turns"]) <= 0 or member == null or not member.is_alive():
 				smoke.erase(uid)
 				events.append({"type": "smoke_end", "target": uid})
+		_plan_telegraphs(events)
 		events.append({"type": "ki_regen"})
 	return events
 
@@ -290,6 +307,10 @@ func auto_party_commands() -> Array:
 			items_left["salve"] = int(items_left["salve"]) - 1
 			result.append({"actor": m, "item": "salve", "target": hurt})
 			continue
+		# 大技の予告が出ていたら、たいてい防御する
+		if not telegraph.is_empty() and m.skills.has("guard") and _rng.randf() < 0.8:
+			result.append({"actor": m, "skill": "guard", "target": null})
+			continue
 		# 守りの技は、自分のHPが4割を切ったときに半分の確率で使う（煙幕は誰かが弱っているとき）
 		var own_ratio: float = float(m.hp) / m.max_hp
 		var defenses: Array = m.skills.filter(func(s): return can_use(m, s) and not _data.skills[s].defend.is_empty())
@@ -334,6 +355,7 @@ func _make_battler(unit_def, uid: String, side: int, display_name: String):
 	b.color = unit_def.color
 	b.skills.assign(unit_def.skills)
 	b.ai = unit_def.ai
+	b.gimmick = unit_def.gimmick
 	return b
 
 
@@ -369,6 +391,12 @@ func _execute(cmd: Dictionary, events: Array) -> void:
 		target = _random_alive(_opponents_of(actor))
 		if target == null:
 			return
+	# 木箱に隠れた敵は狙えない。代わりに木箱に当たる
+	if actor.side == Battler.SIDE_PARTY and skill.target != "all":
+		var cover = _cover_of(target)
+		if cover != null:
+			events.append({"type": "blocked", "target": target.uid, "target_name": target.name, "cover": cover.uid, "cover_name": cover.name})
+			target = cover
 
 	# 開眼: 味方が技を使うとき、派生した新しい技を閃くことがある
 	if actor.side == Battler.SIDE_PARTY and not _awakened.has(actor.uid):
@@ -392,7 +420,7 @@ func _execute(cmd: Dictionary, events: Array) -> void:
 
 	# 全体に当たる技
 	if skill.target == "all":
-		var targets: Array = alive(_opponents_of(actor))
+		var targets: Array = alive(_opponents_of(actor)).filter(func(t): return _cover_of(t) == null)
 		events.append({
 			"type": "action",
 			"actor": actor.uid, "actor_name": actor.name,
@@ -519,6 +547,7 @@ func _hit(actor, skill, target, power: int, linked: bool, events: Array) -> void
 		if not guard.is_empty() and float(guard["mult"]) < 1.0:
 			amount = maxi(1, roundi(amount * float(guard["mult"])))
 			guarded = str(guard["kind"])
+	var was_half_up: bool = target.hp * 2 >= target.max_hp
 	target.hp = maxi(0, target.hp - amount)
 	if target.side == Battler.SIDE_PARTY:
 		_hits_taken[target.uid] = int(_hits_taken.get(target.uid, 0)) + 1
@@ -528,6 +557,9 @@ func _hit(actor, skill, target, power: int, linked: bool, events: Array) -> void
 	if guarded != "":
 		ev["guarded"] = guarded
 	events.append(ev)
+	# ボスのHPが半分を切った: 狙い方が変わる
+	if target.is_alive() and was_half_up and target.hp * 2 < target.max_hp and target.gimmick.has("half_target_rule"):
+		events.append({"type": "enrage", "actor": target.uid, "actor_name": target.name, "text": str(target.gimmick.get("half_text", ""))})
 	if not target.is_alive():
 		events.append({"type": "down", "target": target.uid, "target_name": target.name})
 
@@ -639,7 +671,10 @@ func _enemy_target(e):
 	var visible: Array = candidates.filter(func(m): return not smoke.has(m.uid) or _rng.randf() >= float(smoke[m.uid]["hide"]))
 	if not visible.is_empty():
 		candidates = visible
-	match e.target_rule:
+	var rule: String = e.target_rule
+	if e.gimmick.has("half_target_rule") and e.hp * 2 < e.max_hp:
+		rule = str(e.gimmick["half_target_rule"])
+	match rule:
 		"weakest":
 			# HPが一番少ない味方（弱った者から狙う）
 			var weakest = candidates[0]
@@ -653,6 +688,40 @@ func _enemy_target(e):
 			if last != null and candidates.has(last):
 				return last
 	return candidates[_rng.randi_range(0, candidates.size() - 1)]
+
+
+## この敵を隠している物（生きている木箱など）。隠れていなければ null
+func _cover_of(target):
+	if target == null or target.side != Battler.SIDE_ENEMY or not target.gimmick.has("cover"):
+		return null
+	var cover_id: String = str(target.gimmick["cover"])
+	for e in enemies:
+		if e != target and e.is_alive() and e.def_id == cover_id:
+			return e
+	return null
+
+
+## いま隠れているか（画面の説明に使う）
+func is_covered(target) -> bool:
+	return _cover_of(target) != null
+
+
+## ターンの終わりに、次のターンの大技を予告する（first ターン目の終わりから every ターンごと）
+func _plan_telegraphs(events: Array) -> void:
+	for e in enemies:
+		if not e.is_alive() or not e.gimmick.has("telegraph"):
+			continue
+		var t: Dictionary = e.gimmick["telegraph"]
+		var first: int = int(t.get("first", 1))
+		var every: int = maxi(int(t.get("every", 3)), 1)
+		if turn < first or (turn - first) % every != 0:
+			continue
+		var skill = _data.skills.get(str(t.get("skill", "")))
+		if skill == null:
+			continue
+		telegraph[e.uid] = skill.id
+		events.append({"type": "telegraph", "actor": e.uid, "actor_name": e.name,
+			"skill": skill.id, "skill_name": skill.name, "text": str(t.get("warn", ""))})
 
 
 func _find_member(uid: String):
@@ -674,7 +743,8 @@ func _random_alive(units: Array):
 
 
 func _update_outcome() -> void:
-	if alive(enemies).is_empty():
+	# 木箱のような置き物は、残っていても勝ち
+	if alive(enemies).filter(func(e): return not e.is_prop()).is_empty():
 		outcome = Outcome.WIN
 	elif alive(party).is_empty():
 		outcome = Outcome.LOSE
