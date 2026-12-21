@@ -2,7 +2,8 @@ extends Control
 ## 島の地図。町を押すと下に説明が出て、行ける町なら「入る」ボタンが出る。
 ## いま入れるのは港町ヴェルナだけで、入ると3つのダンジョンから行き先を選ぶ画面になる。
 ## 町と道は data/world.json。ほかの町の名前は仮で、まだ入れない。
-## 島は画面より大きく（world.json の size）、指でなぞる（マウスならドラッグ・ホイール）と動かせる。
+## 島は画面より大きく（world.json の size）、指でなぞる（マウスならドラッグ）と動かせる。
+## 拡大縮小: 2本指でつまむ・広げる、ホイール、地図の右下の＋/−。縮小は島全体が収まるまで、拡大は ZOOM_MAX まで。
 
 signal enter_town(place_id: String)
 signal show_status
@@ -15,6 +16,9 @@ const ROAD := Color(0.85, 0.78, 0.6, 0.55)
 const OPEN_COLOR := Color(0.4, 0.95, 1.0)
 ## 右上の小さな全体図の幅
 const MINI_W := 78.0
+## 拡大の上限（1.0 が地図の元の大きさ）
+const ZOOM_MAX := 1.8
+const ZOOM_STEP := 1.25
 const LOCKED_COLOR := Color(0.75, 0.75, 0.75)
 const FOREST := Color(0.24, 0.36, 0.24)
 const SAND := Color(0.62, 0.56, 0.38)
@@ -44,6 +48,12 @@ var _world: Dictionary = {}
 ## 地図の大きさ（画面より大きい）と、いま見ている左上の位置
 var _world_size := Vector2(1000, 1300)
 var _offset := Vector2.ZERO
+## 拡大の倍率。_min_zoom（島全体が収まる）〜 ZOOM_MAX
+var _zoom := 1.0
+## 画面に触れている指（index -> 位置）。2本のときはつまみ・広げで拡大縮小する
+var _touches: Dictionary = {}
+var _pinch_dist := 0.0
+var _pinched := false
 var _dragging := false
 var _drag_moved := 0.0
 var _selected := ""
@@ -78,7 +88,7 @@ func _ready() -> void:
 	title.add_theme_font_size_override("font_size", 24)
 	root.add_child(title)
 	var sub := Label.new()
-	sub.text = "%s　なぞると地図が動く・町を押すと説明" % str(_world.get("name", ""))
+	sub.text = "%s　なぞって動かす・2本指で拡大縮小" % str(_world.get("name", ""))
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	sub.add_theme_font_size_override("font_size", 12)
 	sub.modulate = Color(1, 1, 1, 0.6)
@@ -96,6 +106,24 @@ func _ready() -> void:
 		_map.queue_redraw())
 	_map.gui_input.connect(_on_map_input)
 	root.add_child(_map)
+	# ＋/−（地図の上に重ねる）
+	var zoom_box := VBoxContainer.new()
+	zoom_box.add_theme_constant_override("separation", 6)
+	# 左下に置く（右下には離れ小島がある）
+	zoom_box.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	zoom_box.offset_left = 8
+	zoom_box.offset_top = -108
+	zoom_box.offset_right = 54
+	zoom_box.offset_bottom = -8
+	_map.add_child(zoom_box)
+	for spec in [["＋", ZOOM_STEP], ["−", 1.0 / ZOOM_STEP]]:
+		var zb := Button.new()
+		zb.text = spec[0]
+		zb.custom_minimum_size = Vector2(46, 46)
+		zb.add_theme_font_size_override("font_size", 24)
+		var factor: float = spec[1]
+		zb.pressed.connect(func(): _zoom_at(_zoom * factor, _map.size / 2.0))
+		zoom_box.add_child(zb)
 
 	# 選んだ町の説明と「入る」ボタン
 	var panel := PanelContainer.new()
@@ -159,12 +187,34 @@ func _place(id: String) -> Dictionary:
 
 ## 地図の大きさに対する割合 → 画面の位置（いまの見ている位置を引く）
 func _to_map(v) -> Vector2:
-	return Vector2(float(v[0]) * _world_size.x, float(v[1]) * _world_size.y) - _offset
+	return Vector2(float(v[0]) * _world_size.x, float(v[1]) * _world_size.y) * _zoom - _offset
 
 
+## 島全体が画面に収まる倍率
+func _min_zoom() -> float:
+	if _map == null or _map.size.x <= 0.0:
+		return 0.3
+	return minf(minf(_map.size.x / _world_size.x, _map.size.y / _world_size.y), 1.0)
+
+
+## 見ている位置を、島の外に出すぎないようにする。島が画面より小さい向きは、まんなかに置く
 func _clamp_offset() -> void:
-	var max_off := (_world_size - _map.size).max(Vector2.ZERO)
-	_offset = _offset.clamp(Vector2.ZERO, max_off)
+	_zoom = clampf(_zoom, _min_zoom(), ZOOM_MAX)
+	var shown := _world_size * _zoom
+	for axis in 2:
+		if shown[axis] <= _map.size[axis]:
+			_offset[axis] = (shown[axis] - _map.size[axis]) / 2.0
+		else:
+			_offset[axis] = clampf(_offset[axis], 0.0, shown[axis] - _map.size[axis])
+
+
+## 画面の点 at を動かさずに、倍率を z にする
+func _zoom_at(z: float, at: Vector2) -> void:
+	var world_pt := (at + _offset) / _zoom
+	_zoom = clampf(z, _min_zoom(), ZOOM_MAX)
+	_offset = world_pt * _zoom - at
+	_clamp_offset()
+	_map.queue_redraw()
 
 
 ## その町が画面のまんなかに来るように動かす
@@ -172,7 +222,7 @@ func _center_on(id: String) -> void:
 	var p := _place(id)
 	if p.is_empty():
 		return
-	_offset = Vector2(float(p["pos"][0]) * _world_size.x, float(p["pos"][1]) * _world_size.y) - _map.size / 2.0
+	_offset = Vector2(float(p["pos"][0]) * _world_size.x, float(p["pos"][1]) * _world_size.y) * _zoom - _map.size / 2.0
 	_clamp_offset()
 	_map.queue_redraw()
 
@@ -183,7 +233,7 @@ func _draw_map() -> void:
 	# 波の線（地図ごと動く）
 	for i in 14:
 		for k in 8:
-			var w := Vector2(_world_size.x * (0.03 + k * 0.13 + (i % 2) * 0.06), _world_size.y * (0.04 + i * 0.07)) - _offset
+			var w := Vector2(_world_size.x * (0.03 + k * 0.13 + (i % 2) * 0.06), _world_size.y * (0.04 + i * 0.07)) * _zoom - _offset
 			_map.draw_arc(w, 6.0, PI * 1.1, PI * 1.9, 6, Color(1, 1, 1, 0.08), 1.5)
 	# 陸（点を滑らかにつないだ形）
 	var coast := PackedVector2Array()
@@ -240,28 +290,29 @@ func _draw_map() -> void:
 	_map.draw_colored_polygon(desert, SAND)
 	for i in 6:
 		var d: Vector2 = _to_map([0.12 + (i % 3) * 0.05, 0.54 + (i / 3) * 0.07])
-		_map.draw_arc(d, 8.0, PI * 1.15, PI * 1.85, 6, Color(0.45, 0.38, 0.22), 2.0)
+		_map.draw_arc(d, 8.0 * _zoom, PI * 1.15, PI * 1.85, 6, Color(0.45, 0.38, 0.22), 2.0)
 	# 川と湖
 	var river := PackedVector2Array()
 	for r in RIVER:
 		river.append(_to_map(r))
-	_map.draw_polyline(river, WATER, 5.0, true)
-	_map.draw_circle(_to_map(LAKE), LAKE[2] * _world_size.x, WATER)
+	_map.draw_polyline(river, WATER, maxf(5.0 * _zoom, 2.0), true)
+	_map.draw_circle(_to_map(LAKE), LAKE[2] * _world_size.x * _zoom, WATER)
 	# 森（木の丸を固めて描く）
 	for fo in FORESTS:
 		var center: Vector2 = _to_map(fo)
-		var r: float = float(fo[2]) * _world_size.x
+		var r: float = float(fo[2]) * _world_size.x * _zoom
 		for k in 9:
 			var ang := k * 2.4
 			var rr := r * (0.25 + 0.75 * fmod(k * 0.37, 1.0))
-			_map.draw_circle(center + Vector2(cos(ang), sin(ang)) * rr, 11.0, FOREST)
-			_map.draw_circle(center + Vector2(cos(ang), sin(ang)) * rr + Vector2(-3, -3), 4.0, FOREST.lightened(0.15))
+			_map.draw_circle(center + Vector2(cos(ang), sin(ang)) * rr, 11.0 * _zoom, FOREST)
+			_map.draw_circle(center + Vector2(cos(ang), sin(ang)) * rr + Vector2(-3, -3) * _zoom, 4.0 * _zoom, FOREST.lightened(0.15))
 	# 山
 	for m in MOUNTAINS:
 		var p: Vector2 = _to_map(m)
-		var tri := PackedVector2Array([p + Vector2(-13, 9), p + Vector2(0, -12), p + Vector2(13, 9)])
+		var ms := clampf(_zoom, 0.45, 1.5)
+		var tri := PackedVector2Array([p + Vector2(-13, 9) * ms, p + Vector2(0, -12) * ms, p + Vector2(13, 9) * ms])
 		_map.draw_colored_polygon(tri, MOUNTAIN)
-		_map.draw_colored_polygon(PackedVector2Array([p + Vector2(-4, -6), p + Vector2(0, -12), p + Vector2(4, -6)]), Color(0.92, 0.92, 0.95))
+		_map.draw_colored_polygon(PackedVector2Array([p + Vector2(-4, -6) * ms, p + Vector2(0, -12) * ms, p + Vector2(4, -6) * ms]), Color(0.92, 0.92, 0.95))
 	# 道（点線）
 	for r in _world.get("roads", []):
 		var a := _place(r[0])
@@ -300,7 +351,14 @@ func _mini_rect() -> Rect2:
 	return Rect2(Vector2(_map.size.x - MINI_W - 6.0, 6.0), Vector2(MINI_W, h))
 
 
+## 島全体が見えているか（このときは全体図を出さない）
+func _all_visible() -> bool:
+	return _zoom <= _min_zoom() + 0.001
+
+
 func _draw_minimap() -> void:
+	if _all_visible():
+		return
 	var r := _mini_rect()
 	var k := r.size.x / _world_size.x
 	_map.draw_rect(r.grow(2.0), Color(0, 0, 0, 0.55))
@@ -316,7 +374,7 @@ func _draw_minimap() -> void:
 	for p in _world.get("places", []):
 		var at: Vector2 = r.position + Vector2(float(p["pos"][0]) * _world_size.x, float(p["pos"][1]) * _world_size.y) * k
 		_map.draw_circle(at, 2.5 if p.get("open", false) else 1.8, OPEN_COLOR if p.get("open", false) else LOCKED_COLOR)
-	var view := Rect2(r.position + _offset * k, _map.size * k).intersection(r)
+	var view := Rect2(r.position + _offset / _zoom * k, _map.size / _zoom * k).intersection(r)
 	_map.draw_rect(view, Color(1, 1, 1, 0.9), false, 1.5)
 
 
@@ -331,37 +389,73 @@ static func _catmull(p0: Vector2, p1: Vector2, p2: Vector2, p3: Vector2, t: floa
 
 
 ## 地図をなぞると動かす。動かさずに離したら、いちばん近い町を選ぶ（指で押しやすいよう、少し離れていても拾う）
-## 指の操作はマウスのまねとしても届くので、マウスの出来事だけを見る
+## 1本指はマウスのまねとしても届くので、動かすのと押すのはマウスの出来事で見る。
+## 2本指のつまみ・広げは、指の出来事（ScreenTouch / ScreenDrag）で拡大縮小する。その間は動かすのも押すのも止める
 func _on_map_input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch:
+		if event.pressed:
+			_touches[event.index] = event.position
+		else:
+			_touches.erase(event.index)
+		if _touches.size() >= 2:
+			_pinched = true
+			_pinch_dist = _two_finger_distance()
+		elif _touches.is_empty():
+			_pinch_dist = 0.0
+		return
+	if event is InputEventScreenDrag:
+		_touches[event.index] = event.position
+		if _touches.size() >= 2 and _pinch_dist > 0.0:
+			var d := _two_finger_distance()
+			if d > 0.0:
+				var keys := _touches.keys()
+				var mid: Vector2 = (_touches[keys[0]] + _touches[keys[1]]) / 2.0
+				_zoom_at(_zoom * d / _pinch_dist, mid)
+				_pinch_dist = d
+		return
+	if event is InputEventMagnifyGesture:
+		_zoom_at(_zoom * event.factor, event.position)
+		return
 	if event is InputEventMouseButton:
 		if event.button_index == MOUSE_BUTTON_WHEEL_DOWN or event.button_index == MOUSE_BUTTON_WHEEL_UP:
 			if event.pressed:
-				_offset.y += 60.0 if event.button_index == MOUSE_BUTTON_WHEEL_DOWN else -60.0
-				_clamp_offset()
-				_map.queue_redraw()
+				var f := 1.0 / 1.12 if event.button_index == MOUSE_BUTTON_WHEEL_DOWN else 1.12
+				_zoom_at(_zoom * f, event.position)
 			return
 		if event.button_index != MOUSE_BUTTON_LEFT:
 			return
 		if event.pressed:
 			_dragging = true
 			_drag_moved = 0.0
+			if _touches.size() <= 1:
+				_pinched = false
 		else:
 			_dragging = false
-			if _drag_moved < 10.0:
+			if _drag_moved < 10.0 and not _pinched:
 				_tap(event.position)
 	elif event is InputEventMouseMotion and _dragging:
+		# 2本指の間は、1本目の指のまねで動かさない（つまみで動いて見えるのを防ぐ）
+		if _touches.size() >= 2:
+			return
 		_drag_moved += event.relative.length()
 		_offset -= event.relative
 		_clamp_offset()
 		_map.queue_redraw()
 
 
+func _two_finger_distance() -> float:
+	if _touches.size() < 2:
+		return 0.0
+	var keys := _touches.keys()
+	return (_touches[keys[0]] as Vector2).distance_to(_touches[keys[1]])
+
+
 func _tap(at: Vector2) -> void:
 	# 全体図を押したら、そこを画面のまんなかに
 	var r := _mini_rect()
-	if r.grow(4.0).has_point(at):
+	if not _all_visible() and r.grow(4.0).has_point(at):
 		var k := _world_size.x / r.size.x
-		_offset = (at - r.position) * k - _map.size / 2.0
+		_offset = (at - r.position) * k * _zoom - _map.size / 2.0
 		_clamp_offset()
 		_map.queue_redraw()
 		return
