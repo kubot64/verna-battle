@@ -1,21 +1,24 @@
 {
-  "name": "（大陸の名前は仮）",
-  "size": [820, 1080],
+  "name": "（島の名前は仮）",
+  "size": [880, 1180],
   "start": "verna",
   "places": [
-    {"id": "verna", "name": "港町ヴェルナ", "kind": "port", "pos": [0.47, 0.885], "open": true,
-     "desc": "南の海に開いた港町。黒帆団・灯台・沈んだ運河、3つの行き先がある。"},
-    {"id": "north_village", "name": "北の山の村（仮）", "kind": "village", "pos": [0.40, 0.12], "open": false,
-     "desc": "ガルドが出稼ぎに出てきた山あいの鉱山の村。"},
+    {"id": "verna", "name": "港町ヴェルナ", "kind": "port", "pos": [0.46, 0.895], "open": true,
+     "desc": "リオの拠点の港町。黒帆団・灯台・沈んだ運河、3つの行き先がある。"},
+    {"id": "mine_village", "name": "北の鉱山村（仮）", "kind": "village", "pos": [0.40, 0.12], "open": false,
+     "desc": "ガルドの故郷。山あいの鉱山の村で、廃坑や山道がある。"},
     {"id": "factory_town", "name": "工場の町（仮）", "kind": "town", "pos": [0.78, 0.55], "open": false,
-     "desc": "煙突の並ぶ工場の町。ノアの家の機械工房がある。"},
-    {"id": "capital", "name": "王都（仮）", "kind": "city", "pos": [0.47, 0.50], "open": false,
-     "desc": "大陸のまんなかにある古い都。"},
-    {"id": "sand_town", "name": "砂の町（仮）", "kind": "town", "pos": [0.17, 0.58], "open": false,
-     "desc": "西の砂地のふちにある、隊商の集まる町。"},
-    {"id": "lake_village", "name": "湖の村（仮）", "kind": "village", "pos": [0.66, 0.29], "open": false,
-     "desc": "大きな湖のほとりの、漁と木こりの村。"}
+     "desc": "ノアの育った、煙突と歯車の町。"},
+    {"id": "capital", "name": "王都（仮）", "kind": "city", "pos": [0.47, 0.48], "open": false,
+     "desc": "島のまんなかにある古い都。大きな依頼や争いが始まる所。"},
+    {"id": "desert_market", "name": "砂漠の交易市（仮）", "kind": "town", "pos": [0.17, 0.58], "open": false,
+     "desc": "西の砂漠のふちの交易の市。運び屋の荷の中継地。"},
+    {"id": "forest_ruins", "name": "森の古い遺跡（仮）", "kind": "ruins", "pos": [0.71, 0.36], "open": false,
+     "desc": "深い森の奥にある、どの町にも属さない古い遺跡。"},
+    {"id": "far_isle", "name": "離れ小島（仮）", "kind": "isle", "pos": [0.86, 0.94], "open": false,
+     "desc": "南東の沖にある小さな島。船でしか渡れない。"}
   ],
-  "roads": [["verna", "capital"], ["capital", "north_village"], ["capital", "factory_town"], ["verna", "factory_town"],
-            ["capital", "sand_town"], ["sand_town", "verna"], ["capital", "lake_village"], ["lake_village", "north_village"]]
+  "roads": [["verna", "capital"], ["capital", "mine_village"], ["capital", "factory_town"], ["verna", "factory_town"],
+            ["capital", "desert_market"], ["desert_market", "verna"], ["capital", "forest_ruins"]],
+  "sea_routes": [["verna", "far_isle"]]
 }

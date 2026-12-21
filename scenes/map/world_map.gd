@@ -1,8 +1,8 @@
 extends Control
-## 大陸マップ。町を押すと下に説明が出て、行ける町なら「入る」ボタンが出る。
+## 島の地図。町を押すと下に説明が出て、行ける町なら「入る」ボタンが出る。
 ## いま入れるのは港町ヴェルナだけで、入ると3つのダンジョンから行き先を選ぶ画面になる。
 ## 町と道は data/world.json。ほかの町の名前は仮で、まだ入れない。
-## 大陸は画面より大きく（world.json の size）、指でなぞる（マウスならドラッグ・ホイール）と動かせる。
+## 島は画面より大きく（world.json の size）、指でなぞる（マウスならドラッグ・ホイール）と動かせる。
 
 signal enter_town(place_id: String)
 signal show_status
@@ -19,7 +19,7 @@ const LOCKED_COLOR := Color(0.75, 0.75, 0.75)
 const FOREST := Color(0.24, 0.36, 0.24)
 const SAND := Color(0.62, 0.56, 0.38)
 const WATER := Color(0.2, 0.34, 0.48)
-## 大陸の形（大陸の大きさに対する割合）。手で置いた点を滑らかにつなぐ
+## 島の形（地図の大きさに対する割合）。手で置いた点を滑らかにつなぐ
 const COAST := [
 	[0.14, 0.10], [0.28, 0.04], [0.44, 0.06], [0.56, 0.03], [0.72, 0.07], [0.86, 0.15],
 	[0.93, 0.30], [0.88, 0.40], [0.95, 0.52], [0.91, 0.66], [0.82, 0.74], [0.74, 0.86],
@@ -30,15 +30,18 @@ const COAST := [
 const MOUNTAINS := [[0.26, 0.15], [0.31, 0.18], [0.36, 0.20], [0.46, 0.17], [0.52, 0.14], [0.58, 0.18],
 	[0.22, 0.22], [0.29, 0.25], [0.50, 0.22], [0.63, 0.12], [0.70, 0.17], [0.33, 0.10]]
 ## 森（木の丸の固まり）
-const FORESTS := [[0.70, 0.36, 0.07], [0.60, 0.40, 0.05], [0.30, 0.40, 0.06], [0.82, 0.25, 0.05], [0.62, 0.72, 0.05]]
+const FORESTS := [[0.73, 0.33, 0.07], [0.78, 0.41, 0.05], [0.30, 0.38, 0.06], [0.84, 0.24, 0.05], [0.64, 0.72, 0.05]]
 ## 湖（中心と半径）と川（点の列）
-const LAKE := [0.69, 0.26, 0.06]
-const RIVER := [[0.69, 0.30], [0.66, 0.40], [0.60, 0.50], [0.58, 0.62], [0.55, 0.74], [0.56, 0.86], [0.58, 0.92]]
-## 西の砂地
+const LAKE := [0.62, 0.24, 0.05]
+const RIVER := [[0.62, 0.28], [0.64, 0.40], [0.60, 0.50], [0.58, 0.62], [0.55, 0.74], [0.56, 0.86], [0.58, 0.92]]
+## 離れ小島の形（中心からの割合。地図の大きさに対して）
+const ISLE := [[-0.05, -0.01], [-0.02, -0.035], [0.03, -0.03], [0.055, 0.0], [0.03, 0.03], [-0.03, 0.03]]
+const ROUTE := Color(0.6, 0.85, 1.0, 0.6)
+## 西の砂漠
 const DESERT := [[0.07, 0.50], [0.18, 0.46], [0.28, 0.52], [0.26, 0.66], [0.15, 0.72], [0.07, 0.64]]
 
 var _world: Dictionary = {}
-## 大陸の大きさ（画面より大きい）と、いま見ている左上の位置
+## 地図の大きさ（画面より大きい）と、いま見ている左上の位置
 var _world_size := Vector2(1000, 1300)
 var _offset := Vector2.ZERO
 var _dragging := false
@@ -70,7 +73,7 @@ func _ready() -> void:
 	margin.add_child(root)
 
 	var title := Label.new()
-	title.text = "大陸マップ"
+	title.text = "島の地図"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.add_theme_font_size_override("font_size", 24)
 	root.add_child(title)
@@ -154,7 +157,7 @@ func _place(id: String) -> Dictionary:
 	return {}
 
 
-## 大陸の大きさに対する割合 → 画面の位置（いまの見ている位置を引く）
+## 地図の大きさに対する割合 → 画面の位置（いまの見ている位置を引く）
 func _to_map(v) -> Vector2:
 	return Vector2(float(v[0]) * _world_size.x, float(v[1]) * _world_size.y) - _offset
 
@@ -177,7 +180,7 @@ func _center_on(id: String) -> void:
 func _draw_map() -> void:
 	var rect := Rect2(Vector2.ZERO, _map.size)
 	_map.draw_rect(rect, SEA)
-	# 波の線（大陸ごと動く）
+	# 波の線（地図ごと動く）
 	for i in 14:
 		for k in 8:
 			var w := Vector2(_world_size.x * (0.03 + k * 0.13 + (i % 2) * 0.06), _world_size.y * (0.04 + i * 0.07)) - _offset
@@ -194,7 +197,38 @@ func _draw_map() -> void:
 	_map.draw_colored_polygon(coast, LAND)
 	coast.append(coast[0])
 	_map.draw_polyline(coast, LAND_EDGE, 2.0, true)
-	# 西の砂地
+	# 離れ小島
+	for p in _world.get("places", []):
+		if p.get("kind", "") != "isle":
+			continue
+		var isle := PackedVector2Array()
+		for i in ISLE.size():
+			var q0: Vector2 = _isle_pt(p, ISLE[(i - 1 + ISLE.size()) % ISLE.size()])
+			var q1: Vector2 = _isle_pt(p, ISLE[i])
+			var q2: Vector2 = _isle_pt(p, ISLE[(i + 1) % ISLE.size()])
+			var q3: Vector2 = _isle_pt(p, ISLE[(i + 2) % ISLE.size()])
+			for t in 5:
+				isle.append(_catmull(q0, q1, q2, q3, t / 5.0))
+		_map.draw_colored_polygon(isle, LAND)
+		isle.append(isle[0])
+		_map.draw_polyline(isle, LAND_EDGE, 2.0, true)
+	# 船の航路（海の上の点線）
+	for r in _world.get("sea_routes", []):
+		var a := _place(r[0])
+		var b := _place(r[1])
+		if a.is_empty() or b.is_empty():
+			continue
+		var from := _to_map(a["pos"])
+		var to := _to_map(b["pos"])
+		var mid := (from + to) / 2.0 + Vector2(-20, 110)
+		var prev := from
+		for t in range(1, 13):
+			var u := t / 12.0
+			var pt := from.lerp(mid, u).lerp(mid.lerp(to, u), u)
+			if t % 2 == 1:
+				_map.draw_line(prev, pt, ROUTE, 2.0, true)
+			prev = pt
+	# 西の砂漠
 	var desert := PackedVector2Array()
 	for i in DESERT.size():
 		var p0: Vector2 = _to_map(DESERT[(i - 1 + DESERT.size()) % DESERT.size()])
@@ -276,10 +310,18 @@ func _draw_minimap() -> void:
 		shape.append(r.position + Vector2(float(c[0]) * _world_size.x, float(c[1]) * _world_size.y) * k)
 	_map.draw_colored_polygon(shape, LAND)
 	for p in _world.get("places", []):
+		if p.get("kind", "") == "isle":
+			var c: Vector2 = r.position + Vector2(float(p["pos"][0]) * _world_size.x, float(p["pos"][1]) * _world_size.y) * k
+			_map.draw_circle(c, 3.5, LAND)
+	for p in _world.get("places", []):
 		var at: Vector2 = r.position + Vector2(float(p["pos"][0]) * _world_size.x, float(p["pos"][1]) * _world_size.y) * k
 		_map.draw_circle(at, 2.5 if p.get("open", false) else 1.8, OPEN_COLOR if p.get("open", false) else LOCKED_COLOR)
 	var view := Rect2(r.position + _offset * k, _map.size * k).intersection(r)
 	_map.draw_rect(view, Color(1, 1, 1, 0.9), false, 1.5)
+
+
+func _isle_pt(p: Dictionary, d) -> Vector2:
+	return _to_map([float(p["pos"][0]) + float(d[0]), float(p["pos"][1]) + float(d[1]) * _world_size.x / _world_size.y * 1.0])
 
 
 static func _catmull(p0: Vector2, p1: Vector2, p2: Vector2, p3: Vector2, t: float) -> Vector2:

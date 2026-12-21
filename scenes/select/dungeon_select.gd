@@ -10,7 +10,7 @@ signal continue_run
 signal reset_save
 ## 3人のステータスを見る
 signal show_status
-## 大陸マップに戻る
+## 島の地図に戻る
 signal back_to_map
 
 const CARD_HEIGHT := 166.0
@@ -58,11 +58,11 @@ func _ready() -> void:
 	status.pressed.connect(func(): show_status.emit())
 	add_child(status)
 
-	# 見出し: 左に「大陸マップへ」、まんなかに町の名前と「行き先を選ぶ」
+	# 見出し: 左に「島の地図へ」、まんなかに町の名前と「行き先を選ぶ」
 	var head := HBoxContainer.new()
 	root.add_child(head)
 	var back := Button.new()
-	back.text = "◀ 大陸マップ"
+	back.text = "◀ 島の地図"
 	back.add_theme_font_size_override("font_size", 14)
 	back.custom_minimum_size = Vector2(0, 40)
 	back.mouse_filter = Control.MOUSE_FILTER_PASS
