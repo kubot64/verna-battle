@@ -1286,6 +1286,7 @@ func _arrange_chains(events: Array) -> Array:
 					"type": "chain_start", "count": last["count"],
 					"actor_uids": last["actor_uids"], "actor_names": last["actor_names"],
 					"skill_names": last["skill_names"], "target": last["target"],
+					"elements": last.get("elements", []),
 				})
 				k += 1
 		k += 1
@@ -1608,11 +1609,13 @@ func _show_event(ev: Dictionary) -> void:
 			_dim_outside_chain(uids)
 			# 加わる技の名前を組み合わせた共鳴の技名（例: 拳打ち＋踏み込み斬り → 拳斬り）
 			_combo_name = ComboName.make(ev["skill_names"], GameData.data.rules.get("combo_parts", {}))
-			_cut_in("共鳴！ " + _combo_name, "→".join(PackedStringArray(ev["actor_names"])), RESONANCE_COLOR, 0.42)
+			# 属性の術が加わった共鳴は「火の共鳴」のように属性を付けて出す
+			var kind := _resonance_kind(ev.get("elements", []))
+			_cut_in(kind + "！ " + _combo_name, "→".join(PackedStringArray(ev["actor_names"])), RESONANCE_COLOR, 0.42)
 			_flash(RESONANCE_COLOR, 0.35, 0.25)
 			Sfx.play("chime")
-			_log_line("[color=#%s]◆ 共鳴「%s」: %s[/color]" % [
-				RESONANCE_COLOR.to_html(false), _combo_name, " → ".join(PackedStringArray(ev["skill_names"]))])
+			_log_line("[color=#%s]◆ %s「%s」: %s[/color]" % [
+				RESONANCE_COLOR.to_html(false), kind, _combo_name, " → ".join(PackedStringArray(ev["skill_names"]))])
 		"resonance":
 			# 前の人から次の人へ受け渡す
 			var uids: Array = ev["actor_uids"]
@@ -1635,6 +1638,8 @@ func _show_event(ev: Dictionary) -> void:
 					_show_combo()
 			_last_hit_amount = int(ev["amount"])
 			var note := "（共鳴）" if linked else ""
+			if ev.has("chain_element"):
+				note = "（%s）" % _resonance_kind([ev["chain_element"]])
 			if ev.has("guarded"):
 				note = "（防御で半分）"
 			elif ev.get("exposed", false):
@@ -1748,3 +1753,11 @@ func _floor_marks() -> String:
 		else:
 			marks.append("○")
 	return " ".join(PackedStringArray(marks)) + "　%d / %d 戦目" % [int(_context["floor"]) + 1, floors]
+
+
+## 共鳴の呼び名。属性の術が加わっていれば「火の共鳴」「水と火の共鳴」
+func _resonance_kind(elements: Array) -> String:
+	if elements.is_empty():
+		return "共鳴"
+	var names: Dictionary = GameData.data.rules.get("element_names", {})
+	return "と".join(PackedStringArray(elements.map(func(e): return str(names.get(e, e))))) + "の共鳴"

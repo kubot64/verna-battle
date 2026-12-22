@@ -5,6 +5,8 @@ extends RefCounted
 ##              締めのあとは続かない。敵の技（none）はつながらない。
 ## 発生率 = resonance_base_rate + 2人の息 × resonance_per_breath（上限 resonance_max_rate）
 ## 2つ目以降の技は 威力 × resonance_power で、敵の防御を無視する。
+## 属性の術が加わると、その共鳴は属性を帯びる（element）。そのあとにつながる属性のない技にも
+## その属性が乗り、敵の弱点・耐性が効く。違う属性の術が加わったら、新しいほうの属性になる。
 
 const OPENS := ["starter", "relay"]
 const FOLLOWS := ["relay", "finisher"]
@@ -19,6 +21,9 @@ class Chain:
 	var actor_uids: Array[String] = []
 	var actor_names: Array[String] = []
 	var skill_names: Array[String] = []
+	## いま帯びている属性（最後に加わった属性の術のもの）と、加わった順の属性の一覧
+	var element: String = ""
+	var elements: Array[String] = []
 
 	func reset() -> void:
 		target_uid = ""
@@ -28,6 +33,17 @@ class Chain:
 		actor_uids.clear()
 		actor_names.clear()
 		skill_names.clear()
+		element = ""
+		elements.clear()
+
+	## 属性の術が加わったら、共鳴がその属性を帯びる
+	func take_element(skill) -> void:
+		var e: String = skill.element if skill != null else ""
+		if e == "":
+			return
+		element = e
+		if not elements.has(e):
+			elements.append(e)
 
 	## この行動から新しく共鳴を始める（つながる相手を待つ状態にする）
 	func start(actor, skill, target, display_name: String = "") -> void:
@@ -39,6 +55,7 @@ class Chain:
 		actor_uids.append(actor.uid)
 		actor_names.append(actor.name)
 		skill_names.append(display_name if display_name != "" else skill.name)
+		take_element(skill)
 
 
 ## この行動が、続いている共鳴につながる形かどうか

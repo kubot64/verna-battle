@@ -8,7 +8,7 @@ extends RefCounted
 ##   {"type": "awaken", "actor": uid, "actor_name", "from_name", "skill": id, "skill_name"}
 ##   {"type": "action", "actor": uid, "actor_name", "skill": id, "skill_name", "target": uid, "target_name", "ki": 残りの気力}
 ##   {"type": "ki_regen"}（ターンの終わりに味方の気力が戻った）
-##   {"type": "resonance", "count": つながった数, "actor_uids": [...], "actor_names": [...], "skill_names": [...], "target": uid}
+##   {"type": "resonance", "count": つながった数, "actor_uids": [...], "actor_names": [...], "skill_names": [...], "elements": [...], "element": "fire", "target": uid}
 ##   {"type": "damage", "target": uid, "target_name", "amount": 数, "hp": 残りHP, "max_hp", "power": 威力, "linked": 共鳴の2つ目以降か}
 ##   {"type": "down", "target": uid, "target_name"}
 ##   {"type": "battle_end", "outcome": "win" または "lose"}
@@ -80,6 +80,8 @@ var _rng: RandomNumberGenerator
 var _awakened: Dictionary = {}
 ## このターンに続いている共鳴
 var _chain := Resonance.Chain.new()
+## 共鳴が帯びている属性。つながった技を当てる間だけ置く（_hit が使う）
+var _chain_element := ""
 ## この戦闘で味方が行動した回数・攻撃を受けた回数（戦闘後の成長に使う）
 var _actions_used: Dictionary = {}
 var _hits_taken: Dictionary = {}
@@ -600,11 +602,14 @@ func _execute(cmd: Dictionary, events: Array) -> void:
 	var power: float = skill.power
 	if linked:
 		power *= float(_data.rules.get("resonance_power", 1.2))
+		# 属性を帯びた共鳴なら、属性のない技にもその属性が乗る
+		_chain_element = _chain.element
 	# 連撃（hits）は、同じ相手に続けて当てる。守りは1回ごとに効く
 	for _n in skill.hits:
 		if not target.is_alive() or not actor.is_alive():
 			break
 		_hit(actor, skill, target, roundi(power), linked, events)
+	_chain_element = ""
 
 
 ## 回復の技。狙った味方が倒れていたら、HPの割合が一番低い味方を回復する
@@ -693,9 +698,13 @@ func _hit(actor, skill, target, power: int, linked: bool, events: Array) -> void
 	var shielded := false
 	var weak := false
 	var resist := false
+	var carried := ""
 	if target.side == Battler.SIDE_ENEMY:
 		# 属性: 弱点は1.5倍、耐性は0.5倍。鷹の目の味方の攻撃は少し強い
 		var element: String = skill.element if skill != null else ""
+		if element == "" and linked:
+			element = _chain_element
+			carried = element
 		if element != "" and target.weak.has(element):
 			amount = roundi(amount * float(_data.rules.get("element_weak", 1.5)))
 			weak = true
@@ -754,6 +763,8 @@ func _hit(actor, skill, target, power: int, linked: bool, events: Array) -> void
 		ev["weak"] = true
 	if resist:
 		ev["resist"] = true
+	if carried != "":
+		ev["chain_element"] = carried
 	events.append(ev)
 	# 状態をかける技（毒・凍え）
 	if target.side == Battler.SIDE_PARTY and target.is_alive() and skill != null and not skill.inflict.is_empty():
@@ -838,12 +849,15 @@ func _update_chain(actor, skill, target, events: Array) -> bool:
 			_chain.actor_uids.append(actor.uid)
 			_chain.actor_names.append(actor.name)
 			_chain.skill_names.append(skill_name(actor, skill))
+			_chain.take_element(skill)
 			events.append({
 				"type": "resonance",
 				"count": _chain.count,
 				"actor_uids": _chain.actor_uids.duplicate(),
 				"actor_names": _chain.actor_names.duplicate(),
 				"skill_names": _chain.skill_names.duplicate(),
+				"elements": _chain.elements.duplicate(),
+				"element": _chain.element,
 				"target": target.uid,
 			})
 			return true
