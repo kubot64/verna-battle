@@ -66,6 +66,7 @@ var _walk_dur := 0.0
 var _enter_button: Button
 var _time := 0.0
 var _anim_wait := 0.0
+var _news: Dictionary = {}
 
 
 func _ready() -> void:
@@ -329,19 +330,19 @@ func _draw_map() -> void:
 			continue
 		var w := (3.0 + a * 4.0) * clampf(_zoom, 0.6, 1.4)
 		_map.draw_arc(at, w, PI * 1.15, PI * 1.85, 6, Color(0.9, 0.96, 1.0, (a - 0.2) * 0.55), 1.5, true)
-	# 町の印（選んでいる町は足もとを光らせる）
+	# 町の印。選んでいる町は羊皮紙色の輪。
+	# 水色に光るのは「行くと何かある町」だけ（未踏破のダンジョンか、酒場に新しい仲間）
 	var font := get_theme_default_font()
 	var s := clampf(_zoom, 0.75, 1.35)
+	var pulse := 0.5 + 0.5 * sin(_time * 3.0)
 	for p in _world.get("places", []):
 		var at := _w2s(Vector2(float(p["pos"][0]), float(p["pos"][1])) * _world_size)
-		var open: bool = p.get("open", false)
+		var foot := at + Vector2(0, 4) * s
+		if _has_news(p):
+			_map.draw_circle(foot, 22.0 * s, Color(OPEN_COLOR, 0.12 + 0.14 * pulse))
+			_map.draw_arc(foot, 22.0 * s, 0, TAU, 40, Color(OPEN_COLOR, 0.55 + 0.35 * pulse), 2.0, true)
 		if p["id"] == _selected:
-			var pulse := 0.5 + 0.5 * sin(_time * 3.0)
-			var col: Color = OPEN_COLOR if open else PAPER
-			_map.draw_circle(at + Vector2(0, 4) * s, 24.0 * s, Color(col, 0.16 + 0.12 * pulse))
-			_map.draw_arc(at + Vector2(0, 4) * s, 24.0 * s, 0, TAU, 40, Color(col, 0.9), 2.0, true)
-		elif open:
-			_map.draw_arc(at + Vector2(0, 4) * s, 20.0 * s, 0, TAU, 40, Color(OPEN_COLOR, 0.55), 1.5, true)
+			_map.draw_arc(foot, 26.0 * s, 0, TAU, 40, Color(PAPER, 0.6 + 0.35 * pulse), 2.0, true)
 		_draw_icon(str(p.get("icon", p.get("kind", ""))), at, s)
 	_draw_piece(s)
 	# 名前の札（羊皮紙の色。行ける町は水色の縁）
@@ -820,3 +821,19 @@ func _draw_piece(s: float) -> void:
 		_map.draw_circle(h, 4.8 * s, party[i].color)
 		_map.draw_circle(h + Vector2(-1.6, -0.6) * s, 0.9 * s, Color(0, 0, 0, 0.8))
 		_map.draw_circle(h + Vector2(1.6, -0.6) * s, 0.9 * s, Color(0, 0, 0, 0.8))
+
+
+## 行くと何かある町か：行ける町で、まだ踏破していないダンジョンがある。
+## ヴェルナは酒場に新しい仲間が来ているときも
+func _has_news(p: Dictionary) -> bool:
+	var id: String = str(p["id"])
+	if not _news.has(id):
+		var yes := false
+		if p.get("open", false):
+			for g in GameData.data.dungeons:
+				if g.town == id and int(RunState.clears.get(g.id, 0)) == 0:
+					yes = true
+			if id == "verna" and RunState.new_member_count() > 0:
+				yes = true
+		_news[id] = yes
+	return _news[id]
