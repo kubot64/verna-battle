@@ -1,0 +1,63 @@
+extends Control
+## 仲間の顔（戦闘と同じ「色の丸に目」の描き方に、ひとりずつ目印を足す）。
+## リオ: 赤いバンダナ、ガルド: 鉱夫のヘルメットとランプ、ノア: 額のゴーグル。
+
+## party.json の id（courier / brawler / gunner）
+var member_id := "":
+	set(v):
+		member_id = v
+		queue_redraw()
+
+
+func _init() -> void:
+	custom_minimum_size = Vector2(48, 48)
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+
+func _member():
+	for m in GameData.data.party:
+		if m.id == member_id:
+			return m
+	return null
+
+
+func _draw() -> void:
+	var m = _member()
+	if m == null:
+		return
+	var c := size / 2.0
+	var r := minf(size.x, size.y) / 2.0
+	# 額縁（古地図の札と同じ色）
+	draw_circle(c, r, Color(0.27, 0.18, 0.1))
+	draw_circle(c, r - 2.0, Color(0.93, 0.86, 0.68))
+	var head := c + Vector2(0, r * 0.12)
+	var hr := r * 0.62
+	draw_circle(head, hr, m.color)
+	draw_circle(head + Vector2(-hr * 0.3, -hr * 0.35), hr * 0.35, Color(1, 1, 1, 0.18))
+	var eye := hr * 0.14
+	draw_circle(head + Vector2(-hr * 0.32, -hr * 0.05), eye, Color(0, 0, 0, 0.8))
+	draw_circle(head + Vector2(hr * 0.32, -hr * 0.05), eye, Color(0, 0, 0, 0.8))
+	draw_arc(head + Vector2(0, hr * 0.22), hr * 0.25, 0.3, PI - 0.3, 10, Color(0, 0, 0, 0.6), 1.5, true)
+	match member_id:
+		"courier":
+			# 赤いバンダナと、結び目のはし
+			draw_colored_polygon(PackedVector2Array([
+				head + Vector2(-hr * 0.95, -hr * 0.35), head + Vector2(-hr * 0.6, -hr * 0.85), head + Vector2(0, -hr * 1.02),
+				head + Vector2(hr * 0.6, -hr * 0.85), head + Vector2(hr * 0.95, -hr * 0.35), head + Vector2(0, -hr * 0.5)]), Color(0.82, 0.22, 0.2))
+			draw_colored_polygon(PackedVector2Array([head + Vector2(hr * 0.9, -hr * 0.4), head + Vector2(hr * 1.35, -hr * 0.2), head + Vector2(hr * 1.1, -hr * 0.05)]), Color(0.7, 0.16, 0.15))
+		"brawler":
+			# 鉱夫のヘルメットとランプ
+			draw_colored_polygon(PackedVector2Array([
+				head + Vector2(-hr * 1.05, -hr * 0.3), head + Vector2(-hr * 0.8, -hr * 0.85), head + Vector2(0, -hr * 1.12),
+				head + Vector2(hr * 0.8, -hr * 0.85), head + Vector2(hr * 1.05, -hr * 0.3)]), Color(0.92, 0.75, 0.2))
+			draw_rect(Rect2(head + Vector2(-hr * 1.1, -hr * 0.38), Vector2(hr * 2.2, hr * 0.14)), Color(0.75, 0.58, 0.12))
+			draw_circle(head + Vector2(0, -hr * 0.72), hr * 0.2, Color(1.0, 0.97, 0.75))
+			draw_arc(head + Vector2(0, -hr * 0.72), hr * 0.2, 0, TAU, 12, Color(0.4, 0.3, 0.1), 1.0, true)
+		"gunner":
+			# 額のゴーグル
+			draw_line(head + Vector2(-hr * 0.98, -hr * 0.55), head + Vector2(hr * 0.98, -hr * 0.55), Color(0.3, 0.22, 0.16), hr * 0.18)
+			for sx in [-1.0, 1.0]:
+				var g := head + Vector2(sx * hr * 0.36, -hr * 0.55)
+				draw_circle(g, hr * 0.27, Color(0.45, 0.45, 0.48))
+				draw_circle(g, hr * 0.19, Color(0.55, 0.85, 0.95))
+				draw_circle(g + Vector2(-hr * 0.06, -hr * 0.06), hr * 0.06, Color(1, 1, 1, 0.8))

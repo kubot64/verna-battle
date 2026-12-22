@@ -292,6 +292,27 @@ func _draw_ground_detail(coast: PackedVector2Array) -> void:
 		draw_circle(at + Vector2(-1, -1.2), r * 0.45, TREE_LIGHT)
 
 
+## 道の形（少し曲がった線）。駒が歩く道筋にも使う。from → to の向きで曲がり方が決まる
+static func road_curve(from: Vector2, to: Vector2) -> PackedVector2Array:
+	var mid := (from + to) / 2.0 + (to - from).orthogonal().normalized() * (from.distance_to(to) * 0.08)
+	var pts := PackedVector2Array()
+	var steps := maxi(int(from.distance_to(to) / 7.0), 2)
+	for t in steps + 1:
+		var u := float(t) / steps
+		pts.append(from.lerp(mid, u).lerp(mid.lerp(to, u), u))
+	return pts
+
+
+## 船の航路の形（南へふくらむ）
+static func sea_curve(from: Vector2, to: Vector2) -> PackedVector2Array:
+	var mid := (from + to) / 2.0 + Vector2(-20, 110)
+	var pts := PackedVector2Array()
+	for t in 31:
+		var u := t / 30.0
+		pts.append(from.lerp(mid, u).lerp(mid.lerp(to, u), u))
+	return pts
+
+
 func _draw_roads() -> void:
 	for r in world.get("roads", []):
 		var a := _place(r[0])
@@ -300,13 +321,7 @@ func _draw_roads() -> void:
 			continue
 		var from := _px(a["pos"])
 		var to := _px(b["pos"])
-		# 少し曲がった道
-		var mid := (from + to) / 2.0 + (to - from).orthogonal().normalized() * (from.distance_to(to) * 0.08)
-		var pts := PackedVector2Array()
-		var steps := int(from.distance_to(to) / 7.0)
-		for t in steps + 1:
-			var u := float(t) / steps
-			pts.append(from.lerp(mid, u).lerp(mid.lerp(to, u), u))
+		var pts := road_curve(from, to)
 		draw_polyline(pts, Color(0.78, 0.72, 0.5, 0.55), 4.0, true)
 		for k in range(1, pts.size() - 1):
 			draw_circle(pts[k], 1.3, ROAD)
@@ -318,15 +333,11 @@ func _draw_roads() -> void:
 			continue
 		var from := _px(a["pos"])
 		var to := _px(b["pos"])
-		var mid := (from + to) / 2.0 + Vector2(-20, 110)
-		var prev := from
-		for t in range(1, 31):
-			var u := t / 30.0
-			var pt := from.lerp(mid, u).lerp(mid.lerp(to, u), u)
+		var pts := sea_curve(from, to)
+		for t in range(1, pts.size()):
 			if t % 2 == 1:
-				draw_line(prev, pt, Color(0.85, 0.93, 1.0, 0.7), 2.0, true)
-			prev = pt
-		var ship := from.lerp(mid, 0.5).lerp(mid.lerp(to, 0.5), 0.5)
+				draw_line(pts[t - 1], pts[t], Color(0.85, 0.93, 1.0, 0.7), 2.0, true)
+		var ship := pts[pts.size() / 2] + Vector2(0, 14)
 		draw_colored_polygon(PackedVector2Array([ship + Vector2(-11, 0), ship + Vector2(11, 0), ship + Vector2(7, 6), ship + Vector2(-7, 6)]), Color(0.45, 0.3, 0.18))
 		draw_line(ship, ship + Vector2(0, -16), Color(0.3, 0.2, 0.12), 1.5)
 		draw_colored_polygon(PackedVector2Array([ship + Vector2(1, -15), ship + Vector2(10, -4), ship + Vector2(1, -3)]), Color(0.95, 0.93, 0.85))

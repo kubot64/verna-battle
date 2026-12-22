@@ -3,7 +3,10 @@ extends Control
 ## いま入れるのは港町ヴェルナだけで、入ると3つのダンジョンから行き先を選ぶ画面になる。
 ## 町と道は data/world.json。ヴェルナ以外はまだ入れない。
 ## 島は画面より大きく（world.json の size）、指でなぞる（マウスならドラッグ）と動かせる。
-## 拡大縮小: 2本指でつまむ・広げる、ホイール、地図の右下の＋/−。縮小は島全体が収まるまで、拡大は ZOOM_MAX まで。
+## 拡大縮小: 2本指でつまむ・広げる、ホイール、地図の左下の＋/−。縮小は島全体が収まるまで、拡大は ZOOM_MAX まで。
+## パーティの駒: 町を押すと、駒がそこまで道（ネリス島へは船）を通って歩いていく（長くても WALK_MAX 秒。地図を押すとすぐ着く）。
+## 駒のいる場所はセーブする（RunState.map_place）。町に入れるのは、駒がその町にいるときだけ。
+## 町の説明には、その町の出身の仲間の顔と一言（world.json の native / native_line）、ヴェルナではダンジョンの踏破も出す。
 
 signal enter_town(place_id: String)
 signal show_status
@@ -23,6 +26,12 @@ const GOLD := Color(0.78, 0.62, 0.32)
 const CLOUDS := [[0.1, 0.3, 1.0], [0.55, 0.15, 0.8], [0.35, 0.62, 1.2], [0.8, 0.8, 0.9], [0.2, 0.9, 0.7]]
 ## 動き（波・雲・煙）を描き直す間隔（秒）
 const ANIM_STEP := 1.0 / 24.0
+## 駒の歩く速さ（地図の px / 秒）と、移動にかける時間の下限・上限（秒）
+const WALK_SPEED := 450.0
+const WALK_MIN := 0.6
+const WALK_MAX := 2.0
+const IslandArt = preload("res://scenes/map/island_art.gd")
+const Portrait = preload("res://scenes/common/portrait.gd")
 
 ## 島の地形の絵（一度だけ描いて使い回す。地図の画面を開き直しても描き直さない）
 static var _art_tex: Texture2D
@@ -43,6 +52,17 @@ var _drag_moved := 0.0
 var _selected := ""
 var _map: Control
 var _info: RichTextLabel
+var _title: RichTextLabel
+var _quote: Label
+var _portrait: Control
+## 駒のいる場所と、歩いている途中の道筋（地図の px）。道筋の各点が海の上か（船で渡る）と、始まりからの長さ
+var _piece_place := "verna"
+var _walk_to := ""
+var _walk_pts := PackedVector2Array()
+var _walk_sea: Array[bool] = []
+var _walk_len := PackedFloat32Array()
+var _walk_t := 0.0
+var _walk_dur := 0.0
 var _enter_button: Button
 var _time := 0.0
 var _anim_wait := 0.0
@@ -119,20 +139,43 @@ func _ready() -> void:
 	for side in [SIDE_LEFT, SIDE_RIGHT, SIDE_TOP, SIDE_BOTTOM]:
 		style.set_content_margin(side, 10)
 	panel.add_theme_stylebox_override("panel", style)
-	panel.custom_minimum_size = Vector2(0, 176)
+	panel.custom_minimum_size = Vector2(0, 214)
 	root.add_child(panel)
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 8)
 	panel.add_child(box)
+	# 上の段: 出身の仲間の顔と、町の名前・仲間の一言
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 10)
+	box.add_child(head)
+	_portrait = Portrait.new()
+	_portrait.custom_minimum_size = Vector2(46, 46)
+	head.add_child(_portrait)
+	var names := VBoxContainer.new()
+	names.add_theme_constant_override("separation", 0)
+	names.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	names.alignment = BoxContainer.ALIGNMENT_CENTER
+	head.add_child(names)
+	_title = RichTextLabel.new()
+	_title.bbcode_enabled = true
+	_title.fit_content = true
+	_title.scroll_active = false
+	_title.add_theme_font_size_override("bold_font_size", 17)
+	names.add_child(_title)
+	_quote = Label.new()
+	_quote.add_theme_font_size_override("font_size", 13)
+	_quote.add_theme_color_override("font_color", Color(0.93, 0.86, 0.68))
+	_quote.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	names.add_child(_quote)
 	_info = RichTextLabel.new()
 	_info.bbcode_enabled = true
 	_info.fit_content = true
 	_info.scroll_active = false
-	_info.add_theme_font_size_override("normal_font_size", 14)
-	_info.add_theme_font_size_override("bold_font_size", 17)
+	_info.add_theme_font_size_override("normal_font_size", 13)
 	box.add_child(_info)
 	_enter_button = Button.new()
 	_enter_button.custom_minimum_size = Vector2(0, 52)
+	_enter_button.clip_text = true
 	_enter_button.add_theme_font_size_override("font_size", 18)
 	_enter_button.pressed.connect(func():
 		Sfx.play("heal_cast")
@@ -155,8 +198,11 @@ func _ready() -> void:
 
 	if _art_tex == null:
 		_bake_art()
+	_build_routes()
+	# 駒は前にいた場所から（なければ始まりの町）
+	_piece_place = RunState.map_place if not _place(RunState.map_place).is_empty() else str(_world.get("start", "verna"))
 	# 初めは入れる町（ヴェルナ）を選び、そこを画面のまんなかに
-	_select(str(_world.get("start", "verna")))
+	_select(_piece_place)
 	_center_on.call_deferred(_selected)
 
 
@@ -247,6 +293,12 @@ func _process(delta: float) -> void:
 	if not is_visible_in_tree() or _map == null:
 		return
 	_time += delta
+	if not _walk_to.is_empty():
+		_walk_t += delta
+		if _walk_t >= _walk_dur:
+			_arrive()
+		_map.queue_redraw()
+		return
 	_anim_wait -= delta
 	if _anim_wait <= 0.0:
 		_anim_wait = ANIM_STEP
@@ -297,6 +349,7 @@ func _draw_map() -> void:
 		elif open:
 			_map.draw_arc(at + Vector2(0, 4) * s, 20.0 * s, 0, TAU, 40, Color(OPEN_COLOR, 0.55), 1.5, true)
 		_draw_icon(str(p.get("icon", p.get("kind", ""))), at, s)
+	_draw_piece(s)
 	# 名前の札（羊皮紙の色。行ける町は水色の縁）
 	for p in _world.get("places", []):
 		var at := _w2s(Vector2(float(p["pos"][0]), float(p["pos"][1])) * _world_size)
@@ -542,6 +595,9 @@ func _two_finger_distance() -> float:
 
 
 func _tap(at: Vector2) -> void:
+	# 歩いている途中なら、まずすぐ着かせる
+	if not _walk_to.is_empty():
+		_arrive()
 	# 全体図を押したら、そこを画面のまんなかに
 	var r := _mini_rect()
 	if not _all_visible() and r.grow(4.0).has_point(at):
@@ -567,17 +623,199 @@ func _select(id: String) -> void:
 	if p.is_empty():
 		return
 	_selected = id
-	var lines: Array[String] = []
-	lines.append("[b]%s[/b]" % p["name"])
-	lines.append(str(p.get("desc", "")))
-	if p.get("open", false):
-		if id == "verna" and RunState.in_dungeon:
-			lines.append("[color=#66f2ff]ダンジョンの途中から続けられる[/color]")
+	_title.text = "[b]%s[/b]" % p["name"]
+	var native := str(p.get("native", ""))
+	_portrait.visible = native != ""
+	_portrait.member_id = native
+	_quote.visible = native != ""
+	if native != "":
+		var who := ""
+		for m in GameData.data.party:
+			if m.id == native:
+				who = m.name
+		_quote.text = "%s「%s」" % [who, str(p.get("native_line", ""))]
+	var lines: Array[String] = [str(p.get("desc", ""))]
+	if id == "verna":
+		# 3つのダンジョンの踏破（★ 踏破した ☆ まだ）
+		var marks: Array[String] = []
+		for g in GameData.data.dungeons:
+			if int(RunState.clears.get(g.id, 0)) > 0:
+				marks.append("[color=#f0c860]★%s[/color]" % g.name)
+			else:
+				marks.append("[color=#9a9a9a]☆%s[/color]" % g.name)
+		lines.append(" ".join(PackedStringArray(marks)))
+	if p.get("open", false) and id == "verna" and RunState.in_dungeon:
+		lines.append("[color=#66f2ff]ダンジョンの途中から続けられる[/color]")
+	_info.text = "\n".join(PackedStringArray(lines))
+	# 駒がいないなら、そこまで歩いていく
+	if id != _piece_place and _walk_to.is_empty():
+		_start_walk(id)
+	_update_enter()
+	_map.queue_redraw()
+
+
+## 「入る」ボタン。駒がその町にいて、入れる町のときだけ押せる
+func _update_enter() -> void:
+	var p := _place(_selected)
+	if p.is_empty():
+		return
+	if not _walk_to.is_empty():
+		_enter_button.text = "移動中（地図を押すとすぐ着く）"
+		_enter_button.disabled = true
+	elif not p.get("open", false):
+		_enter_button.text = "まだ入れない"
+		_enter_button.disabled = true
+	else:
 		_enter_button.text = "%sに入る" % p["name"]
 		_enter_button.disabled = false
-	else:
-		lines.append("[color=#bbbbbb]まだ行けない[/color]")
-		_enter_button.text = "まだ行けない"
-		_enter_button.disabled = true
-	_info.text = "\n".join(PackedStringArray(lines))
+
+
+# --- パーティの駒と道 ---------------------------------------------------------
+
+## 場所ID -> [[となりの場所ID, 道筋（地図の px）, 海か], ...]
+var _routes: Dictionary = {}
+
+
+func _pos_px(id: String) -> Vector2:
+	var p := _place(id)
+	return Vector2(float(p["pos"][0]), float(p["pos"][1])) * _world_size
+
+
+## 道と航路をつなぎ目の表にする。道の形は島の絵と同じ曲がり方（逆向きは点を逆に並べる）
+func _build_routes() -> void:
+	_routes.clear()
+	for spec in [["roads", false], ["sea_routes", true]]:
+		for r in _world.get(spec[0], []):
+			var a := str(r[0])
+			var b := str(r[1])
+			if _place(a).is_empty() or _place(b).is_empty():
+				continue
+			var pts: PackedVector2Array = IslandArt.sea_curve(_pos_px(a), _pos_px(b)) if spec[1] else IslandArt.road_curve(_pos_px(a), _pos_px(b))
+			var back := pts.duplicate()
+			back.reverse()
+			_routes.get_or_add(a, []).append([b, pts, spec[1]])
+			_routes.get_or_add(b, []).append([a, back, spec[1]])
+
+
+static func _curve_length(pts: PackedVector2Array) -> float:
+	var total := 0.0
+	for i in range(1, pts.size()):
+		total += pts[i - 1].distance_to(pts[i])
+	return total
+
+
+## いちばん短い道順（場所IDの列）。行けなければ空
+func _find_path(from: String, to: String) -> Array:
+	var dist := {from: 0.0}
+	var prev := {}
+	var open := [from]
+	var done := {}
+	while not open.is_empty():
+		var best := 0
+		for i in open.size():
+			if dist[open[i]] < dist[open[best]]:
+				best = i
+		var cur: String = open[best]
+		open.remove_at(best)
+		if cur == to:
+			break
+		done[cur] = true
+		for e in _routes.get(cur, []):
+			var nb: String = e[0]
+			if done.has(nb):
+				continue
+			var d: float = dist[cur] + _curve_length(e[1])
+			if not dist.has(nb) or d < dist[nb]:
+				dist[nb] = d
+				prev[nb] = [cur, e]
+				if not open.has(nb):
+					open.append(nb)
+	if not prev.has(to):
+		return []
+	var edges := []
+	var at := to
+	while at != from:
+		edges.push_front(prev[at][1])
+		at = prev[at][0]
+	return edges
+
+
+func _start_walk(to: String) -> void:
+	var edges := _find_path(_piece_place, to)
+	if edges.is_empty():
+		return
+	_walk_pts = PackedVector2Array()
+	_walk_sea.clear()
+	for e in edges:
+		var pts: PackedVector2Array = e[1]
+		for i in pts.size():
+			if i == 0 and not _walk_pts.is_empty():
+				continue
+			_walk_pts.append(pts[i])
+			_walk_sea.append(e[2])
+	_walk_len = PackedFloat32Array([0.0])
+	for i in range(1, _walk_pts.size()):
+		_walk_len.append(_walk_len[i - 1] + _walk_pts[i - 1].distance_to(_walk_pts[i]))
+	var total := _walk_len[_walk_len.size() - 1]
+	_walk_dur = clampf(total / WALK_SPEED, WALK_MIN, WALK_MAX)
+	_walk_t = 0.0
+	_walk_to = to
+	Sfx.play("swing", 0.8, -10.0)
+
+
+## 着いた。駒の場所をセーブする
+func _arrive() -> void:
+	if _walk_to.is_empty():
+		return
+	_piece_place = _walk_to
+	_walk_to = ""
+	_walk_pts = PackedVector2Array()
+	RunState.map_place = _piece_place
+	RunState.save_game()
+	_update_enter()
 	_map.queue_redraw()
+
+
+## いまの駒の位置（地図の px）と、海の上か、歩いている途中の進み具合（0〜1）
+func _piece_state() -> Array:
+	if _walk_to.is_empty() or _walk_pts.size() < 2:
+		return [_pos_px(_piece_place), false, 1.0]
+	var u := smoothstep(0.0, 1.0, clampf(_walk_t / _walk_dur, 0.0, 1.0))
+	var d := u * _walk_len[_walk_len.size() - 1]
+	var i := 1
+	while i < _walk_len.size() - 1 and _walk_len[i] < d:
+		i += 1
+	var seg := _walk_len[i] - _walk_len[i - 1]
+	var k := 0.0 if seg <= 0.0 else (d - _walk_len[i - 1]) / seg
+	return [_walk_pts[i - 1].lerp(_walk_pts[i], k), _walk_sea[i], u]
+
+
+## パーティの駒（3人の色の小さな頭を木の台にのせたもの。海の上では小舟に乗る）
+func _draw_piece(s: float) -> void:
+	s *= 1.25
+	var st := _piece_state()
+	var u: float = st[2]
+	# 町にいるときは印の右下に置き、歩くときは道の上へ寄せる
+	var rest := clampf(maxf(1.0 - u * 5.0, (u - 0.8) * 5.0), 0.0, 1.0) if not _walk_to.is_empty() else 1.0
+	var at := _w2s(st[0]) + Vector2(20, 10) * s * rest
+	var walking := not _walk_to.is_empty()
+	var bob := -absf(sin(_time * 14.0)) * 3.0 * s if walking else 0.0
+	_map.draw_set_transform(at + Vector2(1, 6) * s, 0.0, Vector2(1.0, 0.4))
+	_map.draw_circle(Vector2.ZERO, 14.0 * s, Color(0, 0, 0, 0.35))
+	_map.draw_set_transform(Vector2.ZERO)
+	if st[1]:
+		_map.draw_colored_polygon(PackedVector2Array([at + Vector2(-16, 0) * s, at + Vector2(16, 0) * s, at + Vector2(11, 7) * s, at + Vector2(-11, 7) * s]), Color(0.5, 0.33, 0.2))
+		_map.draw_line(at + Vector2(-16, 0) * s, at + Vector2(16, 0) * s, INK, 1.2)
+	else:
+		_map.draw_set_transform(at + Vector2(0, 2) * s, 0.0, Vector2(1.0, 0.45))
+		_map.draw_circle(Vector2.ZERO, 13.0 * s, Color(0.55, 0.38, 0.22))
+		_map.draw_arc(Vector2.ZERO, 13.0 * s, 0, TAU, 24, INK, 1.5, true)
+		_map.draw_set_transform(Vector2.ZERO)
+	var party: Array = GameData.data.party
+	for i in party.size():
+		var hx := (i - (party.size() - 1) / 2.0) * 8.5
+		var h := at + Vector2(hx, -6.0 - (2.0 if i == 1 else 0.0)) * s + Vector2(0, bob if (i + int(_time * 7.0)) % 2 == 0 else bob * 0.5)
+		_map.draw_circle(h, 5.8 * s, INK)
+		_map.draw_circle(h, 4.8 * s, party[i].color)
+		_map.draw_circle(h + Vector2(-1.6, -0.6) * s, 0.9 * s, Color(0, 0, 0, 0.8))
+		_map.draw_circle(h + Vector2(1.6, -0.6) * s, 0.9 * s, Color(0, 0, 0, 0.8))

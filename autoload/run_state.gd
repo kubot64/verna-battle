@@ -21,6 +21,8 @@ var best_floor: Dictionary = {}
 var credits_seen := false
 ## ダンジョンの途中か（セーブして閉じても、つづきから遊べる）
 var in_dungeon := false
+## 島の地図でパーティの駒がいる場所（world.json の場所のID）
+var map_place := "verna"
 
 ## 進み具合のセーブ。Web版ではブラウザの中（IndexedDB）に残る
 const SAVE_PATH := "user://save.json"
@@ -41,6 +43,7 @@ func start_run(seed_value: int = -1) -> void:
 	best_floor.clear()
 	credits_seen = false
 	in_dungeon = false
+	map_place = "verna"
 	progress = PartyProgress.new()
 	dungeon = DungeonRun.new()
 	print("乱数の種: %d（同じ戦闘を再現するときは start_run にこの値を渡す）" % rng.seed)
@@ -89,6 +92,7 @@ func save_game() -> void:
 		"credits_seen": credits_seen,
 		"progress": progress.to_dict(),
 		"in_dungeon": in_dungeon,
+		"map_place": map_place,
 		"dungeon": dungeon.to_dict() if in_dungeon else {},
 	}
 	_write_json(SAVE_PATH, data)
@@ -108,6 +112,7 @@ func load_game() -> bool:
 	attempts = PartyProgress._int_flat(d.get("attempts", {}))
 	best_floor = PartyProgress._int_flat(d.get("best_floor", {}))
 	credits_seen = bool(d.get("credits_seen", false))
+	map_place = str(d.get("map_place", "verna"))
 	progress = PartyProgress.new()
 	progress.load_dict(d.get("progress", {}), GameData.data.skills)
 	in_dungeon = false
