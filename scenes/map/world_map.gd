@@ -8,41 +8,25 @@ extends Control
 signal enter_town(place_id: String)
 signal show_status
 
-const SEA := Color(0.12, 0.2, 0.3)
-const LAND := Color(0.36, 0.42, 0.3)
-const LAND_EDGE := Color(0.62, 0.6, 0.45)
-const MOUNTAIN := Color(0.5, 0.5, 0.46)
-const ROAD := Color(0.85, 0.78, 0.6, 0.55)
+const SEA := Color(0.09, 0.17, 0.27)
 const OPEN_COLOR := Color(0.4, 0.95, 1.0)
 ## 右上の小さな全体図の幅
 const MINI_W := 78.0
 ## 拡大の上限（1.0 が地図の元の大きさ）
 const ZOOM_MAX := 1.8
 const ZOOM_STEP := 1.25
-const LOCKED_COLOR := Color(0.75, 0.75, 0.75)
-const FOREST := Color(0.24, 0.36, 0.24)
-const SAND := Color(0.62, 0.56, 0.38)
-const WATER := Color(0.2, 0.34, 0.48)
-## 島の形（地図の大きさに対する割合）。手で置いた点を滑らかにつなぐ
-const COAST := [
-	[0.14, 0.10], [0.28, 0.04], [0.44, 0.06], [0.56, 0.03], [0.72, 0.07], [0.86, 0.15],
-	[0.93, 0.30], [0.88, 0.40], [0.95, 0.52], [0.91, 0.66], [0.82, 0.74], [0.74, 0.86],
-	[0.60, 0.90], [0.52, 0.95], [0.42, 0.92], [0.30, 0.95], [0.20, 0.86], [0.08, 0.76],
-	[0.05, 0.60], [0.10, 0.48], [0.04, 0.34], [0.08, 0.20],
-]
-## 山（北に連なる山脈）
-const MOUNTAINS := [[0.26, 0.15], [0.31, 0.18], [0.36, 0.20], [0.46, 0.17], [0.52, 0.14], [0.58, 0.18],
-	[0.22, 0.22], [0.29, 0.25], [0.50, 0.22], [0.63, 0.12], [0.70, 0.17], [0.33, 0.10]]
-## 森（木の丸の固まり）
-const FORESTS := [[0.73, 0.33, 0.07], [0.78, 0.41, 0.05], [0.30, 0.38, 0.06], [0.84, 0.24, 0.05], [0.64, 0.72, 0.05]]
-## 湖（中心と半径）と川（点の列）
-const LAKE := [0.62, 0.24, 0.05]
-const RIVER := [[0.62, 0.28], [0.64, 0.40], [0.60, 0.50], [0.58, 0.62], [0.55, 0.74], [0.56, 0.86], [0.58, 0.92]]
-## 離れ小島の形（中心からの割合。地図の大きさに対して）
-const ISLE := [[-0.05, -0.01], [-0.02, -0.035], [0.03, -0.03], [0.055, 0.0], [0.03, 0.03], [-0.03, 0.03]]
-const ROUTE := Color(0.6, 0.85, 1.0, 0.6)
-## 西の砂漠
-const DESERT := [[0.07, 0.50], [0.18, 0.46], [0.28, 0.52], [0.26, 0.66], [0.15, 0.72], [0.07, 0.64]]
+## 古地図の色（町の名前の札、縁取り、方位記号）
+const PAPER := Color(0.93, 0.86, 0.68)
+const INK := Color(0.27, 0.18, 0.1)
+const GOLD := Color(0.78, 0.62, 0.32)
+## 雲の影（地図の大きさに対する割合と大きさ）。ゆっくり東へ流れる
+const CLOUDS := [[0.1, 0.3, 1.0], [0.55, 0.15, 0.8], [0.35, 0.62, 1.2], [0.8, 0.8, 0.9], [0.2, 0.9, 0.7]]
+## 動き（波・雲・煙）を描き直す間隔（秒）
+const ANIM_STEP := 1.0 / 24.0
+
+## 島の地形の絵（一度だけ描いて使い回す。地図の画面を開き直しても描き直さない）
+static var _art_tex: Texture2D
+static var _art_glints: Array = []
 
 var _world: Dictionary = {}
 ## 地図の大きさ（画面より大きい）と、いま見ている左上の位置
@@ -60,6 +44,8 @@ var _selected := ""
 var _map: Control
 var _info: RichTextLabel
 var _enter_button: Button
+var _time := 0.0
+var _anim_wait := 0.0
 
 
 func _ready() -> void:
@@ -167,6 +153,8 @@ func _ready() -> void:
 	status.pressed.connect(func(): show_status.emit())
 	add_child(status)
 
+	if _art_tex == null:
+		_bake_art()
 	# 初めは入れる町（ヴェルナ）を選び、そこを画面のまんなかに
 	_select(str(_world.get("start", "verna")))
 	_center_on.call_deferred(_selected)
@@ -227,128 +215,244 @@ func _center_on(id: String) -> void:
 	_map.queue_redraw()
 
 
+## 島の地形を SubViewport に一度だけ描き、絵（縮小用の段階つき）にして取っておく
+func _bake_art() -> void:
+	var art := preload("res://scenes/map/island_art.gd").new()
+	art.world = _world
+	art.world_size = _world_size
+	var vp := SubViewport.new()
+	vp.size = Vector2i(_world_size * art.ART_SCALE)
+	vp.disable_3d = true
+	vp.transparent_bg = false
+	vp.render_target_update_mode = SubViewport.UPDATE_ONCE
+	vp.add_child(art)
+	add_child(vp)
+	await RenderingServer.frame_post_draw
+	if not is_instance_valid(vp):
+		return
+	_art_glints = art.glints.duplicate()
+	var img := vp.get_texture().get_image()
+	if img != null and not img.is_empty():
+		img.generate_mipmaps()
+		_art_tex = ImageTexture.create_from_image(img)
+		vp.queue_free()
+	else:
+		_art_tex = vp.get_texture()
+	if is_instance_valid(_map):
+		_map.queue_redraw()
+
+
+func _process(delta: float) -> void:
+	# 波のきらめき・雲の影・工場の煙をゆっくり動かす（見えているときだけ）
+	if not is_visible_in_tree() or _map == null:
+		return
+	_time += delta
+	_anim_wait -= delta
+	if _anim_wait <= 0.0:
+		_anim_wait = ANIM_STEP
+		_map.queue_redraw()
+
+
+## 地図の上の点（px）→ 画面の位置
+func _w2s(v: Vector2) -> Vector2:
+	return v * _zoom - _offset
+
+
 func _draw_map() -> void:
-	var rect := Rect2(Vector2.ZERO, _map.size)
-	_map.draw_rect(rect, SEA)
-	# 波の線（地図ごと動く）
-	for i in 14:
-		for k in 8:
-			var w := Vector2(_world_size.x * (0.03 + k * 0.13 + (i % 2) * 0.06), _world_size.y * (0.04 + i * 0.07)) * _zoom - _offset
-			_map.draw_arc(w, 6.0, PI * 1.1, PI * 1.9, 6, Color(1, 1, 1, 0.08), 1.5)
-	# 陸（点を滑らかにつないだ形）
-	var coast := PackedVector2Array()
-	for i in COAST.size():
-		var a: Vector2 = _to_map(COAST[i])
-		var b: Vector2 = _to_map(COAST[(i + 1) % COAST.size()])
-		var c: Vector2 = _to_map(COAST[(i + 2) % COAST.size()])
-		var p0: Vector2 = _to_map(COAST[(i - 1 + COAST.size()) % COAST.size()])
-		for t in 6:
-			coast.append(_catmull(p0, a, b, c, t / 6.0))
-	_map.draw_colored_polygon(coast, LAND)
-	coast.append(coast[0])
-	_map.draw_polyline(coast, LAND_EDGE, 2.0, true)
-	# 離れ小島
-	for p in _world.get("places", []):
-		if p.get("kind", "") != "isle":
+	var area := _map.size
+	_map.draw_rect(Rect2(Vector2.ZERO, area), SEA)
+	if _art_tex != null:
+		_map.draw_texture_rect(_art_tex, Rect2(-_offset, _world_size * _zoom), false)
+	var view := Rect2(Vector2(-40, -40), area + Vector2(80, 80))
+	# 雲の影（地図ごと動き、さらにゆっくり東へ流れる）
+	for c in CLOUDS:
+		var x := fmod(float(c[0]) * _world_size.x + _time * 7.0, _world_size.x + 300.0) - 150.0
+		var at := _w2s(Vector2(x, float(c[1]) * _world_size.y))
+		var k: float = float(c[2]) * 60.0 * _zoom
+		if not view.grow(k * 2.0).has_point(at):
 			continue
-		var isle := PackedVector2Array()
-		for i in ISLE.size():
-			var q0: Vector2 = _isle_pt(p, ISLE[(i - 1 + ISLE.size()) % ISLE.size()])
-			var q1: Vector2 = _isle_pt(p, ISLE[i])
-			var q2: Vector2 = _isle_pt(p, ISLE[(i + 1) % ISLE.size()])
-			var q3: Vector2 = _isle_pt(p, ISLE[(i + 2) % ISLE.size()])
-			for t in 5:
-				isle.append(_catmull(q0, q1, q2, q3, t / 5.0))
-		_map.draw_colored_polygon(isle, LAND)
-		isle.append(isle[0])
-		_map.draw_polyline(isle, LAND_EDGE, 2.0, true)
-	# 船の航路（海の上の点線）
-	for r in _world.get("sea_routes", []):
-		var a := _place(r[0])
-		var b := _place(r[1])
-		if a.is_empty() or b.is_empty():
+		for puff in [[0.0, 0.0, 1.0], [0.9, 0.1, 0.75], [-0.85, 0.15, 0.7], [0.35, -0.35, 0.65], [-0.3, 0.35, 0.6]]:
+			_map.draw_circle(at + Vector2(puff[0], puff[1]) * k, puff[2] * k, Color(0.05, 0.08, 0.1, 0.07))
+	# 海岸の外の波のきらめき
+	for g in _art_glints:
+		var at := _w2s(g[0])
+		if not view.has_point(at):
 			continue
-		var from := _to_map(a["pos"])
-		var to := _to_map(b["pos"])
-		var mid := (from + to) / 2.0 + Vector2(-20, 110)
-		var prev := from
-		for t in range(1, 13):
-			var u := t / 12.0
-			var pt := from.lerp(mid, u).lerp(mid.lerp(to, u), u)
-			if t % 2 == 1:
-				_map.draw_line(prev, pt, ROUTE, 2.0, true)
-			prev = pt
-	# 西の砂漠
-	var desert := PackedVector2Array()
-	for i in DESERT.size():
-		var p0: Vector2 = _to_map(DESERT[(i - 1 + DESERT.size()) % DESERT.size()])
-		var a: Vector2 = _to_map(DESERT[i])
-		var b: Vector2 = _to_map(DESERT[(i + 1) % DESERT.size()])
-		var c: Vector2 = _to_map(DESERT[(i + 2) % DESERT.size()])
-		for t in 5:
-			desert.append(_catmull(p0, a, b, c, t / 5.0))
-	_map.draw_colored_polygon(desert, SAND)
-	for i in 6:
-		var d: Vector2 = _to_map([0.12 + (i % 3) * 0.05, 0.54 + (i / 3) * 0.07])
-		_map.draw_arc(d, 8.0 * _zoom, PI * 1.15, PI * 1.85, 6, Color(0.45, 0.38, 0.22), 2.0)
-	# 川と湖
-	var river := PackedVector2Array()
-	for r in RIVER:
-		river.append(_to_map(r))
-	_map.draw_polyline(river, WATER, maxf(5.0 * _zoom, 2.0), true)
-	_map.draw_circle(_to_map(LAKE), LAKE[2] * _world_size.x * _zoom, WATER)
-	# 森（木の丸を固めて描く）
-	for fo in FORESTS:
-		var center: Vector2 = _to_map(fo)
-		var r: float = float(fo[2]) * _world_size.x * _zoom
-		for k in 9:
-			var ang := k * 2.4
-			var rr := r * (0.25 + 0.75 * fmod(k * 0.37, 1.0))
-			_map.draw_circle(center + Vector2(cos(ang), sin(ang)) * rr, 11.0 * _zoom, FOREST)
-			_map.draw_circle(center + Vector2(cos(ang), sin(ang)) * rr + Vector2(-3, -3) * _zoom, 4.0 * _zoom, FOREST.lightened(0.15))
-	# 山
-	for m in MOUNTAINS:
-		var p: Vector2 = _to_map(m)
-		var ms := clampf(_zoom, 0.45, 1.5)
-		var tri := PackedVector2Array([p + Vector2(-13, 9) * ms, p + Vector2(0, -12) * ms, p + Vector2(13, 9) * ms])
-		_map.draw_colored_polygon(tri, MOUNTAIN)
-		_map.draw_colored_polygon(PackedVector2Array([p + Vector2(-4, -6) * ms, p + Vector2(0, -12) * ms, p + Vector2(4, -6) * ms]), Color(0.92, 0.92, 0.95))
-	# 道（点線）
-	for r in _world.get("roads", []):
-		var a := _place(r[0])
-		var b := _place(r[1])
-		if a.is_empty() or b.is_empty():
+		var a := sin(_time * 1.6 + g[1])
+		if a <= 0.2:
 			continue
-		_map.draw_dashed_line(_to_map(a["pos"]), _to_map(b["pos"]), ROAD, 2.0, 6.0)
-	# 町
+		var w := (3.0 + a * 4.0) * clampf(_zoom, 0.6, 1.4)
+		_map.draw_arc(at, w, PI * 1.15, PI * 1.85, 6, Color(0.9, 0.96, 1.0, (a - 0.2) * 0.55), 1.5, true)
+	# 町の印（選んでいる町は足もとを光らせる）
 	var font := get_theme_default_font()
+	var s := clampf(_zoom, 0.75, 1.35)
 	for p in _world.get("places", []):
-		var at: Vector2 = _to_map(p["pos"])
+		var at := _w2s(Vector2(float(p["pos"][0]), float(p["pos"][1])) * _world_size)
 		var open: bool = p.get("open", false)
-		var color: Color = OPEN_COLOR if open else LOCKED_COLOR
-		var radius := 11.0 if open else 8.0
 		if p["id"] == _selected:
-			_map.draw_circle(at, radius + 7.0, Color(color, 0.25))
-			_map.draw_arc(at, radius + 7.0, 0, TAU, 32, color, 2.0, true)
-		_map.draw_circle(at, radius, Color(0.1, 0.1, 0.12))
-		_map.draw_circle(at, radius - 3.0, color if open else Color(color, 0.6))
-		if p.get("kind", "") == "port":
-			# 港の印（錨の代わりに小さな波）
-			_map.draw_arc(at + Vector2(0, radius + 5), 5.0, 0.2, PI - 0.2, 8, color, 2.0)
+			var pulse := 0.5 + 0.5 * sin(_time * 3.0)
+			var col: Color = OPEN_COLOR if open else PAPER
+			_map.draw_circle(at + Vector2(0, 4) * s, 24.0 * s, Color(col, 0.16 + 0.12 * pulse))
+			_map.draw_arc(at + Vector2(0, 4) * s, 24.0 * s, 0, TAU, 40, Color(col, 0.9), 2.0, true)
+		elif open:
+			_map.draw_arc(at + Vector2(0, 4) * s, 20.0 * s, 0, TAU, 40, Color(OPEN_COLOR, 0.55), 1.5, true)
+		_draw_icon(str(p.get("icon", p.get("kind", ""))), at, s)
+	# 名前の札（羊皮紙の色。行ける町は水色の縁）
+	for p in _world.get("places", []):
+		var at := _w2s(Vector2(float(p["pos"][0]), float(p["pos"][1])) * _world_size)
+		var open: bool = p.get("open", false)
 		var label: String = p["name"]
 		var fs := 14 if open else 12
 		var w := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-		var pos := at + Vector2(-w / 2.0, -radius - 8)
-		pos.x = clampf(pos.x, 4.0, _map.size.x - w - 4.0)
-		_map.draw_string_outline(font, pos, label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 4, Color(0, 0, 0, 0.8))
-		_map.draw_string(font, pos, label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color.WHITE if open else Color(1, 1, 1, 0.75))
+		var box := Rect2(at + Vector2(-w / 2.0 - 6.0, -32.0 * s - fs - 6.0), Vector2(w + 12.0, fs + 7.0))
+		box.position.x = clampf(box.position.x, 4.0, area.x - box.size.x - 4.0)
+		_map.draw_rect(Rect2(box.position + Vector2(2, 2), box.size), Color(0, 0, 0, 0.3))
+		_map.draw_rect(box, PAPER if open else PAPER.darkened(0.12))
+		_map.draw_rect(box, OPEN_COLOR.darkened(0.25) if open else INK, false, 1.5 if open else 1.0)
+		_map.draw_string(font, box.position + Vector2(6.0, fs + 1.0), label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, INK)
+	_draw_frame(area)
+	_draw_compass(Vector2(34, 36))
 	_draw_minimap()
+
+
+## 町の印。種類ごとに形を変える（港・城・鉱山・工場・市場・遺跡・小島）
+func _draw_icon(kind: String, at: Vector2, s: float) -> void:
+	var o := at
+	var P := func(pts: Array) -> PackedVector2Array:
+		var out := PackedVector2Array()
+		for q in pts:
+			out.append(o + Vector2(q[0], q[1]) * s)
+		return out
+	var fill := func(pts: Array, col: Color) -> void:
+		var poly: PackedVector2Array = P.call(pts)
+		_map.draw_colored_polygon(poly, col)
+		poly.append(poly[0])
+		_map.draw_polyline(poly, INK, 1.2, true)
+	var wall := Color(0.86, 0.8, 0.68)
+	var roof := Color(0.72, 0.3, 0.22)
+	var stone := Color(0.62, 0.6, 0.56)
+	# 足もとの影
+	_map.draw_set_transform(o + Vector2(2, 9) * s, 0.0, Vector2(1.0, 0.38))
+	_map.draw_circle(Vector2.ZERO, 17.0 * s, Color(0, 0, 0, 0.32))
+	_map.draw_set_transform(Vector2.ZERO)
+	match kind:
+		"port":
+			# 桟橋と家と帆船
+			_map.draw_line(o + Vector2(-2, 8) * s, o + Vector2(-2, 18) * s, Color(0.45, 0.3, 0.18), 3.0 * s)
+			fill.call([[-15, 8], [-15, -2], [-9, -8], [-3, -2], [-3, 8]], wall)
+			fill.call([[-16, -1], [-9, -9], [-2, -1]], roof)
+			fill.call([[-3, 8], [-3, -4], [3, -10], [9, -4], [9, 8]], wall)
+			fill.call([[-4, -3], [3, -11], [10, -3]], Color(0.25, 0.4, 0.62))
+			fill.call([[6, 12], [20, 12], [17, 17], [9, 17]], Color(0.45, 0.3, 0.18))
+			_map.draw_line(o + Vector2(13, 12) * s, o + Vector2(13, -6) * s, INK, 1.5)
+			fill.call([[14, -5], [21, 9], [14, 9]], Color(0.97, 0.95, 0.88))
+		"castle":
+			# 城壁・塔ふたつ・旗
+			fill.call([[-14, 9], [-14, -2], [14, -2], [14, 9]], stone)
+			for x in [-14, -6, 2, 10]:
+				fill.call([[x, -2], [x, -5], [x + 4, -5], [x + 4, -2]], stone)
+			fill.call([[-19, 9], [-19, -10], [-11, -10], [-11, 9]], stone.lightened(0.1))
+			fill.call([[11, 9], [11, -10], [19, -10], [19, 9]], stone.darkened(0.08))
+			fill.call([[-20, -10], [-15, -20], [-10, -10]], Color(0.25, 0.32, 0.55))
+			fill.call([[10, -10], [15, -20], [20, -10]], Color(0.25, 0.32, 0.55))
+			fill.call([[-4, 9], [-4, 2], [0, -1], [4, 2], [4, 9]], Color(0.3, 0.22, 0.14))
+			_map.draw_line(o + Vector2(15, -20) * s, o + Vector2(15, -28) * s, INK, 1.2)
+			fill.call([[15, -28], [23, -26], [15, -23]], Color(0.85, 0.2, 0.2))
+		"mine":
+			# 岩山の坑道の口と、線路
+			fill.call([[-20, 10], [-14, -6], [-4, -14], [8, -10], [18, -2], [21, 10]], Color(0.5, 0.45, 0.4))
+			fill.call([[-6, 10], [-6, 0], [0, -6], [6, 0], [6, 10]], Color(0.12, 0.1, 0.09))
+			_map.draw_line(o + Vector2(-7, 0) * s, o + Vector2(7, 0) * s, Color(0.55, 0.38, 0.2), 2.5 * s)
+			_map.draw_line(o + Vector2(-7, 0) * s, o + Vector2(-7, 10) * s, Color(0.55, 0.38, 0.2), 2.5 * s)
+			_map.draw_line(o + Vector2(7, 0) * s, o + Vector2(7, 10) * s, Color(0.55, 0.38, 0.2), 2.5 * s)
+			for k in 4:
+				_map.draw_line(o + Vector2(-3 + k * 2, 11 + k * 2) * s, o + Vector2(5 + k * 2, 11 + k * 2) * s, INK, 1.0)
+			fill.call([[10, 10], [10, 3], [15, -1], [20, 3], [20, 10]], wall)
+		"factory":
+			# のこぎり屋根の工場と煙突ふたつ（煙はゆっくり上る）
+			fill.call([[-18, 9], [-18, -2], [-12, -8], [-12, -2], [-4, -8], [-4, -2], [4, -8], [4, -2], [12, -8], [12, 9]], Color(0.6, 0.42, 0.34))
+			fill.call([[13, 9], [13, -20], [18, -20], [18, 9]], Color(0.42, 0.34, 0.3))
+			fill.call([[5, -2], [5, -16], [9, -16], [9, -2]], Color(0.42, 0.34, 0.3))
+			for wx in [-14, -7, 0, 6]:
+				_map.draw_rect(Rect2(o + Vector2(wx, 1) * s, Vector2(3, 3) * s), Color(1.0, 0.85, 0.45))
+			for chim in [[15.5, -20, 0.0], [7, -16, 1.7]]:
+				for k in 4:
+					var t := fmod(_time * 0.35 + k * 0.25 + chim[2], 1.0)
+					var at2: Vector2 = o + (Vector2(chim[0], chim[1]) + Vector2(t * 10.0 + sin(t * 6.0 + k) * 2.0, -t * 22.0)) * s
+					_map.draw_circle(at2, (2.5 + t * 5.0) * s, Color(0.85, 0.85, 0.85, 0.45 * (1.0 - t)))
+		"market":
+			# しまの天幕ふたつと荷
+			fill.call([[-18, 8], [-10, -12], [-2, 8]], Color(0.95, 0.9, 0.78))
+			fill.call([[-14, 8], [-10, -12], [-6, 8]], Color(0.75, 0.25, 0.2))
+			fill.call([[0, 8], [8, -16], [17, 8]], Color(0.95, 0.9, 0.78))
+			fill.call([[4, 8], [8, -16], [12, 8]], Color(0.2, 0.45, 0.6))
+			_map.draw_line(o + Vector2(8, -16) * s, o + Vector2(8, -22) * s, INK, 1.2)
+			fill.call([[8, -22], [14, -20], [8, -18]], Color(0.95, 0.75, 0.2))
+			fill.call([[17, 10], [17, 4], [22, 4], [22, 10]], Color(0.6, 0.42, 0.24))
+		"ruins":
+			# 折れた柱と、落ちた石
+			fill.call([[-16, -1], [12, -1], [12, 3], [-16, 3]], stone.lightened(0.1))
+			fill.call([[-16, 3], [-16, 10], [16, 10], [16, 3]], stone.darkened(0.05))
+			fill.call([[-13, -1], [-13, -18], [-8, -18], [-8, -1]], stone.lightened(0.2))
+			fill.call([[-3, -1], [-3, -12], [0, -14], [2, -11], [2, -1]], stone.lightened(0.2))
+			fill.call([[7, -1], [7, -7], [9, -9], [12, -6], [12, -1]], stone.lightened(0.2))
+			fill.call([[-15, -18], [-6, -18], [-6, -21], [-15, -21]], stone)
+			fill.call([[14, 10], [15, 5], [21, 6], [21, 10]], stone)
+			_map.draw_line(o + Vector2(-10, -14) * s, o + Vector2(-10, -4) * s, Color(0.3, 0.5, 0.25, 0.8), 1.5)
+		"isle":
+			# 小屋とヤシの木
+			fill.call([[-12, 9], [-12, 1], [-6, -4], [0, 1], [0, 9]], wall)
+			fill.call([[-13, 2], [-6, -5], [1, 2]], Color(0.7, 0.55, 0.3))
+			_map.draw_line(o + Vector2(8, 10) * s, o + Vector2(5, -10) * s, Color(0.5, 0.35, 0.2), 2.5 * s)
+			for leaf in [[-1, -1], [1, -1], [-0.6, 0.5], [0.8, 0.6]]:
+				_map.draw_line(o + Vector2(5, -10) * s, o + (Vector2(5, -10) + Vector2(leaf[0] * 11, leaf[1] * 6 + 3)) * s, Color(0.2, 0.5, 0.25), 3.0 * s)
+		_:
+			fill.call([[-8, 8], [-8, -2], [0, -9], [8, -2], [8, 8]], wall)
+
+
+## 画面のふちの古地図らしい縁取り（ふちを暗く、二重の線と角の飾り）
+func _draw_frame(area: Vector2) -> void:
+	var dark := Color(0.12, 0.08, 0.04, 0.5)
+	var clear := Color(0.12, 0.08, 0.04, 0.0)
+	var d := 22.0
+	var rects := [
+		[Vector2(0, 0), Vector2(area.x, 0), Vector2(area.x - d, d), Vector2(d, d)],
+		[Vector2(0, area.y), Vector2(area.x, area.y), Vector2(area.x - d, area.y - d), Vector2(d, area.y - d)],
+		[Vector2(0, 0), Vector2(0, area.y), Vector2(d, area.y - d), Vector2(d, d)],
+		[Vector2(area.x, 0), Vector2(area.x, area.y), Vector2(area.x - d, area.y - d), Vector2(area.x - d, d)],
+	]
+	for r in rects:
+		_map.draw_polygon(PackedVector2Array(r), PackedColorArray([dark, dark, clear, clear]))
+	_map.draw_rect(Rect2(Vector2(1.5, 1.5), area - Vector2(3, 3)), INK, false, 3.0)
+	_map.draw_rect(Rect2(Vector2(6, 6), area - Vector2(12, 12)), Color(GOLD, 0.85), false, 1.2)
+	for c in [Vector2(6, 6), Vector2(area.x - 6, 6), Vector2(6, area.y - 6), Vector2(area.x - 6, area.y - 6)]:
+		_map.draw_colored_polygon(PackedVector2Array([c + Vector2(0, -5), c + Vector2(5, 0), c + Vector2(0, 5), c + Vector2(-5, 0)]), GOLD)
+		_map.draw_circle(c, 1.6, INK)
+
+
+## 方位記号（左上）
+func _draw_compass(c: Vector2) -> void:
+	var r := 22.0
+	_map.draw_circle(c, r + 3.0, Color(PAPER, 0.75))
+	_map.draw_arc(c, r + 3.0, 0, TAU, 40, INK, 1.2, true)
+	_map.draw_arc(c, r - 3.0, 0, TAU, 40, Color(INK, 0.5), 1.0, true)
+	for i in 8:
+		var a := -PI / 2.0 + i * PI / 4.0
+		var long := i % 2 == 0
+		var tip := c + Vector2(cos(a), sin(a)) * (r if long else r * 0.6)
+		var side := Vector2(cos(a + PI / 2.0), sin(a + PI / 2.0)) * (4.5 if long else 3.0)
+		_map.draw_colored_polygon(PackedVector2Array([c, tip, c + side]), INK if long else Color(INK, 0.7))
+		_map.draw_colored_polygon(PackedVector2Array([c, tip, c - side]), GOLD if long else PAPER.darkened(0.2))
+	_map.draw_circle(c, 2.5, Color(0.8, 0.2, 0.15))
+	var font := get_theme_default_font()
+	_map.draw_string_outline(font, c + Vector2(-4.5, -r - 5.0), "N", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, 3, PAPER)
+	_map.draw_string(font, c + Vector2(-4.5, -r - 5.0), "N", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, INK)
 
 
 ## 右上の小さな全体図。いま見ている所を枠で示す（押すとそこへ動く）
 func _mini_rect() -> Rect2:
 	var h := MINI_W * _world_size.y / _world_size.x
-	return Rect2(Vector2(_map.size.x - MINI_W - 6.0, 6.0), Vector2(MINI_W, h))
+	return Rect2(Vector2(_map.size.x - MINI_W - 12.0, 12.0), Vector2(MINI_W, h))
 
 
 ## 島全体が見えているか（このときは全体図を出さない）
@@ -361,31 +465,18 @@ func _draw_minimap() -> void:
 		return
 	var r := _mini_rect()
 	var k := r.size.x / _world_size.x
-	_map.draw_rect(r.grow(2.0), Color(0, 0, 0, 0.55))
-	_map.draw_rect(r, SEA.darkened(0.2))
-	var shape := PackedVector2Array()
-	for c in COAST:
-		shape.append(r.position + Vector2(float(c[0]) * _world_size.x, float(c[1]) * _world_size.y) * k)
-	_map.draw_colored_polygon(shape, LAND)
-	for p in _world.get("places", []):
-		if p.get("kind", "") == "isle":
-			var c: Vector2 = r.position + Vector2(float(p["pos"][0]) * _world_size.x, float(p["pos"][1]) * _world_size.y) * k
-			_map.draw_circle(c, 3.5, LAND)
+	_map.draw_rect(r.grow(3.0), INK)
+	_map.draw_rect(r.grow(1.5), GOLD)
+	if _art_tex != null:
+		_map.draw_texture_rect(_art_tex, r, false)
+	else:
+		_map.draw_rect(r, SEA)
 	for p in _world.get("places", []):
 		var at: Vector2 = r.position + Vector2(float(p["pos"][0]) * _world_size.x, float(p["pos"][1]) * _world_size.y) * k
-		_map.draw_circle(at, 2.5 if p.get("open", false) else 1.8, OPEN_COLOR if p.get("open", false) else LOCKED_COLOR)
+		_map.draw_circle(at, 2.8 if p.get("open", false) else 2.0, INK)
+		_map.draw_circle(at, 2.0 if p.get("open", false) else 1.3, OPEN_COLOR if p.get("open", false) else PAPER)
 	var view := Rect2(r.position + _offset / _zoom * k, _map.size / _zoom * k).intersection(r)
-	_map.draw_rect(view, Color(1, 1, 1, 0.9), false, 1.5)
-
-
-func _isle_pt(p: Dictionary, d) -> Vector2:
-	return _to_map([float(p["pos"][0]) + float(d[0]), float(p["pos"][1]) + float(d[1]) * _world_size.x / _world_size.y * 1.0])
-
-
-static func _catmull(p0: Vector2, p1: Vector2, p2: Vector2, p3: Vector2, t: float) -> Vector2:
-	var t2 := t * t
-	var t3 := t2 * t
-	return 0.5 * ((2.0 * p1) + (-p0 + p2) * t + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t2 + (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * t3)
+	_map.draw_rect(view, Color(1, 1, 1, 0.95), false, 1.5)
 
 
 ## 地図をなぞると動かす。動かさずに離したら、いちばん近い町を選ぶ（指で押しやすいよう、少し離れていても拾う）
