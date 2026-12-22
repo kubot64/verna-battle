@@ -9,10 +9,15 @@ const DungeonSelect = preload("res://scenes/select/dungeon_select.gd")
 const Credits = preload("res://scenes/credits/credits.gd")
 const StatusScreen = preload("res://scenes/status/status_screen.gd")
 const WorldMap = preload("res://scenes/map/world_map.gd")
+const StoryScene = preload("res://scenes/story/story_scene.gd")
+## 踏破したあとに一度だけ見せる場面（ダンジョンのID -> 場面のID）
+const STORY_AFTER := {"sealed_quarry": "garud_home"}
 
 
 ## 直前の戦闘でダンジョンを踏破したか（_on_battle_resolved で決め、_on_battle_finished で使う）
 var _just_cleared := false
+## いま行き先を選んでいる町（港町ヴェルナ / 鉱山村ドルム）
+var _town := "verna"
 
 
 func _ready() -> void:
@@ -47,6 +52,18 @@ func _show_credits() -> void:
 	Bgm.play("credits")
 
 
+func _show_story(story_id: String) -> void:
+	_clear()
+	RunState.story_seen[story_id] = true
+	RunState.save_game()
+	var scene := StoryScene.new()
+	scene.story_id = story_id
+	scene.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(scene)
+	scene.finished.connect(_show_select)
+	Bgm.play("select")
+
+
 func _clear() -> void:
 	for child in get_children():
 		child.queue_free()
@@ -58,7 +75,9 @@ func _show_map() -> void:
 	var world := WorldMap.new()
 	world.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(world)
-	world.enter_town.connect(func(_id): _show_select())
+	world.enter_town.connect(func(id):
+		_town = id
+		_show_select())
 	world.show_status.connect(_show_status.bind(_show_map))
 	Bgm.play("select")
 
@@ -66,6 +85,7 @@ func _show_map() -> void:
 func _show_select() -> void:
 	_clear()
 	var select := DungeonSelect.new()
+	select.town = _town
 	select.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(select)
 	select.chosen.connect(_enter)
@@ -137,10 +157,16 @@ func _on_battle_resolved(won: bool) -> void:
 ## choice は結果の画面で押したボタン: "next"（次の戦闘へ）、"again"（もう一度挑む）、"select"（行き先を選ぶ）
 func _on_battle_finished(won: bool, choice: String) -> void:
 	var id: String = RunState.dungeon.dungeon.id
+	_town = RunState.dungeon.dungeon.town
 	if won and _just_cleared:
-		# 3つのダンジョンを初めて全部踏破したら、スタッフロール
-		if RunState.all_cleared() and not RunState.credits_seen:
+		# 港町ヴェルナの3つのダンジョンを初めて全部踏破したら、スタッフロール
+		if RunState.all_cleared("verna") and not RunState.credits_seen:
 			_show_credits()
+			return
+		# 踏破のあとの場面（一度だけ）
+		var story: String = STORY_AFTER.get(id, "")
+		if story != "" and not RunState.story_seen.has(story):
+			_show_story(story)
 			return
 	elif won and choice == "next":
 		_start_battle()

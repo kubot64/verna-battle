@@ -15,6 +15,9 @@ signal back_to_map
 
 const CARD_HEIGHT := 166.0
 
+## どの町の行き先か（world.json の場所のID）。main が置く
+var town := "verna"
+
 
 func _ready() -> void:
 	var bg := ColorRect.new()
@@ -69,7 +72,7 @@ func _ready() -> void:
 	back.pressed.connect(func(): back_to_map.emit())
 	head.add_child(back)
 	var title := Label.new()
-	title.text = "港町ヴェルナ"
+	title.text = _town_name()
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title.add_theme_font_size_override("font_size", 22)
@@ -92,11 +95,12 @@ func _ready() -> void:
 	root.add_child(sub)
 
 	# ダンジョンの途中でセーブしてあれば、つづきから
-	if RunState.in_dungeon:
+	if RunState.in_dungeon and RunState.dungeon.dungeon.town == town:
 		root.add_child(_continue_button())
 
 	for g in GameData.data.dungeons:
-		root.add_child(_card(g))
+		if g.town == town:
+			root.add_child(_card(g))
 
 	# 一度スタッフロールを見たら、もう一度見られるようにする
 	if RunState.credits_seen:
@@ -205,7 +209,7 @@ func _card(g) -> Button:
 	head.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	box.add_child(head)
 	head.add_child(_label(g.name, 20, Color.WHITE, true))
-	var stars := _label("★".repeat(g.stars) + "☆".repeat(maxi(3 - g.stars, 0)), 16, Color(1.0, 0.84, 0.3))
+	var stars := _label("★".repeat(g.stars) + "☆".repeat(maxi(3 - g.stars, 0)), 16 if g.stars <= 3 else 13, Color(1.0, 0.84, 0.3))
 	stars.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	stars.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(stars)
@@ -217,6 +221,16 @@ func _card(g) -> Button:
 	box.add_child(_label(_record(g), 12, Color(0.6, 0.95, 0.7)))
 	box.add_child(_label(_learn_text(g), 12, Color(1.0, 0.84, 0.3)))
 	return button
+
+
+## 町の名前（world.json から）
+func _town_name() -> String:
+	var parsed = JSON.parse_string(FileAccess.get_file_as_string("res://data/world.json"))
+	if parsed is Dictionary:
+		for p in parsed.get("places", []):
+			if p.get("id", "") == town:
+				return str(p.get("name", town))
+	return town
 
 
 func _label(text: String, font_size: int, color: Color, _bold: bool = false) -> Label:

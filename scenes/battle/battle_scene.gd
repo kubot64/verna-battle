@@ -38,6 +38,12 @@ const DELAYS := {
 	"telegraph_fail": 0.6,
 	"fog_warn": 0.9,
 	"fog_end": 0.3,
+	"hazard_warn": 0.9,
+	"hazard": 0.7,
+	"hazard_end": 0.3,
+	"burrow_warn": 0.9,
+	"burrow_end": 0.9,
+	"shield_break": 1.1,
 }
 const AWAKEN_COLOR := Color(1.0, 0.84, 0.3)
 const RESONANCE_COLOR := Color(0.4, 0.95, 1.0)
@@ -167,6 +173,15 @@ func start(encounter_id: String, lap: int = 0, context: Dictionary = {}) -> void
 		_log_line("　%s: %s" % [def.name, TARGET_RULE_TEXT.get(e.target_rule, "狙う相手は気まぐれ")])
 		if e.gimmick.has("cover"):
 			_log_line("[color=#%s]　%s は木箱の陰に隠れている。先に木箱を壊さないと当たらない[/color]" % [WARN_COLOR.to_html(false), def.name])
+		if e.gimmick.has("burrow"):
+			_log_line("[color=#%s]　%s は地中に潜ることがある。潜ったターンは攻撃が当たらず、出てきた直後は無防備[/color]" % [WARN_COLOR.to_html(false), def.name])
+		if e.gimmick.has("shield"):
+			_log_line("[color=#%s]　%s は光る結晶に守られている。結晶を全部壊すと守りが崩れる[/color]" % [WARN_COLOR.to_html(false), def.name])
+	match str(battle.hazard.get("kind", "")):
+		"rockfall":
+			_log_line("[color=#%s]▲ 天井が崩れやすい。天井が揺れたら、次のターンに落盤が全員に来る[/color]" % WARN_COLOR.to_html(false))
+		"blizzard":
+			_log_line("[color=#%s]▲ ときどき吹雪く。吹雪のターンは気力がたまらない[/color]" % WARN_COLOR.to_html(false))
 	_begin_command_input()
 
 
@@ -1131,9 +1146,20 @@ func _refresh_info() -> void:
 	for e in battle.fogged_next():
 		lines.append("[color=#%s]▲ 霧で%sが見えにくい。このターン、攻撃は半分ほど外れる[/color]" % [
 			WARN_COLOR.to_html(false), e.name])
+	var hz: Dictionary = battle.hazard_next()
+	if not hz.is_empty():
+		var what: String = "落盤が来る" if hz.get("kind", "") == "rockfall" else "吹雪"
+		lines.append("[color=#%s]▲ このターンは%s。%s[/color]" % [WARN_COLOR.to_html(false), what, str(hz.get("hint", ""))])
+	for e in battle.burrowed_next():
+		lines.append("[color=#%s]▲ %sは地中。このターン、攻撃は当たらない（守って気力をためる好機）[/color]" % [WARN_COLOR.to_html(false), e.name])
+	for e in battle.exposed_next():
+		lines.append("[color=#%s]▲ %sが飛び出してくる。このターンは無防備（受けるダメージ%.1f倍）[/color]" % [
+			WARN_COLOR.to_html(false), e.name, float(e.gimmick["burrow"].get("exposed", 1.5))])
 	var target_name: String = target.name if target != null else "-"
 	if target != null and battle.is_covered(target):
 		target_name += "（木箱の陰。先に木箱に当たる）"
+	elif target != null and battle.is_shielded(target):
+		target_name += "（結晶の守りでダメージが大きく減る）"
 	if battle.alive(battle.enemies).size() > 1:
 		lines.append("%sの狙い: [b]%s[/b]（敵を押すと変わる）" % [member.name, target_name])
 	else:
@@ -1381,6 +1407,12 @@ func _show_event(ev: Dictionary) -> void:
 				_log_line("[color=#%s]%s は %s[/color]" % [GUARD_COLOR.to_html(false), ev["actor_name"], ev["skill_name"]])
 		"miss":
 			var mview = _views[ev["target"]]
+			if ev.get("burrow", false):
+				# 地中に潜った敵への攻撃は当たらない
+				_pop_text(mview, "地中にいる", Color(0.85, 0.75, 0.6))
+				Sfx.play("swing", 1.4, -6.0)
+				_log_line("　%s は地中にいて、攻撃が当たらない" % ev["target_name"])
+				return
 			if ev.get("fog", false):
 				# 霧に隠れた敵への攻撃が外れた
 				_pop_text(mview, "霧で外れた", Color(0.8, 0.85, 0.9))
@@ -1432,6 +1464,56 @@ func _show_event(ev: Dictionary) -> void:
 				create_tween().tween_property(_views[ev["actor"]], "self_modulate:a", 0.25, 0.6)
 			_flash(Color(0.8, 0.85, 0.9), 0.25, 0.6)
 			_log_line("[color=#%s]▲ %s[/color]" % [WARN_COLOR.to_html(false), ev["text"]])
+		"hazard_warn":
+			# 次のターンの落盤・吹雪の予告
+			if ev["kind"] == "rockfall":
+				_screen_shake(4.0, 0.5)
+				Sfx.play("heavy", 1.4, -10.0)
+			else:
+				_flash(Color(0.9, 0.95, 1.0), 0.2, 0.5)
+			_log_line("[color=#%s]▲ %s[/color]" % [WARN_COLOR.to_html(false), ev["text"]])
+		"hazard":
+			if ev["kind"] == "rockfall":
+				# 落盤: 味方全員に印を付けて、岩が落ちる
+				var rskill = GameData.data.skills.get(ev["skill"])
+				_hit = _hit_profile(rskill, null)
+				for m in battle.party:
+					if m.is_alive():
+						_views[m.uid].targeted = true
+				_show_banner(ev["skill_name"], Color(1.0, 0.55, 0.45))
+				_screen_shake(12.0, 0.5)
+				Sfx.play("heavy", 0.7, -2.0)
+			else:
+				# 吹雪: 白く吹きつける
+				_show_banner("吹雪", Color(0.85, 0.95, 1.0))
+				_flash(Color(0.92, 0.97, 1.0), 0.55, 0.8)
+				Sfx.play("swing", 0.5, -6.0)
+			_log_line("[color=#%s]▲ %s[/color]" % [WARN_COLOR.to_html(false), ev["text"]])
+		"hazard_end":
+			_log_line("　%s" % ev["text"])
+		"burrow_warn":
+			# 次のターンは地中: 姿を薄くする
+			if _views.has(ev["actor"]):
+				create_tween().tween_property(_views[ev["actor"]], "self_modulate:a", 0.2, 0.6)
+			_screen_shake(3.0, 0.4)
+			_log_line("[color=#%s]▲ %s[/color]" % [WARN_COLOR.to_html(false), ev["text"]])
+		"burrow_end":
+			# 次のターンに飛び出してくる（無防備）
+			if _views.has(ev["actor"]):
+				var bview2 = _views[ev["actor"]]
+				create_tween().tween_property(bview2, "self_modulate:a", 1.0, 0.5)
+				bview2.glow_color = BIG_HIT_COLOR
+				create_tween().tween_property(bview2, "glow", 0.0, 1.0).from(1.0)
+			_screen_shake(6.0, 0.5)
+			_log_line("[color=#%s]▲ %s[/color]" % [WARN_COLOR.to_html(false), ev["text"]])
+		"shield_break":
+			var sview = _views[ev["actor"]]
+			sview.glow_color = Color(0.6, 0.95, 1.0)
+			create_tween().tween_property(sview, "glow", 0.0, 1.0).from(1.4)
+			_show_banner("守りが崩れた！", Color(0.6, 0.95, 1.0))
+			_flash(Color(0.7, 0.95, 1.0), 0.4, 0.3)
+			Sfx.play("chime", 0.8)
+			_log_line("[color=#%s]◆ %s[/color]" % [GUARD_COLOR.to_html(false), ev["text"]])
 		"fog_end":
 			if _views.has(ev["actor"]):
 				create_tween().tween_property(_views[ev["actor"]], "self_modulate:a", 1.0, 0.4)
@@ -1489,6 +1571,10 @@ func _show_event(ev: Dictionary) -> void:
 			var note := "（共鳴）" if linked else ""
 			if ev.has("guarded"):
 				note = "（防御で半分）"
+			elif ev.get("exposed", false):
+				note = "（無防備）"
+			elif ev.get("shielded", false):
+				note = "（結晶の守りで減った）"
 			_log_line("　%s に %d のダメージ%s" % [ev["target_name"], ev["amount"], note])
 		"down":
 			var down_view = _views[ev["target"]]

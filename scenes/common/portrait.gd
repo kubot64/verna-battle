@@ -14,10 +14,16 @@ func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 
+## 仲間でない人（場面に出る人）。色だけ決めて同じ描き方にする
+const OTHERS := {"foreman": Color(0.62, 0.5, 0.4)}
+
+
 func _member():
 	for m in GameData.data.party:
 		if m.id == member_id:
 			return m
+	if OTHERS.has(member_id):
+		return {"color": OTHERS[member_id]}
 	return null
 
 
@@ -32,7 +38,8 @@ func _draw() -> void:
 	draw_circle(c, r - 2.0, Color(0.93, 0.86, 0.68))
 	var head := c + Vector2(0, r * 0.12)
 	var hr := r * 0.62
-	draw_circle(head, hr, m.color)
+	var col: Color = m["color"] if m is Dictionary else m.color
+	draw_circle(head, hr, col)
 	draw_circle(head + Vector2(-hr * 0.3, -hr * 0.35), hr * 0.35, Color(1, 1, 1, 0.18))
 	var eye := hr * 0.14
 	draw_circle(head + Vector2(-hr * 0.32, -hr * 0.05), eye, Color(0, 0, 0, 0.8))
@@ -53,6 +60,15 @@ func _draw() -> void:
 			draw_rect(Rect2(head + Vector2(-hr * 1.1, -hr * 0.38), Vector2(hr * 2.2, hr * 0.14)), Color(0.75, 0.58, 0.12))
 			draw_circle(head + Vector2(0, -hr * 0.72), hr * 0.2, Color(1.0, 0.97, 0.75))
 			draw_arc(head + Vector2(0, -hr * 0.72), hr * 0.2, 0, TAU, 12, Color(0.4, 0.3, 0.1), 1.0, true)
+		"foreman":
+			# ドルムの親方: 古いヘルメットと白いひげ
+			draw_colored_polygon(PackedVector2Array([
+				head + Vector2(-hr * 1.0, -hr * 0.35), head + Vector2(-hr * 0.75, -hr * 0.85), head + Vector2(0, -hr * 1.08),
+				head + Vector2(hr * 0.75, -hr * 0.85), head + Vector2(hr * 1.0, -hr * 0.35)]), Color(0.55, 0.5, 0.42))
+			draw_rect(Rect2(head + Vector2(-hr * 1.05, -hr * 0.42), Vector2(hr * 2.1, hr * 0.12)), Color(0.4, 0.36, 0.3))
+			draw_colored_polygon(PackedVector2Array([
+				head + Vector2(-hr * 0.7, hr * 0.15), head + Vector2(hr * 0.7, hr * 0.15), head + Vector2(hr * 0.45, hr * 0.85),
+				head + Vector2(0, hr * 1.05), head + Vector2(-hr * 0.45, hr * 0.85)]), Color(0.92, 0.92, 0.9))
 		"gunner":
 			# 額のゴーグル
 			draw_line(head + Vector2(-hr * 0.98, -hr * 0.55), head + Vector2(hr * 0.98, -hr * 0.55), Color(0.3, 0.22, 0.16), hr * 0.18)

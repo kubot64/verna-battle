@@ -25,6 +25,8 @@ class SkillDef:
 	var defend: Dictionary = {}
 	## ボタンに出す短い説明（守りの技）
 	var short: String
+	## 1人を狙う技で、続けて当てる回数（大狼の連撃など）。守りは1回ごとに効く
+	var hits: int = 1
 
 	static func from_dict(d: Dictionary) -> SkillDef:
 		var s := SkillDef.new()
@@ -41,6 +43,7 @@ class SkillDef:
 		s.heal_ratio = float(d.get("heal_ratio", 0.0))
 		s.defend = d.get("defend", {})
 		s.short = str(d.get("short", ""))
+		s.hits = maxi(int(d.get("hits", 1)), 1)
 		return s
 
 
@@ -113,10 +116,16 @@ class DungeonDef:
 	var desc: String = ""
 	var bg: Color = Color(0.18, 0.18, 0.2)
 	var floors: Array = []
+	## このダンジョンがある町（world.json の場所のID）
+	var town: String = "verna"
+	## ダンジョン全体の仕掛け（どの戦闘でも起きる）。kind: rockfall（予告の次のターンに全員へ落盤）/ blizzard（そのターンは気力がたまらない）
+	var hazard: Dictionary = {}
 
 	static func from_dict(d: Dictionary) -> DungeonDef:
 		var g := DungeonDef.new()
 		g.id = str(d["id"])
+		g.town = str(d.get("town", "verna"))
+		g.hazard = d.get("hazard", {})
 		g.name = str(d.get("name", g.id))
 		g.stars = int(d.get("stars", 1))
 		g.desc = str(d.get("desc", ""))

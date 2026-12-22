@@ -1,5 +1,5 @@
 [
-  {"id": "harbor_cellar", "name": "港の地下倉庫", "stars": 1, "bg": "#2e2a26",
+  {"id": "harbor_cellar", "town": "verna", "name": "港の地下倉庫", "stars": 1, "bg": "#2e2a26",
    "desc": "密輸団がねぐらにする薄暗い倉庫。ネズミとごろつきがうろつく。最初に挑むのに向く。",
    "floors": [
     ["rat_trio", "thug_and_rat"],
@@ -8,7 +8,7 @@
     ["brute_and_rat"],
     ["black_sail_den"]
   ]},
-  {"id": "fog_lighthouse", "name": "霧の灯台", "stars": 2, "bg": "#26303a",
+  {"id": "fog_lighthouse", "town": "verna", "name": "霧の灯台", "stars": 2, "bg": "#26303a",
    "desc": "霧に包まれた岬の灯台。素早いコウモリが全体に鳴き、硬い人形は殴った相手を狙い返す。",
    "floors": [
     ["bat_flock", "doll_bat"],
@@ -17,7 +17,7 @@
     ["doll_bats"],
     ["storm_keeper_den"]
   ]},
-  {"id": "sunken_canal", "name": "沈んだ運河通り", "stars": 3, "bg": "#1e2e28",
+  {"id": "sunken_canal", "town": "verna", "name": "沈んだ運河通り", "stars": 3, "bg": "#1e2e28",
    "desc": "水に沈んだ古い商店街。殻の硬いカニと素早い盗賊が、弱った者から襲ってくる。",
    "floors": [
     ["crab_thief", "thief_pair"],
@@ -25,5 +25,37 @@
     ["thief_pair", "crab_thief"],
     ["canal_gang"],
     ["great_jaw_den"]
+  ]},
+  {"id": "collapsing_shaft", "town": "mine_village", "name": "崩れかけの坑道", "stars": 3, "bg": "#2a2620",
+   "desc": "揺れる古い坑道。天井が揺れたら、次のターンに落盤が来る。硬い岩トカゲと、糸を吹く穴グモが潜む。",
+   "hazard": {"kind": "rockfall", "first": 3, "every": 3, "skill": "rockfall", "name": "落盤", "strength": 19, "weapon": 10,
+     "warn": "天井がぱらぱらと揺れはじめた。次のターン、落盤が来る", "hint": "全員に当たる。防御で耐えよう", "text": "天井が崩れ落ちた！"},
+   "floors": [
+    ["lizard_pair", "spider_bandit"],
+    ["spider_bandit", "spider_trio", "lizard_bandit"],
+    ["lizard_bandit", "spider_trio"],
+    ["shaft_gang"],
+    ["rock_mole_den"]
+  ]},
+  {"id": "frozen_pass", "town": "mine_village", "name": "凍てつく峠道", "stars": 4, "bg": "#24303a",
+   "desc": "村から北へ抜ける雪の峠。吹雪のターンは気力がたまらない。素早い雪狼と峠の山賊が待ち伏せる。",
+   "hazard": {"kind": "blizzard", "first": 2, "every": 3,
+     "warn": "風が強まってきた。次のターンは吹雪で、気力がたまらない", "hint": "攻撃でも気力がたまらず、ターンの終わりにも戻らない（防御の+1はたまる）",
+     "text": "吹雪が吹きつける！ このターンは気力がたまらない", "end": "吹雪がやんだ"},
+   "floors": [
+    ["wolf_pair", "bandit_wolf"],
+    ["bandit_wolf", "wisp_trio", "wisp_bandit"],
+    ["wisp_bandit", "wolf_pair"],
+    ["pass_gang"],
+    ["ice_wolf_den"]
+  ]},
+  {"id": "sealed_quarry", "town": "mine_village", "name": "封じられた古い採掘場", "stars": 5, "bg": "#262438",
+   "desc": "鉱山の奥で封じられていた採掘場。結晶の光に守られた石の守護者が眠る。硬い石人形と封印の番兵がいる。",
+   "floors": [
+    ["doll_mite", "mite_trio"],
+    ["mite_trio", "stone_doll_pair", "doll_mite"],
+    ["stone_doll_pair", "doll_mite"],
+    ["quarry_guard", "sentinel_mite"],
+    ["stone_guardian_den"]
   ]}
 ]

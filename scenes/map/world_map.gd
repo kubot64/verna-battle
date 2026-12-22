@@ -6,7 +6,7 @@ extends Control
 ## 拡大縮小: 2本指でつまむ・広げる、ホイール、地図の左下の＋/−。縮小は島全体が収まるまで、拡大は ZOOM_MAX まで。
 ## パーティの駒: 町を押すと、駒がそこまで道（ネリス島へは船）を通って歩いていく（長くても WALK_MAX 秒。地図を押すとすぐ着く）。
 ## 駒のいる場所はセーブする（RunState.map_place）。町に入れるのは、駒がその町にいるときだけ。
-## 町の説明には、その町の出身の仲間の顔と一言（world.json の native / native_line）、ヴェルナではダンジョンの踏破も出す。
+## 町の説明には、その町の出身の仲間の顔と一言（world.json の native / native_line）、ダンジョンのある町ではその踏破も出す。
 
 signal enter_town(place_id: String)
 signal show_status
@@ -629,16 +629,18 @@ func _select(id: String) -> void:
 				who = m.name
 		_quote.text = "%s「%s」" % [who, str(p.get("native_line", ""))]
 	var lines: Array[String] = [str(p.get("desc", ""))]
-	if id == "verna":
-		# 3つのダンジョンの踏破（★ 踏破した ☆ まだ）
-		var marks: Array[String] = []
-		for g in GameData.data.dungeons:
-			if int(RunState.clears.get(g.id, 0)) > 0:
-				marks.append("[color=#f0c860]★%s[/color]" % g.name)
-			else:
-				marks.append("[color=#9a9a9a]☆%s[/color]" % g.name)
+	# その町のダンジョンの踏破（★ 踏破した ☆ まだ）
+	var marks: Array[String] = []
+	for g in GameData.data.dungeons:
+		if g.town != id:
+			continue
+		if int(RunState.clears.get(g.id, 0)) > 0:
+			marks.append("[color=#f0c860]★%s[/color]" % g.name)
+		else:
+			marks.append("[color=#9a9a9a]☆%s[/color]" % g.name)
+	if not marks.is_empty():
 		lines.append(" ".join(PackedStringArray(marks)))
-	if p.get("open", false) and id == "verna" and RunState.in_dungeon:
+	if p.get("open", false) and RunState.in_dungeon and RunState.dungeon.dungeon != null and RunState.dungeon.dungeon.town == id:
 		lines.append("[color=#66f2ff]ダンジョンの途中から続けられる[/color]")
 	_info.text = "\n".join(PackedStringArray(lines))
 	# 駒がいないなら、そこまで歩いていく

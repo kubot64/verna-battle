@@ -8,7 +8,7 @@ extends SceneTree
 ##   godot --headless --path . --script res://tools/simulate_dungeon.gd -- 400 5 7 fog_lighthouse
 ##     まっさらな味方で、そのダンジョンに何度も挑む。挑戦ごとの踏破率と、1回目にどこで力尽きたかを出す。
 ##   godot --headless --path . --script res://tools/simulate_dungeon.gd -- 400 5 7 campaign
-##     ★の少ない順に、踏破するまで（最大「挑戦回数」回）挑んでから次のダンジョンへ進む。
+##     dungeons.json の順に、踏破するまで（最大「挑戦回数」回）挑んでから次のダンジョンへ進む。
 ##     成長は引き継ぐので、ふつうに遊んだときの手応えに近い。
 
 const DataLoader = preload("res://scripts/data/data_loader.gd")
@@ -93,13 +93,18 @@ func _single(players: int, tries: int, dungeon_id: String) -> void:
 
 
 func _campaign(players: int, tries: int) -> void:
+	# dungeons.json の並び順（ヴェルナの3つ → ドルムの3つ）に進む
 	var order: Array = data.dungeons.duplicate()
-	order.sort_custom(func(a, b): return a.stars < b.stars)
 	var first_try: Dictionary = {}
 	var cleared: Dictionary = {}
 	var attempts_sum: Dictionary = {}
 	var learned_sum: Dictionary = {}
+	## 1回目に力尽きた階ごとの数
+	var fell: Dictionary = {}
 	for g in order:
+		fell[g.id] = []
+		fell[g.id].resize(g.floors.size())
+		fell[g.id].fill(0)
 		learned_sum[g.id] = 0
 		first_try[g.id] = 0
 		cleared[g.id] = 0
@@ -110,7 +115,10 @@ func _campaign(players: int, tries: int) -> void:
 			var done := false
 			for t in tries:
 				attempts_sum[g.id] += 1
-				if _attempt(g, progress, 0) < 0:
+				var r := _attempt(g, progress, 0)
+				if r >= 0 and t == 0:
+					fell[g.id][r] += 1
+				if r < 0:
 					done = true
 					if t == 0:
 						first_try[g.id] += 1
@@ -126,7 +134,7 @@ func _campaign(players: int, tries: int) -> void:
 			if not done:
 				break
 			cleared[g.id] += 1
-	print("★の少ない順に進む（1つのダンジョンに最大 %d 回挑む） / 人数 %d" % [tries, players])
+	print("並び順に進む（1つのダンジョンに最大 %d 回挑む） / 人数 %d" % [tries, players])
 	for g in order:
 		var reached: int = int(cleared[g.id])
 		var total := {}
@@ -136,3 +144,4 @@ func _campaign(players: int, tries: int) -> void:
 		print("%s（★%d）: 1回目で踏破 %.1f%%、%d回までに踏破 %.1f%%、出るまでに閃いた技 平均 %.1f / %d" % [
 			g.name, g.stars, 100.0 * first_try[g.id] / players, tries, 100.0 * reached / players,
 			float(learned_sum[g.id]) / players, total.size()])
+		print("　1回目に力尽きた所: " + "、".join(PackedStringArray(range(g.floors.size()).map(func(i): return "%d戦目 %.0f%%" % [i + 1, 100.0 * fell[g.id][i] / players]))))

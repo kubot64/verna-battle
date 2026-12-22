@@ -21,6 +21,8 @@ var best_floor: Dictionary = {}
 var credits_seen := false
 ## ダンジョンの途中か（セーブして閉じても、つづきから遊べる）
 var in_dungeon := false
+## 見た場面（ID -> true）。ドルムの採掘場を踏破したあとの、ガルドと親方の場面など
+var story_seen: Dictionary = {}
 ## 島の地図でパーティの駒がいる場所（world.json の場所のID）
 var map_place := "verna"
 
@@ -44,6 +46,7 @@ func start_run(seed_value: int = -1) -> void:
 	credits_seen = false
 	in_dungeon = false
 	map_place = "verna"
+	story_seen = {}
 	progress = PartyProgress.new()
 	dungeon = DungeonRun.new()
 	print("乱数の種: %d（同じ戦闘を再現するときは start_run にこの値を渡す）" % rng.seed)
@@ -70,10 +73,10 @@ func note_floor_reached() -> void:
 	best_floor[id] = maxi(int(best_floor.get(id, 0)), dungeon.floor_index + 1)
 
 
-## どのダンジョンも1回以上踏破したか
-func all_cleared() -> bool:
+## その町のダンジョンをどれも1回以上踏破したか（スタッフロールは港町ヴェルナの3つで流す）
+func all_cleared(town: String = "verna") -> bool:
 	for g in GameData.data.dungeons:
-		if int(clears.get(g.id, 0)) <= 0:
+		if g.town == town and int(clears.get(g.id, 0)) <= 0:
 			return false
 	return true
 
@@ -93,6 +96,7 @@ func save_game() -> void:
 		"progress": progress.to_dict(),
 		"in_dungeon": in_dungeon,
 		"map_place": map_place,
+		"story_seen": story_seen.duplicate(),
 		"dungeon": dungeon.to_dict() if in_dungeon else {},
 	}
 	_write_json(SAVE_PATH, data)
@@ -113,6 +117,7 @@ func load_game() -> bool:
 	best_floor = PartyProgress._int_flat(d.get("best_floor", {}))
 	credits_seen = bool(d.get("credits_seen", false))
 	map_place = str(d.get("map_place", "verna"))
+	story_seen = d.get("story_seen", {}) if d.get("story_seen", {}) is Dictionary else {}
 	progress = PartyProgress.new()
 	progress.load_dict(d.get("progress", {}), GameData.data.skills)
 	in_dungeon = false

@@ -31,6 +31,15 @@ extends RefCounted
 ##   {"type": "fog_end", "actor": uid, "text"}（霧が晴れた）
 ##   {"type": "enrage", "actor": uid, "actor_name", "text"}（HPが半分を切って、狙い方が変わった）
 ##   {"type": "telegraph_fail", "actor": uid, "actor_name", "text"}（予告した大技が使えなくなった。木箱を全部壊したなど）
+##   {"type": "burrow_warn", "actor": uid, "text"}（次のターン、その敵は地中に潜る。攻撃が当たらず、その敵も動かない）
+##   {"type": "burrow_end", "actor": uid, "text"}（地中から出てくる。出てきたターンは無防備で、受けるダメージが増える）
+##   miss に "burrow": true が付くと、地中の敵への攻撃が当たらなかった
+##   damage に "exposed": true（出てきたばかりで無防備）、"shielded": true（結晶に守られて減った）が付く
+##   {"type": "shield_break", "actor": uid, "actor_name", "text"}（守りの結晶が全部壊れた）
+## ダンジョンの仕掛け（dungeons.json の hazard）:
+##   {"type": "hazard_warn", "kind": rockfall/blizzard, "text"}（次のターンに起きる）
+##   {"type": "hazard", "kind", "skill": id, "skill_name", "text"}（このターンに起きた。落盤なら続けて味方全員への damage）
+##   {"type": "hazard_end", "kind", "text"}（吹雪がやんだ）
 
 const Battler = preload("res://scripts/core/battler.gd")
 const TurnOrder = preload("res://scripts/core/turn_order.gd")
@@ -75,6 +84,10 @@ var _defending: Dictionary = {}
 var telegraph: Dictionary = {}
 ## 煙幕に隠れている味方の uid -> {"turns": 残りターン, "hide": 狙われにくさ, "evade": 攻撃が外れる率}
 var smoke: Dictionary = {}
+## このダンジョンの仕掛け（DungeonDef.hazard）。setup で dungeon_id から読む
+var hazard: Dictionary = {}
+## 落盤を起こす見えない相手（ダメージの計算に使う）
+var _hazard_actor = null
 
 
 func _init(data, rng: RandomNumberGenerator, party_progress: PartyProgress = null) -> void:
@@ -100,6 +113,20 @@ func setup(encounter_id: String, lap: int = 0, carry_hp: bool = false, rest_heal
 	_actions_used.clear()
 	_hits_taken.clear()
 	_last_attacker.clear()
+	hazard = {}
+	for g in _data.dungeons:
+		if g.id == dungeon_id:
+			hazard = g.hazard
+	_hazard_actor = null
+	if hazard.get("kind", "") == "rockfall":
+		_hazard_actor = Battler.new()
+		_hazard_actor.uid = "hazard"
+		_hazard_actor.name = str(hazard.get("name", "落盤"))
+		_hazard_actor.side = Battler.SIDE_ENEMY
+		_hazard_actor.max_hp = 1
+		_hazard_actor.hp = 1
+		_hazard_actor.strength = int(hazard.get("strength", 16)) + int(round(lap * float(_data.rules.get("enemy_strength_per_lap", 0.0))))
+		_hazard_actor.weapon_atk = int(hazard.get("weapon", 10))
 
 	progress.init_items(_data.rules.get("item_start", {}))
 	var i := 0
@@ -177,6 +204,10 @@ func resolve_turn(party_commands: Array) -> Array:
 	for e in enemies:
 		if e.is_alive() and e.actions > 0:
 			var list: Array = []
+			if _burrow_on(e, turn):
+				# 地中に潜っている間は動かない
+				commands[e.uid] = list
+				continue
 			if telegraph.has(e.uid):
 				# 予告した大技は、そのターンそれだけを使う
 				var planned: Dictionary = telegraph[e.uid]
@@ -198,8 +229,12 @@ func resolve_turn(party_commands: Array) -> Array:
 						c["target"] = list[0]["target"]
 			commands[e.uid] = list
 
+	# ダンジョンの仕掛け: 落盤は守りを構えたあと、だれよりも先に来る。吹雪はこのターンの気力が増えない
+	_run_hazard(events)
 	var spread: float = float(_data.rules.get("speed_spread", 0.2))
 	var order: Array = TurnOrder.order(party + enemies, _rng, spread)
+	if outcome != Outcome.ONGOING:
+		order.clear()
 	_preroll.clear()
 	while not order.is_empty():
 		var actor = order.pop_front()
@@ -234,7 +269,7 @@ func resolve_turn(party_commands: Array) -> Array:
 		if not items.is_empty():
 			events.append({"type": "growth", "items": items})
 	else:
-		var regen: int = int(_data.rules.get("ki_regen_per_turn", 1))
+		var regen: int = 0 if _blizzard_now() else int(_data.rules.get("ki_regen_per_turn", 1))
 		for m in party:
 			if m.is_alive():
 				m.ki = mini(m.ki + regen, m.max_ki)
@@ -247,6 +282,8 @@ func resolve_turn(party_commands: Array) -> Array:
 				events.append({"type": "smoke_end", "target": uid})
 		_plan_telegraphs(events)
 		_plan_fog(events)
+		_plan_burrow(events)
+		_plan_hazard(events)
 		events.append({"type": "ki_regen"})
 	return events
 
@@ -325,6 +362,9 @@ func auto_party_commands() -> Array:
 			var aim_uid: String = str(telegraph[e_uid].get("target", ""))
 			if aim_uid == "" or aim_uid == m.uid:
 				aimed = true
+		# 落盤の予告も、全員に来る大技と同じに扱う
+		if hazard_next().get("kind", "") == "rockfall":
+			aimed = true
 		if aimed and _rng.randf() < 0.8:
 			var own: Array = m.skills.filter(func(s): return can_use(m, s) and s != "guard" and _data.skills[s].defend.get("kind", "") in ["parry", "stance"])
 			var only_one := false
@@ -333,6 +373,19 @@ func auto_party_commands() -> Array:
 					only_one = true
 			result.append({"actor": m, "skill": own[0] if (only_one and not own.is_empty()) else "guard", "target": null})
 			continue
+		# 敵がみな地中に潜るターンは、攻撃が当たらないので、たいてい守って気力をためる
+		var foes: Array = alive(enemies).filter(func(e): return not e.is_prop())
+		if not foes.is_empty() and foes.all(func(e): return _burrow_on(e, turn + 1)) and _rng.randf() < 0.8:
+			result.append({"actor": m, "skill": "guard", "target": null})
+			continue
+		# 出てきたばかりで無防備な敵には、いちばん強い技を当てる
+		var open_foes: Array = exposed_next()
+		if not open_foes.is_empty() and _rng.randf() < 0.8:
+			var strong: Array = m.skills.filter(func(s): return can_use(m, s) and _data.skills[s].defend.is_empty() and _data.skills[s].target == "single")
+			if not strong.is_empty():
+				strong.sort_custom(func(a, b): return _data.skills[a].power > _data.skills[b].power)
+				result.append({"actor": m, "skill": strong[0], "target": open_foes[0]})
+				continue
 		# 霧のターンは、半分くらい守りに回す
 		if not fogged_next().is_empty() and _rng.randf() < 0.5:
 			result.append({"actor": m, "skill": "guard", "target": null})
@@ -388,7 +441,7 @@ func _make_battler(unit_def, uid: String, side: int, display_name: String):
 func _execute(cmd: Dictionary, events: Array) -> void:
 	var actor = cmd["actor"]
 	# 木箱投げのように木箱が要る大技は、木箱が全部壊れていたら使えない。いつもの行動にする
-	if cmd.get("telegraphed", false) and _telegraph_needs_cover(actor) and _cover_of(actor) == null:
+	if cmd.get("telegraphed", false) and not _telegraph_ready(actor):
 		events.append({"type": "telegraph_fail", "actor": actor.uid, "actor_name": actor.name,
 			"text": str(actor.gimmick["telegraph"].get("fail", ""))})
 		cmd = _choose_enemy_command(actor)
@@ -408,7 +461,7 @@ func _execute(cmd: Dictionary, events: Array) -> void:
 			skill = _data.skills.get("attack")
 		actor.ki -= skill.cost
 		# 攻撃は気力を使わず、逆に気力をためる（強い技へつなぐため）
-		if skill.id == "attack":
+		if skill.id == "attack" and not _blizzard_now():
 			actor.ki = mini(actor.ki + int(_data.rules.get("ki_gain_on_attack", 1)), actor.max_ki)
 
 	# 回復の技
@@ -476,7 +529,11 @@ func _execute(cmd: Dictionary, events: Array) -> void:
 	var power: float = skill.power
 	if linked:
 		power *= float(_data.rules.get("resonance_power", 1.2))
-	_hit(actor, skill, target, roundi(power), linked, events)
+	# 連撃（hits）は、同じ相手に続けて当てる。守りは1回ごとに効く
+	for _n in skill.hits:
+		if not target.is_alive() or not actor.is_alive():
+			break
+		_hit(actor, skill, target, roundi(power), linked, events)
 
 
 ## 回復の技。狙った味方が倒れていたら、HPの割合が一番低い味方を回復する
@@ -552,11 +609,26 @@ func _hit(actor, skill, target, power: int, linked: bool, events: Array) -> void
 	if actor.side == Battler.SIDE_PARTY and _fog_on(target, turn) and _rng.randf() < float(target.gimmick["fog"].get("miss", 0.5)):
 		events.append({"type": "miss", "target": target.uid, "target_name": target.name, "attacker": actor.uid, "fog": true})
 		return
+	# 地中に潜った敵には、こちらの攻撃が当たらない
+	if actor.side == Battler.SIDE_PARTY and _burrow_on(target, turn):
+		events.append({"type": "miss", "target": target.uid, "target_name": target.name, "attacker": actor.uid, "burrow": true})
+		return
 	# 煙幕に隠れた味方には、敵の攻撃が外れやすい（全体攻撃も1人ずつ）
 	if actor.side == Battler.SIDE_ENEMY and smoke.has(target.uid) and _rng.randf() < float(smoke[target.uid]["evade"]):
 		events.append({"type": "miss", "target": target.uid, "target_name": target.name, "attacker": actor.uid})
 		return
 	var amount: int = Damage.calc(power, actor, target, _rng, _data.rules, linked)
+	var exposed := false
+	var shielded := false
+	if target.side == Battler.SIDE_ENEMY:
+		# 出てきたばかりの敵は無防備（受けるダメージが増える）
+		if _exposed(target, turn):
+			amount = roundi(amount * float(target.gimmick["burrow"].get("exposed", 1.5)))
+			exposed = true
+		# 結晶に守られた敵は、受けるダメージが減る
+		if target.gimmick.has("shield") and _alive_prop(str(target.gimmick["shield"].get("prop", ""))) != null:
+			amount = maxi(1, roundi(amount * float(target.gimmick["shield"].get("mult", 0.4))))
+			shielded = true
 	if target.side == Battler.SIDE_PARTY and actor.side == Battler.SIDE_ENEMY:
 		var guard: Dictionary = _defending.get(target.uid, {})
 		if guard.get("nullify", false):
@@ -569,7 +641,7 @@ func _hit(actor, skill, target, power: int, linked: bool, events: Array) -> void
 			_hits_taken[target.uid] = int(_hits_taken.get(target.uid, 0)) + 1
 			events.append({"type": "parry", "kind": "stance", "target": target.uid, "target_name": target.name, "attacker": actor.uid})
 			var counter = _data.skills.get(guard["counter"])
-			if counter != null and actor.is_alive() and target.is_alive():
+			if counter != null and actor.is_alive() and target.is_alive() and actor != _hazard_actor:
 				events.append({
 					"type": "action", "counter": true,
 					"actor": target.uid, "actor_name": target.name,
@@ -591,12 +663,21 @@ func _hit(actor, skill, target, power: int, linked: bool, events: Array) -> void
 	var ev := {"type": "damage", "target": target.uid, "target_name": target.name, "amount": amount, "hp": target.hp, "max_hp": target.max_hp, "power": power, "linked": linked}
 	if guarded != "":
 		ev["guarded"] = guarded
+	if exposed:
+		ev["exposed"] = true
+	if shielded:
+		ev["shielded"] = true
 	events.append(ev)
 	# ボスのHPが半分を切った: 狙い方が変わる
 	if target.is_alive() and was_half_up and target.hp * 2 < target.max_hp and target.gimmick.has("half_target_rule"):
 		events.append({"type": "enrage", "actor": target.uid, "actor_name": target.name, "text": str(target.gimmick.get("half_text", ""))})
 	if not target.is_alive():
 		events.append({"type": "down", "target": target.uid, "target_name": target.name})
+		# 守りの結晶が全部壊れたら、守っていた敵に知らせる
+		if target.is_prop() and _alive_prop(target.def_id) == null:
+			for e in enemies:
+				if e.is_alive() and e.gimmick.has("shield") and str(e.gimmick["shield"].get("prop", "")) == target.def_id:
+					events.append({"type": "shield_break", "actor": e.uid, "actor_name": e.name, "text": str(e.gimmick["shield"].get("break_text", ""))})
 
 
 ## 成長の計算（growth.gd）が読む、この戦闘での行動回数と受けた攻撃の回数
@@ -736,6 +817,11 @@ func _cover_of(target):
 	return null
 
 
+## 結晶に守られているか（画面の説明に使う）
+func is_shielded(target) -> bool:
+	return target != null and target.gimmick.has("shield") and _alive_prop(str(target.gimmick["shield"].get("prop", ""))) != null
+
+
 ## いま隠れているか（画面の説明に使う）
 func is_covered(target) -> bool:
 	return _cover_of(target) != null
@@ -751,8 +837,8 @@ func _plan_telegraphs(events: Array) -> void:
 		var every: int = maxi(int(t.get("every", 3)), 1)
 		if turn < first or (turn - first) % every != 0:
 			continue
-		# 木箱が要る大技は、木箱が全部壊れたらもう予告しない
-		if _telegraph_needs_cover(e) and _cover_of(e) == null:
+		# 木箱や結晶が要る大技は、それが全部壊れたらもう予告しない
+		if not _telegraph_ready(e):
 			continue
 		var skill = _data.skills.get(str(t.get("skill", "")))
 		if skill == null:
@@ -812,8 +898,105 @@ func _plan_fog(events: Array) -> void:
 			events.append({"type": "fog_warn", "actor": e.uid, "text": str(e.gimmick["fog"].get("warn", ""))})
 
 
-func _telegraph_needs_cover(e) -> bool:
-	return e.gimmick.has("telegraph") and bool(e.gimmick["telegraph"].get("needs_cover", false))
+## 予告の大技に要る物（木箱・結晶）が残っているか。要らない大技なら true
+func _telegraph_ready(e) -> bool:
+	if not e.gimmick.has("telegraph"):
+		return true
+	var t: Dictionary = e.gimmick["telegraph"]
+	if bool(t.get("needs_cover", false)) and _cover_of(e) == null:
+		return false
+	if t.has("needs") and _alive_prop(str(t["needs"])) == null:
+		return false
+	return true
+
+
+## その種類の置き物で、生きているもの（なければ null）
+func _alive_prop(def_id: String):
+	for e in enemies:
+		if e.is_alive() and e.def_id == def_id:
+			return e
+	return null
+
+
+# --- 地中に潜る敵（burrow） ------------------------------------------------
+
+## その敵が、そのターンに地中に潜っているか（fog と同じく first ターン目から every ターンごと）
+func _burrow_on(e, at_turn: int) -> bool:
+	if not e.is_alive() or not e.gimmick.has("burrow"):
+		return false
+	var b: Dictionary = e.gimmick["burrow"]
+	var first: int = int(b.get("first", 2))
+	var every: int = maxi(int(b.get("every", 3)), 1)
+	return at_turn >= first and (at_turn - first) % every == 0
+
+
+## 地中から出てきたばかり（前のターンに潜っていた）で、無防備か
+func _exposed(e, at_turn: int) -> bool:
+	return e.gimmick.has("burrow") and at_turn > 1 and e.is_alive() and _burrow_on(e, at_turn - 1)
+
+
+## 次のターン（いま選んでいるターン）に地中にいる敵と、出てきて無防備な敵
+func burrowed_next() -> Array:
+	return enemies.filter(func(e): return _burrow_on(e, turn + 1))
+
+
+func exposed_next() -> Array:
+	return enemies.filter(func(e): return _exposed(e, turn + 1))
+
+
+func _plan_burrow(events: Array) -> void:
+	for e in enemies:
+		if not e.is_alive() or not e.gimmick.has("burrow"):
+			continue
+		if _burrow_on(e, turn):
+			events.append({"type": "burrow_end", "actor": e.uid, "text": str(e.gimmick["burrow"].get("end", ""))})
+		elif _burrow_on(e, turn + 1):
+			events.append({"type": "burrow_warn", "actor": e.uid, "text": str(e.gimmick["burrow"].get("warn", ""))})
+
+
+# --- ダンジョンの仕掛け（hazard） ------------------------------------------
+
+## そのターンに仕掛けが起きるか（first ターン目から every ターンごと）
+func _hazard_on(at_turn: int) -> bool:
+	if hazard.is_empty():
+		return false
+	var first: int = int(hazard.get("first", 2))
+	var every: int = maxi(int(hazard.get("every", 3)), 1)
+	return at_turn >= first and (at_turn - first) % every == 0
+
+
+## いまのターンが吹雪か
+func _blizzard_now() -> bool:
+	return hazard.get("kind", "") == "blizzard" and _hazard_on(turn)
+
+
+## 次のターン（いま選んでいるターン）に起きる仕掛け。なければ空
+func hazard_next() -> Dictionary:
+	return hazard if _hazard_on(turn + 1) else {}
+
+
+func _run_hazard(events: Array) -> void:
+	if not _hazard_on(turn):
+		return
+	var kind: String = str(hazard.get("kind", ""))
+	var skill = _data.skills.get(str(hazard.get("skill", "")))
+	events.append({"type": "hazard", "kind": kind, "skill": skill.id if skill != null else "",
+		"skill_name": skill.name if skill != null else str(hazard.get("name", "")), "text": str(hazard.get("text", ""))})
+	if kind == "rockfall" and skill != null and _hazard_actor != null:
+		for m in alive(party):
+			_hit(_hazard_actor, skill, m, skill.power, false, events)
+		_update_outcome()
+		if outcome != Outcome.ONGOING:
+			return
+
+
+func _plan_hazard(events: Array) -> void:
+	if hazard.is_empty():
+		return
+	if hazard.get("kind", "") == "blizzard" and _hazard_on(turn):
+		events.append({"type": "hazard_end", "kind": "blizzard", "text": str(hazard.get("end", ""))})
+	if _hazard_on(turn + 1):
+		events.append({"type": "hazard_warn", "kind": str(hazard.get("kind", "")), "text": str(hazard.get("warn", ""))})
 
 
 func _find_member(uid: String):
