@@ -19,6 +19,8 @@ const DungeonRun = preload("res://scripts/core/dungeon_run.gd")
 var data
 var rng := RandomNumberGenerator.new()
 var max_turns := 100
+var lineup_verna: Array = ["courier", "brawler", "gunner"]
+var lineup_dorum: Array = ["courier", "brawler", "gunner"]
 
 
 func _initialize() -> void:
@@ -27,6 +29,12 @@ func _initialize() -> void:
 	var tries: int = int(args[1]) if args.size() > 1 else 5
 	var seed_value: int = int(args[2]) if args.size() > 2 else 1
 	var mode: String = args[3] if args.size() > 3 else "campaign"
+	# 出撃する3人（カンマ区切りの味方のID）。5つ目はヴェルナ、6つ目はドルムで使う（6つ目が無ければヴェルナと同じ）
+	if args.size() > 4:
+		lineup_verna = Array(args[4].split(","))
+		lineup_dorum = lineup_verna
+	if args.size() > 5:
+		lineup_dorum = Array(args[5].split(","))
 
 	data = DataLoader.new()
 	data.load_all()
@@ -75,6 +83,7 @@ func _single(players: int, tries: int, dungeon_id: String) -> void:
 	fell_at.fill(0)
 	for _p in players:
 		var progress := PartyProgress.new()
+		progress.lineup = lineup_verna.duplicate()
 		var clears := 0
 		for t in tries:
 			var result := _attempt(dungeon, progress, clears)
@@ -112,6 +121,11 @@ func _campaign(players: int, tries: int) -> void:
 	for _p in players:
 		var progress := PartyProgress.new()
 		for g in order:
+			var want: Array = lineup_verna if g.town == "verna" else lineup_dorum
+			# 新しく出す仲間は、いまの出撃メンバーの成長に合わせて加える（ゲームの酒場と同じ）
+			for member_id in want:
+				progress.recruit(str(member_id), float(data.rules.get("recruit_growth_ratio", 0.8)))
+			progress.lineup = want.duplicate()
 			var done := false
 			for t in tries:
 				attempts_sum[g.id] += 1

@@ -1,10 +1,10 @@
 extends Control
-## 3人のステータス画面。行き先を選ぶ画面から開く。
+## 仲間のステータス画面（出撃の3人と、酒場の控え）。行き先を選ぶ画面から開く。
 ## 能力値（初めの値＋戦闘後の成長）、気力、覚えた技と熟練（使った回数）、2人ずつの息を出す。
 
 signal closed
 
-const FAMILY_NAMES := {"sword": "剣", "martial": "拳", "gun": "銃"}
+const FAMILY_NAMES := {"sword": "剣", "martial": "拳", "gun": "銃", "earth": "地の術", "water": "水の術", "fire": "火の術", "wind": "風の術"}
 const CHAIN_NAMES := {"starter": "始動", "relay": "中継", "finisher": "締め", "none": ""}
 const ACCENT := Color(0.55, 0.85, 1.0)
 const GROW := Color(0.55, 1.0, 0.55)
@@ -53,9 +53,21 @@ func _ready() -> void:
 	list.add_theme_constant_override("separation", 10)
 	scroll.add_child(list)
 
-	for m in GameData.data.party:
+	# 出撃する3人を先に、そのあと酒場の控え
+	var roster: Array = RunState.roster()
+	var lineup: Array = []
+	for member_id in RunState.progress.lineup:
+		for d in roster:
+			if d.id == member_id:
+				lineup.append(d)
+	for m in lineup:
 		list.add_child(_member_panel(m))
 	list.add_child(_breath_panel())
+	var reserves: Array = roster.filter(func(d): return not lineup.has(d))
+	if not reserves.is_empty():
+		list.add_child(_label("酒場の控え（戦闘に出ないと育たない）", 15, Color(0.93, 0.86, 0.68)))
+		for m in reserves:
+			list.add_child(_member_panel(m))
 
 
 ## キーボード・ゲームパッドの上下で動かす
@@ -96,7 +108,10 @@ func _member_panel(m) -> PanelContainer:
 		top.add_child(title_label)
 	else:
 		name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	top.add_child(_label("武器: %s（攻撃力 %d）" % [FAMILY_NAMES.get(m.weapon_family, "?"), m.weapon_atk], 13, Color(1, 1, 1, 0.75)))
+	if m.element != "":
+		top.add_child(_label("術: %s（杖や扇の攻撃力 %d）" % [FAMILY_NAMES.get(m.weapon_family, "?"), m.weapon_atk], 13, Color(1, 1, 1, 0.75)))
+	else:
+		top.add_child(_label("武器: %s（攻撃力 %d）" % [FAMILY_NAMES.get(m.weapon_family, "?"), m.weapon_atk], 13, Color(1, 1, 1, 0.75)))
 	if m.profile != "":
 		var prof := _label(m.profile, 12, Color(1, 1, 1, 0.6))
 		prof.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -132,6 +147,10 @@ func _member_panel(m) -> PanelContainer:
 			detail = "守り　気力+%d" % int(skill.defend.get("ki", 0)) if skill.cost == 0 else "守り　気力%d" % skill.cost
 		elif skill.target == "ally":
 			detail = "回復　気力%d" % skill.cost
+		elif skill.target == "party":
+			detail = ("全員回復" if skill.heal > 0 else "全員の補助") + "　気力%d" % skill.cost
+		elif skill.element != "":
+			detail = "%s 威力%d　気力%d　%s" % [str(GameData.data.rules.get("element_names", {}).get(skill.element, "")), skill.power, skill.cost, "全体" if skill.target == "all" else CHAIN_NAMES.get(skill.chain, "")]
 		elif skill_id == "attack":
 			detail = "威力%d　気力+%d" % [skill.power, int(GameData.data.rules.get("ki_gain_on_attack", 1))]
 		else:
@@ -155,7 +174,12 @@ func _breath_panel() -> PanelContainer:
 	box.add_theme_constant_override("separation", 3)
 	panel.add_child(box)
 	box.add_child(_label("息（2人で共鳴するほど上がり、共鳴しやすくなる）", 13, ACCENT))
-	var party: Array = GameData.data.party
+	# 出撃している3人の組み合わせだけ出す
+	var party: Array = []
+	for member_id in RunState.progress.lineup:
+		for d in GameData.data.party:
+			if d.id == member_id:
+				party.append(d)
 	for i in party.size():
 		for j in range(i + 1, party.size()):
 			var a = party[i]

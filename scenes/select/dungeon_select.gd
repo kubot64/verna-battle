@@ -12,6 +12,8 @@ signal reset_save
 signal show_status
 ## 島の地図に戻る
 signal back_to_map
+## 酒場（仲間の入れ替え）を開く。港町ヴェルナだけ
+signal show_tavern
 
 const CARD_HEIGHT := 166.0
 
@@ -94,6 +96,10 @@ func _ready() -> void:
 	sub.modulate = Color(1, 1, 1, 0.7)
 	root.add_child(sub)
 
+	# 港町ヴェルナには酒場（出撃する3人の入れ替え）
+	if town == "verna":
+		root.add_child(_tavern_button())
+
 	# ダンジョンの途中でセーブしてあれば、つづきから
 	if RunState.in_dungeon and RunState.dungeon.dungeon.town == town:
 		root.add_child(_continue_button())
@@ -140,6 +146,31 @@ func _ready() -> void:
 	version.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	version.size_flags_vertical = Control.SIZE_SHRINK_END
 	bottom.add_child(version)
+
+
+## 酒場へ。ダンジョンの途中は入れ替えられない。新しい仲間が来ていれば知らせる
+func _tavern_button() -> Button:
+	var button := Button.new()
+	button.custom_minimum_size = Vector2(0, 54)
+	button.mouse_filter = Control.MOUSE_FILTER_PASS
+	var names: Array[String] = []
+	for member_id in RunState.progress.lineup:
+		for d in GameData.data.party:
+			if d.id == member_id:
+				names.append(d.name)
+	var fresh: int = RunState.new_member_count()
+	var line := "酒場「潮風亭」　仲間を入れ替える"
+	if fresh > 0:
+		line += "（新しい仲間 %d人）" % fresh
+	button.text = "%s\nいまの3人: %s" % [line, "・".join(PackedStringArray(names))]
+	button.add_theme_font_size_override("font_size", 14)
+	if fresh > 0:
+		button.add_theme_color_override("font_color", Color(1.0, 0.84, 0.3))
+	if RunState.in_dungeon:
+		button.disabled = true
+		button.text = "酒場「潮風亭」（ダンジョンの途中は入れ替えられない）\nいまの3人: %s" % "・".join(PackedStringArray(names))
+	button.pressed.connect(func(): show_tavern.emit())
+	return button
 
 
 ## つづきから。ダンジョンの名前と、何戦目からかを出す
@@ -256,7 +287,7 @@ func _learn_text(g) -> String:
 			targets[v.to] = v.family
 	var learned := 0
 	for skill_id in targets:
-		for m in GameData.data.party:
+		for m in RunState.roster():
 			if m.weapon_family == targets[skill_id] and RunState.progress.learned.get(m.id, []).has(skill_id):
 				learned += 1
 	return "★ この地で閃ける技: %d / %d 覚えた" % [learned, targets.size()]

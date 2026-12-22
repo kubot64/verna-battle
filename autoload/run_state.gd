@@ -23,6 +23,8 @@ var credits_seen := false
 var in_dungeon := false
 ## 見た場面（ID -> true）。ドルムの採掘場を踏破したあとの、ガルドと親方の場面など
 var story_seen: Dictionary = {}
+## 酒場で見た仲間のID（新しく来た仲間を知らせるのに使う）
+var seen_members: Array = ["courier", "brawler", "gunner"]
 ## 島の地図でパーティの駒がいる場所（world.json の場所のID）
 var map_place := "verna"
 
@@ -47,6 +49,7 @@ func start_run(seed_value: int = -1) -> void:
 	in_dungeon = false
 	map_place = "verna"
 	story_seen = {}
+	seen_members = ["courier", "brawler", "gunner"]
 	progress = PartyProgress.new()
 	dungeon = DungeonRun.new()
 	print("乱数の種: %d（同じ戦闘を再現するときは start_run にこの値を渡す）" % rng.seed)
@@ -82,6 +85,69 @@ func all_cleared(town: String = "verna") -> bool:
 
 
 
+# --- 仲間（酒場） ---------------------------------------------------------
+
+var _world_cache: Dictionary = {}
+
+
+## 島の地図でその町に入れるか（world.json の open）
+func town_open(town_id: String) -> bool:
+	if _world_cache.is_empty():
+		var parsed = JSON.parse_string(FileAccess.get_file_as_string("res://data/world.json"))
+		_world_cache = parsed if parsed is Dictionary else {"places": []}
+	for p in _world_cache.get("places", []):
+		if p.get("id", "") == town_id:
+			return bool(p.get("open", false))
+	return false
+
+
+## その町のダンジョンをいくつ踏破したか
+func town_clears(town_id: String) -> int:
+	var n := 0
+	for g in GameData.data.dungeons:
+		if g.town == town_id and int(clears.get(g.id, 0)) > 0:
+			n += 1
+	return n
+
+
+## 仲間になっているか（party.json の join）。町に入れるようになったら来る。
+## まだ入れない町の人は、仮の条件（temp: ある町のダンジョンをいくつ踏破したか）で来る
+func has_joined(def) -> bool:
+	var j: Dictionary = def.join
+	if j.is_empty():
+		return true
+	if j.has("town") and town_open(str(j["town"])):
+		return true
+	var temp: Dictionary = j.get("temp", {})
+	if not temp.is_empty() and town_clears(str(temp.get("town_clears", ""))) >= int(temp.get("count", 1)):
+		return true
+	return false
+
+
+## 仲間になる条件の短い説明（酒場に出す）
+func join_hint(def) -> String:
+	var temp: Dictionary = def.join.get("temp", {})
+	if temp.is_empty():
+		return "その町に入れるようになると来る"
+	var town := "港町ヴェルナ" if str(temp.get("town_clears", "")) == "verna" else "鉱山村ドルム"
+	return "%sのダンジョンを%dつ踏破すると来る" % [town, int(temp.get("count", 1))]
+
+
+## 仲間になっている全員（party.json の順）。初めて来た仲間は、いまの出撃メンバーの成長に合わせて加える
+func roster() -> Array:
+	var out: Array = []
+	for d in GameData.data.party:
+		if has_joined(d):
+			progress.recruit(d.id, float(GameData.data.rules.get("recruit_growth_ratio", 0.8)))
+			out.append(d)
+	return out
+
+
+## 酒場でまだ会っていない仲間の数
+func new_member_count() -> int:
+	return roster().filter(func(d): return not seen_members.has(d.id)).size()
+
+
 # --- セーブ -------------------------------------------------------------
 # 戦闘の始めと、勝ち負けが決まったところで書く。戦闘の途中で閉じたら、その戦闘の始めからになる。
 
@@ -97,6 +163,7 @@ func save_game() -> void:
 		"in_dungeon": in_dungeon,
 		"map_place": map_place,
 		"story_seen": story_seen.duplicate(),
+		"seen_members": seen_members.duplicate(),
 		"dungeon": dungeon.to_dict() if in_dungeon else {},
 	}
 	_write_json(SAVE_PATH, data)
@@ -118,6 +185,10 @@ func load_game() -> bool:
 	credits_seen = bool(d.get("credits_seen", false))
 	map_place = str(d.get("map_place", "verna"))
 	story_seen = d.get("story_seen", {}) if d.get("story_seen", {}) is Dictionary else {}
+	seen_members = ["courier", "brawler", "gunner"]
+	for member_id in d.get("seen_members", []):
+		if not seen_members.has(str(member_id)):
+			seen_members.append(str(member_id))
 	progress = PartyProgress.new()
 	progress.load_dict(d.get("progress", {}), GameData.data.skills)
 	in_dungeon = false

@@ -10,6 +10,7 @@ const Credits = preload("res://scenes/credits/credits.gd")
 const StatusScreen = preload("res://scenes/status/status_screen.gd")
 const WorldMap = preload("res://scenes/map/world_map.gd")
 const StoryScene = preload("res://scenes/story/story_scene.gd")
+const Tavern = preload("res://scenes/tavern/tavern.gd")
 ## 踏破したあとに一度だけ見せる場面（ダンジョンのID -> 場面のID）
 const STORY_AFTER := {"sealed_quarry": "garud_home"}
 
@@ -50,6 +51,15 @@ func _show_credits() -> void:
 	add_child(credits)
 	credits.finished.connect(_show_select)
 	Bgm.play("credits")
+
+
+## 酒場。閉じたら行き先を選ぶ画面に戻る
+func _show_tavern() -> void:
+	_clear()
+	var tavern := Tavern.new()
+	tavern.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(tavern)
+	tavern.closed.connect(_show_select)
 
 
 func _show_story(story_id: String) -> void:
@@ -97,6 +107,7 @@ func _show_select() -> void:
 	select.show_credits.connect(_show_credits)
 	select.show_status.connect(_show_status.bind(_show_select))
 	select.back_to_map.connect(_show_map)
+	select.show_tavern.connect(_show_tavern)
 
 
 ## ステータス画面。閉じたら開く前の画面（back）に戻る

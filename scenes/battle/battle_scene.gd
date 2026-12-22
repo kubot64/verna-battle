@@ -44,6 +44,9 @@ const DELAYS := {
 	"burrow_warn": 0.9,
 	"burrow_end": 0.9,
 	"shield_break": 1.1,
+	"status_add": 0.5,
+	"status_end": 0.2,
+	"buff": 0.9,
 }
 const AWAKEN_COLOR := Color(1.0, 0.84, 0.3)
 const RESONANCE_COLOR := Color(0.4, 0.95, 1.0)
@@ -170,7 +173,8 @@ func start(encounter_id: String, lap: int = 0, context: Dictionary = {}) -> void
 		var def = GameData.data.enemies[e.def_id]
 		if e.is_prop():
 			continue
-		_log_line("　%s: %s" % [def.name, TARGET_RULE_TEXT.get(e.target_rule, "狙う相手は気まぐれ")])
+		var el_note := _element_note(e)
+		_log_line("　%s: %s%s" % [def.name, TARGET_RULE_TEXT.get(e.target_rule, "狙う相手は気まぐれ"), ("（%s）" % el_note) if el_note != "" else ""])
 		if e.gimmick.has("cover"):
 			_log_line("[color=#%s]　%s は木箱の陰に隠れている。先に木箱を壊さないと当たらない[/color]" % [WARN_COLOR.to_html(false), def.name])
 		if e.gimmick.has("burrow"):
@@ -978,18 +982,51 @@ func _add_skill_button(member, skill_id: String, last_choice: String) -> void:
 	elif skill.target == "ally":
 		# 自分に使ったときの目安を出す（相手の最大HPで少し変わる）
 		sub = "回復 約%d　気力%d" % [battle.heal_amount(member, skill, member), skill.cost]
+	elif skill.target == "party":
+		# 味方全員への術
+		if skill.heal > 0 or skill.heal_ratio > 0.0:
+			sub = "全員回復%s　気力%d" % ["・清め" if skill.cleanse else "", skill.cost]
+		elif skill.buff.get("sight", false):
+			sub = "全員の狙い%dターン　気力%d" % [int(skill.buff.get("turns", 3)), skill.cost]
+		else:
+			sub = "全員の素早さ+%d　気力%d" % [int(skill.buff.get("agility", 0)), skill.cost]
 	elif skill.target == "all":
-		sub = "威力%d　気力%d　全体" % [skill.power, skill.cost]
+		sub = "%s威力%d　気力%d　全体" % [_element_prefix(skill), skill.power, skill.cost]
 	elif skill_id == "attack":
 		# 攻撃は気力を使わず、ためる
 		sub = "威力%d　気力+%d　%s" % [skill.power, int(GameData.data.rules.get("ki_gain_on_attack", 1)), CHAIN_SHORT.get(skill.chain, "")]
 	else:
-		sub = "威力%d　気力%d　%s" % [skill.power, skill.cost, CHAIN_SHORT.get(skill.chain, "")]
+		sub = "%s威力%d　気力%d　%s" % [_element_prefix(skill), skill.power, skill.cost, CHAIN_SHORT.get(skill.chain, "")]
 	if not usable:
 		sub = "気力が足りない（%d）" % skill.cost
 	var title: String = battle.skill_name(member, skill) + (" ★" if _can_awaken_from(member, skill_id) else "")
 	var accent: Variant = AWAKEN_COLOR if skill_id == last_choice else null
 	_add_menu_button(title, sub, _on_skill_chosen.bind(skill_id), usable, SKILL_BUTTON_SIZE, accent)
+
+
+## 術の属性を「火 」のように前に付ける（属性なしは空）
+func _element_prefix(skill) -> String:
+	if skill == null or skill.element == "":
+		return ""
+	return str(GameData.data.rules.get("element_names", {}).get(skill.element, "")) + " "
+
+
+## 敵の弱点・耐性の短い文（例: 弱点 火・耐性 水）
+func _element_note(unit) -> String:
+	var names: Dictionary = GameData.data.rules.get("element_names", {})
+	var parts: Array[String] = []
+	if not unit.weak.is_empty():
+		parts.append("弱点 " + "・".join(PackedStringArray(unit.weak.map(func(e): return str(names.get(e, e))))))
+	if not unit.resist.is_empty():
+		parts.append("耐性 " + "・".join(PackedStringArray(unit.resist.map(func(e): return str(names.get(e, e))))))
+	return "、".join(PackedStringArray(parts))
+
+
+## 味方の頭の上の状態と補助（毒・凍え・追風・鷹目）を出し直す
+func _refresh_status_marks() -> void:
+	for m in battle.party:
+		if _views.has(m.uid):
+			_views[m.uid].status_text = battle.status_text(m)
 
 
 func _add_item_button(item_id: String, last_choice: String) -> void:
@@ -1160,6 +1197,8 @@ func _refresh_info() -> void:
 		target_name += "（木箱の陰。先に木箱に当たる）"
 	elif target != null and battle.is_shielded(target):
 		target_name += "（結晶の守りでダメージが大きく減る）"
+	if target != null and _element_note(target) != "":
+		target_name += "　[color=#%s]%s[/color]" % [AWAKEN_COLOR.to_html(false), _element_note(target)]
 	if battle.alive(battle.enemies).size() > 1:
 		lines.append("%sの狙い: [b]%s[/b]（敵を押すと変わる）" % [member.name, target_name])
 	else:
@@ -1402,6 +1441,13 @@ func _show_event(ev: Dictionary) -> void:
 				_flash(Color(0.75, 0.75, 0.8), 0.25, 0.4)
 				_mark_guard(ev["actor"], "%s 残り%d" % [ev["skill_name"], ev["turns"]])
 				_log_line("[color=#%s]%s は %s に隠れた（%dターン狙われにくい）[/color]" % [GUARD_COLOR.to_html(false), ev["actor_name"], ev["skill_name"], ev["turns"]])
+			elif ev["kind"] == "ward":
+				# 岩の守り: 味方全員に印
+				for m in battle.party:
+					if m.is_alive():
+						_mark_guard(m.uid, ev["skill_name"])
+				_screen_shake(3.0, 0.3)
+				_log_line("[color=#%s]%s の %s。味方全員が守られた[/color]" % [GUARD_COLOR.to_html(false), ev["actor_name"], ev["skill_name"]])
 			else:
 				_mark_guard(ev["actor"], ev["skill_name"])
 				_log_line("[color=#%s]%s は %s[/color]" % [GUARD_COLOR.to_html(false), ev["actor_name"], ev["skill_name"]])
@@ -1506,6 +1552,24 @@ func _show_event(ev: Dictionary) -> void:
 				create_tween().tween_property(bview2, "glow", 0.0, 1.0).from(1.0)
 			_screen_shake(6.0, 0.5)
 			_log_line("[color=#%s]▲ %s[/color]" % [WARN_COLOR.to_html(false), ev["text"]])
+		"status_add":
+			var stv = _views[ev["target"]]
+			_pop_text(stv, ev["name"], Color(0.8, 0.55, 1.0) if ev["kind"] == "poison" else Color(0.6, 0.85, 1.0))
+			_refresh_status_marks()
+			var what := "ターンの終わりにHPが減る" if ev["kind"] == "poison" else "気力がたまらない"
+			_log_line("[color=#%s]▲ %s は%sになった（%dターン、%s）[/color]" % [WARN_COLOR.to_html(false), ev["target_name"], ev["name"], ev["turns"], what])
+		"status_end":
+			_refresh_status_marks()
+			_log_line("　%s の%sが消えた" % [ev["target_name"], ev["name"]])
+		"buff":
+			for m in battle.party:
+				if m.is_alive() and _views.has(m.uid):
+					_views[m.uid].glow_color = Color(0.55, 1.0, 0.75)
+					create_tween().tween_property(_views[m.uid], "glow", 0.0, 0.8).from(0.9)
+			_refresh_status_marks()
+			_show_banner(ev["skill_name"], Color(0.55, 1.0, 0.75))
+			Sfx.play("chime", 1.2, -4.0)
+			_log_line("[color=#%s]◆ %s[/color]" % [GUARD_COLOR.to_html(false), ev["text"]])
 		"shield_break":
 			var sview = _views[ev["actor"]]
 			sview.glow_color = Color(0.6, 0.95, 1.0)
@@ -1558,6 +1622,8 @@ func _show_event(ev: Dictionary) -> void:
 		"damage":
 			var view = _views[ev["target"]]
 			view.set_hp(ev["hp"])
+			if ev.get("poison", false):
+				_hit = _hit_profile(GameData.data.skills.get("poison_bite"), null)
 			var linked: bool = ev.get("linked", false)
 			var power_i := _intensity(ev)
 			var big: bool = float(ev["amount"]) >= float(ev.get("max_hp", 100)) * BIG_HIT_RATIO
@@ -1573,6 +1639,13 @@ func _show_event(ev: Dictionary) -> void:
 				note = "（防御で半分）"
 			elif ev.get("exposed", false):
 				note = "（無防備）"
+			if ev.get("weak", false):
+				note += "（弱点！）"
+				_pop_text(view, "弱点！", AWAKEN_COLOR)
+			elif ev.get("resist", false):
+				note += "（耐性）"
+			if ev.get("poison", false):
+				note = "（毒）"
 			elif ev.get("shielded", false):
 				note = "（結晶の守りで減った）"
 			_log_line("　%s に %d のダメージ%s" % [ev["target_name"], ev["amount"], note])
@@ -1589,6 +1662,7 @@ func _show_event(ev: Dictionary) -> void:
 				_mark_guard(uid, "煙幕 残り%d" % int(battle.smoke[uid]["turns"]))
 			for m in battle.party:
 				_views[m.uid].set_ki(m.ki)
+			_refresh_status_marks()
 		"battle_end":
 			_clear_guard_marks()
 			for uid in _warn_marks.keys():

@@ -54,6 +54,12 @@ var glow_color := Color(1.0, 0.84, 0.3)
 var shake_scale := 1.0
 
 
+## 頭の上に出す状態と補助（毒・凍え・追風・鷹目）。味方だけ
+var status_text := "":
+	set(v):
+		status_text = v
+		queue_redraw()
+
 ## 4体以上並ぶときは幅を詰める（スマホの幅に収めるため）
 const COMPACT_WIDTH := 80.0
 var compact := false
@@ -138,6 +144,9 @@ func _draw() -> void:
 		draw_arc(center, BODY_RADIUS * unit.size + 7.0, 0.0, TAU, 48, Color(1.0, 0.35, 0.35, 0.95), 2.5)
 
 	var font := get_theme_default_font()
+	if status_text != "" and alive:
+		draw_string_outline(font, Vector2(0, 8), status_text, HORIZONTAL_ALIGNMENT_CENTER, size.x, 11, 4, Color(0, 0, 0, 0.9))
+		draw_string(font, Vector2(0, 8), status_text, HORIZONTAL_ALIGNMENT_CENTER, size.x, 11, Color(0.85, 0.7, 1.0))
 	var text_color := Color(1, 1, 1, 1.0 if alive else 0.5)
 	draw_string(font, Vector2(0, 79 + _extra_y()), unit.name, HORIZONTAL_ALIGNMENT_CENTER, size.x, 12 if compact else 13, text_color)
 

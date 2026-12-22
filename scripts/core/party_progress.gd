@@ -15,6 +15,11 @@ var items_ready := false
 var carry_hp: Dictionary = {}
 ## 2人の組み合わせ（pair_key）-> 息（0〜10）。共鳴が成功するたびに上がる
 var breath: Dictionary = {}
+## 出撃する3人（味方のID）。酒場で入れ替える。戦闘に出た仲間だけが育つ
+const DEFAULT_LINEUP := ["courier", "brawler", "gunner"]
+var lineup: Array = DEFAULT_LINEUP.duplicate()
+## もう仲間になった味方のID（初めの3人は初めから）。加わったときに一度だけ、そのときの出撃メンバーの成長に合わせて能力を上げる
+var recruited: Array = DEFAULT_LINEUP.duplicate()
 
 
 ## 初めから持っている技と、開眼で覚えた技を合わせて返す
@@ -68,6 +73,21 @@ func add_bonus(member_id: String, stat: String, amount: int) -> void:
 	bonus[member_id][stat] = get_bonus(member_id, stat) + amount
 
 
+## 仲間に加える。能力は、いまの出撃メンバーの成長の平均の ratio 倍だけ上げて始める
+## （遅れて加わった仲間が育てられないほど弱くならないように。それでも少し後ろから育てる）
+func recruit(member_id: String, ratio: float = 0.8) -> void:
+	if recruited.has(member_id):
+		return
+	recruited.append(member_id)
+	for stat in ["max_hp", "strength", "agility", "defense"]:
+		var total := 0
+		for other in lineup:
+			total += get_bonus(str(other), stat)
+		var amount := roundi(float(total) / maxf(lineup.size(), 1) * ratio)
+		if amount > 0:
+			add_bonus(member_id, stat, amount)
+
+
 ## 初めの道具を持たせる（連戦の最初の戦闘で1回だけ）
 func init_items(start: Dictionary) -> void:
 	if items_ready:
@@ -105,6 +125,8 @@ func to_dict() -> Dictionary:
 		"items_ready": items_ready,
 		"carry_hp": carry_hp.duplicate(true),
 		"breath": breath.duplicate(true),
+		"lineup": lineup.duplicate(),
+		"recruited": recruited.duplicate(),
 	}
 
 
@@ -123,6 +145,14 @@ func load_dict(d: Dictionary, known_skills: Dictionary) -> void:
 	items_ready = bool(d.get("items_ready", false))
 	carry_hp = _int_flat(d.get("carry_hp", {}))
 	breath = _int_flat(d.get("breath", {}))
+	recruited = DEFAULT_LINEUP.duplicate()
+	for member_id in d.get("recruited", []):
+		if not recruited.has(str(member_id)):
+			recruited.append(str(member_id))
+	lineup = DEFAULT_LINEUP.duplicate()
+	var saved = d.get("lineup", [])
+	if saved is Array and saved.size() == 3:
+		lineup = saved.map(func(x): return str(x))
 
 
 static func _int_flat(src) -> Dictionary:

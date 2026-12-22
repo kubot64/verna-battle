@@ -27,6 +27,14 @@ class SkillDef:
 	var short: String
 	## 1人を狙う技で、続けて当てる回数（大狼の連撃など）。守りは1回ごとに効く
 	var hits: int = 1
+	## 術の属性（earth / water / fire / wind）。空なら属性なし。敵の弱点なら1.5倍、耐性なら0.5倍
+	var element: String = ""
+	## 当てた相手（味方）にかける状態 {"kind": poison/chill, "turns": 数, "chance": 確率}
+	var inflict: Dictionary = {}
+	## 味方全員にかける補助（target が "party"）{"agility": 足す素早さ, "sight": 霧でも外さず弱点を突く, "turns": 数}
+	var buff: Dictionary = {}
+	## 味方全員の状態（毒・凍え）を消す（target が "party" の回復の術）
+	var cleanse: bool = false
 
 	static func from_dict(d: Dictionary) -> SkillDef:
 		var s := SkillDef.new()
@@ -44,6 +52,10 @@ class SkillDef:
 		s.defend = d.get("defend", {})
 		s.short = str(d.get("short", ""))
 		s.hits = maxi(int(d.get("hits", 1)), 1)
+		s.element = str(d.get("element", ""))
+		s.inflict = d.get("inflict", {})
+		s.buff = d.get("buff", {})
+		s.cleanse = bool(d.get("cleanse", false))
 		return s
 
 
@@ -80,6 +92,13 @@ class UnitDef:
 	## ボスの仕掛け（cover: 隠れる物の敵ID、telegraph: 予告つきの大技、half_target_rule: HPが半分を切ったあとの狙い方、
 	## prop: 動かない置き物で、倒さなくても勝てる）
 	var gimmick: Dictionary = {}
+	## 属性の弱点と耐性（敵）。術の属性がここにあれば1.5倍・0.5倍
+	var weak: Array = []
+	var resist: Array = []
+	## 術使いの属性（味方）。空なら術は使わない
+	var element: String = ""
+	## 仲間になる条件（味方）。空なら初めから。{"town": 町のID（入れるようになったら）, "temp": 仮の条件 {"town_clears": 町のID, "count": 踏破の数}}
+	var join: Dictionary = {}
 
 	static func from_dict(d: Dictionary) -> UnitDef:
 		var u := UnitDef.new()
@@ -104,6 +123,10 @@ class UnitDef:
 		u.actions = int(d.get("actions", 1))
 		u.size = float(d.get("size", 1.0))
 		u.gimmick = d.get("gimmick", {})
+		u.weak = d.get("weak", [])
+		u.resist = d.get("resist", [])
+		u.element = str(d.get("element", ""))
+		u.join = d.get("join", {})
 		return u
 
 

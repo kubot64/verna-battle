@@ -62,5 +62,13 @@
   {"from": "palm_strike", "to": "earth_vein", "family": "martial", "need_mastery": 6, "base_rate": 0.15, "dungeons": ["sealed_quarry"]},
   {"from": "blast_cannon", "to": "crystal_cannon", "family": "gun", "need_mastery": 3, "base_rate": 0.18, "dungeons": ["sealed_quarry"]},
   {"from": "frozen_star", "to": "crystal_cannon", "family": "gun", "need_mastery": 3, "base_rate": 0.18, "dungeons": ["sealed_quarry"]},
-  {"from": "aimed_shot", "to": "crystal_cannon", "family": "gun", "need_mastery": 6, "base_rate": 0.15, "dungeons": ["sealed_quarry"]}
+  {"from": "aimed_shot", "to": "crystal_cannon", "family": "gun", "need_mastery": 6, "base_rate": 0.15, "dungeons": ["sealed_quarry"]},
+  {"from": "stone_shot", "to": "rock_spear", "family": "earth", "need_mastery": 3, "base_rate": 0.18, "dungeons": []},
+  {"from": "quake_spell", "to": "earth_roar", "family": "earth", "need_mastery": 3, "base_rate": 0.15, "dungeons": []},
+  {"from": "water_shot", "to": "tide_lance", "family": "water", "need_mastery": 3, "base_rate": 0.18, "dungeons": []},
+  {"from": "purify_rain", "to": "spring_blessing", "family": "water", "need_mastery": 3, "base_rate": 0.15, "dungeons": []},
+  {"from": "crimson", "to": "fire_pillar", "family": "fire", "need_mastery": 3, "base_rate": 0.15, "dungeons": []},
+  {"from": "flame_dance", "to": "flame_fan", "family": "fire", "need_mastery": 3, "base_rate": 0.15, "dungeons": []},
+  {"from": "wind_cut", "to": "gale", "family": "wind", "need_mastery": 3, "base_rate": 0.18, "dungeons": []},
+  {"from": "gale", "to": "whirlwind", "family": "wind", "need_mastery": 3, "base_rate": 0.15, "dungeons": []}
 ]

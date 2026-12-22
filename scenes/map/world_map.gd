@@ -807,7 +807,12 @@ func _draw_piece(s: float) -> void:
 		_map.draw_circle(Vector2.ZERO, 13.0 * s, Color(0.55, 0.38, 0.22))
 		_map.draw_arc(Vector2.ZERO, 13.0 * s, 0, TAU, 24, INK, 1.5, true)
 		_map.draw_set_transform(Vector2.ZERO)
-	var party: Array = GameData.data.party
+	# 駒の3人は、いま出撃する仲間の色
+	var party: Array = []
+	for member_id in RunState.progress.lineup:
+		for d in GameData.data.party:
+			if d.id == member_id:
+				party.append(d)
 	for i in party.size():
 		var hx := (i - (party.size() - 1) / 2.0) * 8.5
 		var h := at + Vector2(hx, -6.0 - (2.0 if i == 1 else 0.0)) * s + Vector2(0, bob if (i + int(_time * 7.0)) % 2 == 0 else bob * 0.5)

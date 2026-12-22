@@ -60,6 +60,43 @@ func _draw() -> void:
 			draw_rect(Rect2(head + Vector2(-hr * 1.1, -hr * 0.38), Vector2(hr * 2.2, hr * 0.14)), Color(0.75, 0.58, 0.12))
 			draw_circle(head + Vector2(0, -hr * 0.72), hr * 0.2, Color(1.0, 0.97, 0.75))
 			draw_arc(head + Vector2(0, -hr * 0.72), hr * 0.2, 0, TAU, 12, Color(0.4, 0.3, 0.1), 1.0, true)
+		"earth_sage":
+			# 石読みの老術士: 茶色の頭巾と白いひげ
+			draw_colored_polygon(PackedVector2Array([
+				head + Vector2(-hr * 1.05, -hr * 0.1), head + Vector2(-hr * 0.9, -hr * 0.8), head + Vector2(0, -hr * 1.15),
+				head + Vector2(hr * 0.9, -hr * 0.8), head + Vector2(hr * 1.05, -hr * 0.1), head + Vector2(hr * 0.7, -hr * 0.45),
+				head + Vector2(-hr * 0.7, -hr * 0.45)]), Color(0.45, 0.32, 0.2))
+			draw_colored_polygon(PackedVector2Array([
+				head + Vector2(-hr * 0.6, hr * 0.2), head + Vector2(hr * 0.6, hr * 0.2), head + Vector2(hr * 0.3, hr * 0.95),
+				head + Vector2(0, hr * 1.15), head + Vector2(-hr * 0.3, hr * 0.95)]), Color(0.94, 0.94, 0.92))
+		"water_maiden":
+			# ネリス島の巫女: 長い黒髪と水色の髪飾り
+			draw_colored_polygon(PackedVector2Array([
+				head + Vector2(-hr * 1.05, hr * 0.9), head + Vector2(-hr * 1.05, -hr * 0.4), head + Vector2(-hr * 0.6, -hr * 0.95),
+				head + Vector2(0, -hr * 1.05), head + Vector2(hr * 0.6, -hr * 0.95), head + Vector2(hr * 1.05, -hr * 0.4),
+				head + Vector2(hr * 1.05, hr * 0.9), head + Vector2(hr * 0.8, hr * 0.9), head + Vector2(hr * 0.7, -hr * 0.45),
+				head + Vector2(-hr * 0.7, -hr * 0.45), head + Vector2(-hr * 0.8, hr * 0.9)]), Color(0.12, 0.12, 0.18))
+			draw_circle(head + Vector2(hr * 0.55, -hr * 0.62), hr * 0.17, Color(0.7, 0.95, 1.0))
+			draw_circle(head + Vector2(hr * 0.75, -hr * 0.45), hr * 0.11, Color(0.7, 0.95, 1.0))
+		"fire_dancer":
+			# 流れの踊り子: 赤い髪と花の髪飾り
+			draw_colored_polygon(PackedVector2Array([
+				head + Vector2(-hr * 1.0, -hr * 0.1), head + Vector2(-hr * 0.7, -hr * 0.9), head + Vector2(0, -hr * 1.08),
+				head + Vector2(hr * 0.7, -hr * 0.9), head + Vector2(hr * 1.0, -hr * 0.1), head + Vector2(hr * 0.6, -hr * 0.5),
+				head + Vector2(-hr * 0.6, -hr * 0.5)]), Color(0.55, 0.12, 0.1))
+			for k in 5:
+				var a := TAU * k / 5.0
+				draw_circle(head + Vector2(-hr * 0.6, -hr * 0.62) + Vector2(cos(a), sin(a)) * hr * 0.13, hr * 0.1, Color(1.0, 0.8, 0.3))
+			draw_circle(head + Vector2(-hr * 0.6, -hr * 0.62), hr * 0.07, Color(1.0, 0.45, 0.2))
+		"wind_scholar":
+			# 遺跡を調べる学者: 緑の帽子と丸い眼鏡
+			draw_colored_polygon(PackedVector2Array([
+				head + Vector2(-hr * 0.95, -hr * 0.45), head + Vector2(-hr * 0.6, -hr * 1.0), head + Vector2(hr * 0.6, -hr * 1.0),
+				head + Vector2(hr * 0.95, -hr * 0.45)]), Color(0.25, 0.45, 0.3))
+			draw_rect(Rect2(head + Vector2(-hr * 1.15, -hr * 0.5), Vector2(hr * 2.3, hr * 0.12)), Color(0.2, 0.35, 0.24))
+			for sx in [-1.0, 1.0]:
+				draw_arc(head + Vector2(sx * hr * 0.32, -hr * 0.05), hr * 0.22, 0, TAU, 16, Color(0.2, 0.15, 0.1), 1.6, true)
+			draw_line(head + Vector2(-hr * 0.1, -hr * 0.05), head + Vector2(hr * 0.1, -hr * 0.05), Color(0.2, 0.15, 0.1), 1.4)
 		"foreman":
 			# ドルムの親方: 古いヘルメットと白いひげ
 			draw_colored_polygon(PackedVector2Array([

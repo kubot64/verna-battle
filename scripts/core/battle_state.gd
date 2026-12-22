@@ -40,6 +40,13 @@ extends RefCounted
 ##   {"type": "hazard_warn", "kind": rockfall/blizzard, "text"}（次のターンに起きる）
 ##   {"type": "hazard", "kind", "skill": id, "skill_name", "text"}（このターンに起きた。落盤なら続けて味方全員への damage）
 ##   {"type": "hazard_end", "kind", "text"}（吹雪がやんだ）
+## 術と状態:
+##   damage に "weak": true（弱点の属性）、"resist": true（耐性）、"poison": true（毒で減った）が付く
+##   {"type": "status_add", "target": uid, "target_name", "kind": poison/chill, "name": 毒/凍え, "turns"}
+##   {"type": "status_end", "target": uid, "target_name", "kind", "name"}（治った・切れた）
+##   {"type": "buff", "actor": uid, "actor_name", "skill_name", "text"}（味方全員に補助）
+##   味方全員を回復する術の action は "target" が使った人の uid、"target_name" が "味方全員"、続けて heal が人数ぶん
+##   守りの kind "ward"（岩の守り）は味方全員の受けるダメージを減らす
 
 const Battler = preload("res://scripts/core/battler.gd")
 const TurnOrder = preload("res://scripts/core/turn_order.gd")
@@ -84,6 +91,11 @@ var _defending: Dictionary = {}
 var telegraph: Dictionary = {}
 ## 煙幕に隠れている味方の uid -> {"turns": 残りターン, "hide": 狙われにくさ, "evade": 攻撃が外れる率}
 var smoke: Dictionary = {}
+## 味方の状態（uid -> {"poison": 残りターン, "chill": 残りターン}）。毒はターンの終わりにHPが減り、凍えは気力がたまらない
+var status: Dictionary = {}
+## 味方への補助（uid -> {"agility": 足した素早さ, "sight": 霧でも外さない, "turns": 残りターン}）
+var buffs: Dictionary = {}
+const STATUS_NAMES := {"poison": "毒", "chill": "凍え"}
 ## このダンジョンの仕掛け（DungeonDef.hazard）。setup で dungeon_id から読む
 var hazard: Dictionary = {}
 ## 落盤を起こす見えない相手（ダメージの計算に使う）
@@ -109,6 +121,8 @@ func setup(encounter_id: String, lap: int = 0, carry_hp: bool = false, rest_heal
 	outcome = Outcome.ONGOING
 	_awakened.clear()
 	smoke.clear()
+	status.clear()
+	buffs.clear()
 	telegraph.clear()
 	_actions_used.clear()
 	_hits_taken.clear()
@@ -130,7 +144,7 @@ func setup(encounter_id: String, lap: int = 0, carry_hp: bool = false, rest_heal
 
 	progress.init_items(_data.rules.get("item_start", {}))
 	var i := 0
-	for unit_def in _data.party:
+	for unit_def in lineup_defs():
 		var member = _make_battler(unit_def, "p%d" % i, Battler.SIDE_PARTY, unit_def.name)
 		member.skills = progress.skills_for(unit_def.id, unit_def.skills)
 		# 戦闘後の成長で伸びたぶんを足す
@@ -168,6 +182,21 @@ func setup(encounter_id: String, lap: int = 0, carry_hp: bool = false, rest_heal
 		_scale_for_lap(enemy, lap)
 		enemies.append(enemy)
 		i += 1
+
+
+## 出撃する3人の定義（progress.lineup の順）。読めない ID は飛ばし、足りなければ並び順の初めから埋める
+func lineup_defs() -> Array:
+	var out: Array = []
+	for member_id in progress.lineup:
+		for d in _data.party:
+			if d.id == str(member_id) and not out.has(d):
+				out.append(d)
+	for d in _data.party:
+		if out.size() >= 3:
+			break
+		if not out.has(d):
+			out.append(d)
+	return out
 
 
 ## 巡目に合わせて敵を強くする。最大HPは割合で、腕力・武器・守り・素早さは足し算で上げる
@@ -271,8 +300,11 @@ func resolve_turn(party_commands: Array) -> Array:
 	else:
 		var regen: int = 0 if _blizzard_now() else int(_data.rules.get("ki_regen_per_turn", 1))
 		for m in party:
-			if m.is_alive():
+			if m.is_alive() and not _has_status(m, "chill"):
 				m.ki = mini(m.ki + regen, m.max_ki)
+		_tick_status(events)
+		_tick_buffs(events)
+		_update_outcome()
 		# 煙幕の残りを減らす。倒れた味方の煙幕も消す
 		for uid in smoke.keys():
 			var member = _find_member(uid)
@@ -301,7 +333,16 @@ func _start_defense(cmd: Dictionary, events: Array) -> bool:
 		return false
 	actor.ki = mini(actor.ki - skill.cost + int(skill.defend.get("ki", 0)), actor.max_ki)
 	var kind: String = str(skill.defend.get("kind", "guard"))
-	if kind == "smoke":
+	if kind == "ward":
+		# 岩の守り: 味方全員の受けるダメージを減らす（受け流し・構え・もっと強い守りはそのまま）
+		var mult := float(skill.defend.get("mult", 0.6))
+		for m in alive(party):
+			var cur: Dictionary = _defending.get(m.uid, {})
+			if cur.is_empty():
+				_defending[m.uid] = {"skill": skill.id, "kind": "ward", "mult": mult, "nullify": false, "dodge": false, "counter": ""}
+			elif not cur.get("nullify", false) and not cur.get("dodge", false) and float(cur.get("mult", 1.0)) > mult:
+				cur["mult"] = mult
+	elif kind == "smoke":
 		smoke[actor.uid] = {
 			"turns": int(skill.defend.get("turns", 3)),
 			"hide": float(skill.defend.get("hide", 0.8)),
@@ -366,6 +407,11 @@ func auto_party_commands() -> Array:
 		if hazard_next().get("kind", "") == "rockfall":
 			aimed = true
 		if aimed and _rng.randf() < 0.8:
+			# 岩の守りが使えれば、全員を守る
+			var wards: Array = m.skills.filter(func(s): return can_use(m, s) and _data.skills[s].defend.get("kind", "") == "ward")
+			if not wards.is_empty():
+				result.append({"actor": m, "skill": wards[0], "target": null})
+				continue
 			var own: Array = m.skills.filter(func(s): return can_use(m, s) and s != "guard" and _data.skills[s].defend.get("kind", "") in ["parry", "stance"])
 			var only_one := false
 			for e_uid in telegraph:
@@ -398,11 +444,30 @@ func auto_party_commands() -> Array:
 			if (_data.skills[pick].defend.get("kind", "") == "smoke" and not smoke.has(m.uid)) or own_ratio < 0.4:
 				result.append({"actor": m, "skill": pick, "target": null})
 				continue
-		var usable: Array = m.skills.filter(func(s): return can_use(m, s) and _data.skills[s].defend.is_empty() and (_data.skills[s].target != "ally" or hurt_ratio < 0.5))
+		# 味方全員の回復・状態を消す術: 2人以上が弱っているか、状態にかかった味方がいるとき
+		var party_heals: Array = m.skills.filter(func(s): return can_use(m, s) and _data.skills[s].target == "party" and (_data.skills[s].heal > 0 or _data.skills[s].cleanse))
+		if not party_heals.is_empty():
+			var weak_count: int = alive(party).filter(func(u): return float(u.hp) / u.max_hp < 0.55).size()
+			var afflicted: bool = not status.is_empty() and party_heals.any(func(s): return _data.skills[s].cleanse)
+			if weak_count >= 2 or (afflicted and _rng.randf() < 0.6):
+				result.append({"actor": m, "skill": party_heals[party_heals.size() - 1], "target": null})
+				continue
+		# 補助の術（追い風・鷹の目）: かかっていなければ、ときどき使う
+		var helps: Array = m.skills.filter(func(s): return can_use(m, s) and not _data.skills[s].buff.is_empty())
+		if not helps.is_empty() and buffs.is_empty() and _rng.randf() < 0.45:
+			result.append({"actor": m, "skill": helps[_rng.randi_range(0, helps.size() - 1)], "target": null})
+			continue
+		var usable: Array = m.skills.filter(func(s): return can_use(m, s) and _data.skills[s].defend.is_empty() and _data.skills[s].target != "party" and (_data.skills[s].target != "ally" or hurt_ratio < 0.5))
 		if usable.is_empty():
 			usable = ["attack"]
 		var skill_id: String = usable[_rng.randi_range(0, usable.size() - 1)]
 		var target = hurt if _data.skills[skill_id].target == "ally" else _random_alive(enemies)
+		# 属性の術は、弱点の敵がいればそれを狙う
+		var el: String = _data.skills[skill_id].element
+		if el != "" and _data.skills[skill_id].target == "single":
+			var weak_foes: Array = alive(enemies).filter(func(e): return e.weak.has(el))
+			if not weak_foes.is_empty():
+				target = weak_foes[_rng.randi_range(0, weak_foes.size() - 1)]
 		result.append({"actor": m, "skill": skill_id, "target": target})
 	return result
 
@@ -435,6 +500,8 @@ func _make_battler(unit_def, uid: String, side: int, display_name: String):
 	b.skills.assign(unit_def.skills)
 	b.ai = unit_def.ai
 	b.gimmick = unit_def.gimmick
+	b.weak = unit_def.weak
+	b.resist = unit_def.resist
 	return b
 
 
@@ -461,12 +528,16 @@ func _execute(cmd: Dictionary, events: Array) -> void:
 			skill = _data.skills.get("attack")
 		actor.ki -= skill.cost
 		# 攻撃は気力を使わず、逆に気力をためる（強い技へつなぐため）
-		if skill.id == "attack" and not _blizzard_now():
+		if skill.id == "attack" and not _blizzard_now() and not _has_status(actor, "chill"):
 			actor.ki = mini(actor.ki + int(_data.rules.get("ki_gain_on_attack", 1)), actor.max_ki)
 
 	# 回復の技
 	if skill.target == "ally":
 		_use_heal_skill(actor, skill, cmd.get("target"), events)
+		return
+	# 味方全員への術（回復・状態を消す・補助）
+	if skill.target == "party":
+		_use_party_skill(actor, skill, events)
 		return
 
 	# 狙った相手がもう倒れていたら（または味方を指していたら）、生きている相手に狙いを移す
@@ -606,7 +677,7 @@ func _heal(target, base: int, events: Array) -> void:
 func _hit(actor, skill, target, power: int, linked: bool, events: Array) -> void:
 	var guarded := ""
 	# 霧に隠れた敵には、こちらの攻撃が外れやすい
-	if actor.side == Battler.SIDE_PARTY and _fog_on(target, turn) and _rng.randf() < float(target.gimmick["fog"].get("miss", 0.5)):
+	if actor.side == Battler.SIDE_PARTY and _fog_on(target, turn) and not _has_sight(actor) and _rng.randf() < float(target.gimmick["fog"].get("miss", 0.5)):
 		events.append({"type": "miss", "target": target.uid, "target_name": target.name, "attacker": actor.uid, "fog": true})
 		return
 	# 地中に潜った敵には、こちらの攻撃が当たらない
@@ -620,7 +691,19 @@ func _hit(actor, skill, target, power: int, linked: bool, events: Array) -> void
 	var amount: int = Damage.calc(power, actor, target, _rng, _data.rules, linked)
 	var exposed := false
 	var shielded := false
+	var weak := false
+	var resist := false
 	if target.side == Battler.SIDE_ENEMY:
+		# 属性: 弱点は1.5倍、耐性は0.5倍。鷹の目の味方の攻撃は少し強い
+		var element: String = skill.element if skill != null else ""
+		if element != "" and target.weak.has(element):
+			amount = roundi(amount * float(_data.rules.get("element_weak", 1.5)))
+			weak = true
+		elif element != "" and target.resist.has(element):
+			amount = maxi(1, roundi(amount * float(_data.rules.get("element_resist", 0.5))))
+			resist = true
+		if _has_sight(actor):
+			amount = roundi(amount * float(_data.rules.get("sight_power", 1.15)))
 		# 出てきたばかりの敵は無防備（受けるダメージが増える）
 		if _exposed(target, turn):
 			amount = roundi(amount * float(target.gimmick["burrow"].get("exposed", 1.5)))
@@ -667,7 +750,15 @@ func _hit(actor, skill, target, power: int, linked: bool, events: Array) -> void
 		ev["exposed"] = true
 	if shielded:
 		ev["shielded"] = true
+	if weak:
+		ev["weak"] = true
+	if resist:
+		ev["resist"] = true
 	events.append(ev)
+	# 状態をかける技（毒・凍え）
+	if target.side == Battler.SIDE_PARTY and target.is_alive() and skill != null and not skill.inflict.is_empty():
+		if _rng.randf() < float(skill.inflict.get("chance", 0.5)):
+			_add_status(target, str(skill.inflict.get("kind", "")), int(skill.inflict.get("turns", 2)), events)
 	# ボスのHPが半分を切った: 狙い方が変わる
 	if target.is_alive() and was_half_up and target.hp * 2 < target.max_hp and target.gimmick.has("half_target_rule"):
 		events.append({"type": "enrage", "actor": target.uid, "actor_name": target.name, "text": str(target.gimmick.get("half_text", ""))})
@@ -1023,3 +1114,100 @@ func _update_outcome() -> void:
 		outcome = Outcome.WIN
 	elif alive(party).is_empty():
 		outcome = Outcome.LOSE
+
+
+# --- 状態（毒・凍え）と補助 ---------------------------------------------------
+
+func _has_status(m, kind: String) -> bool:
+	return int(status.get(m.uid, {}).get(kind, 0)) > 0
+
+
+func _has_sight(actor) -> bool:
+	return actor != null and actor.side == Battler.SIDE_PARTY and bool(buffs.get(actor.uid, {}).get("sight", false))
+
+
+func _add_status(m, kind: String, turns: int, events: Array) -> void:
+	if not STATUS_NAMES.has(kind):
+		return
+	if not status.has(m.uid):
+		status[m.uid] = {}
+	var fresh: bool = int(status[m.uid].get(kind, 0)) <= 0
+	status[m.uid][kind] = maxi(int(status[m.uid].get(kind, 0)), turns)
+	if fresh:
+		events.append({"type": "status_add", "target": m.uid, "target_name": m.name, "kind": kind, "name": STATUS_NAMES[kind], "turns": turns})
+
+
+## ターンの終わり: 毒でHPが減り（1は残る）、状態の残りを減らす
+func _tick_status(events: Array) -> void:
+	for m in party:
+		if not status.has(m.uid):
+			continue
+		if not m.is_alive():
+			status.erase(m.uid)
+			continue
+		if _has_status(m, "poison"):
+			var loss: int = mini(maxi(1, roundi(m.max_hp * float(_data.rules.get("poison_ratio", 0.06)))), m.hp - 1)
+			if loss > 0:
+				m.hp -= loss
+				events.append({"type": "damage", "target": m.uid, "target_name": m.name, "amount": loss, "hp": m.hp, "max_hp": m.max_hp, "power": 6, "linked": false, "poison": true})
+		for kind in status[m.uid].keys():
+			status[m.uid][kind] = int(status[m.uid][kind]) - 1
+			if int(status[m.uid][kind]) <= 0:
+				status[m.uid].erase(kind)
+				events.append({"type": "status_end", "target": m.uid, "target_name": m.name, "kind": kind, "name": STATUS_NAMES.get(kind, kind)})
+
+
+func _tick_buffs(events: Array) -> void:
+	for uid in buffs.keys():
+		var m = _find_member(uid)
+		buffs[uid]["turns"] = int(buffs[uid]["turns"]) - 1
+		if int(buffs[uid]["turns"]) <= 0 or m == null or not m.is_alive():
+			if m != null:
+				m.agility -= int(buffs[uid].get("agility", 0))
+			buffs.erase(uid)
+
+
+## 味方全員への術: 回復（heal / heal_ratio）、状態を消す（cleanse）、補助（buff）
+func _use_party_skill(actor, skill, events: Array) -> void:
+	progress.add_use(actor.def_id, skill.id)
+	_actions_used[actor.uid] = int(_actions_used.get(actor.uid, 0)) + 1
+	events.append({
+		"type": "action", "support": true,
+		"actor": actor.uid, "actor_name": actor.name,
+		"skill": skill.id, "skill_name": skill_name(actor, skill),
+		"target": actor.uid, "target_name": "味方全員",
+		"ki": actor.ki,
+	})
+	_update_chain(actor, skill, null, events)
+	for m in alive(party):
+		if (skill.heal > 0 or skill.heal_ratio > 0.0) and m.hp < m.max_hp:
+			_heal(m, heal_amount(actor, skill, m), events)
+		if skill.cleanse and status.has(m.uid):
+			for kind in status[m.uid].keys():
+				events.append({"type": "status_end", "target": m.uid, "target_name": m.name, "kind": kind, "name": STATUS_NAMES.get(kind, kind)})
+			status.erase(m.uid)
+	if not skill.buff.is_empty():
+		var add_agi: int = int(skill.buff.get("agility", 0))
+		for m in alive(party):
+			var cur: Dictionary = buffs.get(m.uid, {"agility": 0, "sight": false, "turns": 0})
+			if add_agi > 0 and int(cur.get("agility", 0)) == 0:
+				m.agility += add_agi
+				cur["agility"] = add_agi
+			if skill.buff.get("sight", false):
+				cur["sight"] = true
+			cur["turns"] = maxi(int(cur.get("turns", 0)), int(skill.buff.get("turns", 3)))
+			buffs[m.uid] = cur
+		events.append({"type": "buff", "actor": actor.uid, "actor_name": actor.name, "skill_name": skill.name, "text": str(skill.buff.get("text", ""))})
+
+
+## 画面の印に使う、その味方の状態と補助の短い文字（例: "毒 追風"）
+func status_text(m) -> String:
+	var parts: Array[String] = []
+	for kind in status.get(m.uid, {}):
+		parts.append(STATUS_NAMES.get(kind, kind))
+	var b: Dictionary = buffs.get(m.uid, {})
+	if int(b.get("agility", 0)) > 0:
+		parts.append("追風")
+	if b.get("sight", false):
+		parts.append("鷹目")
+	return " ".join(PackedStringArray(parts))

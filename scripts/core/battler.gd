@@ -35,6 +35,9 @@ var skills: Array[String] = []
 var ai: Array = []
 ## ボスの仕掛け（UnitDef.gimmick と同じ）
 var gimmick: Dictionary = {}
+## 属性の弱点と耐性（UnitDef と同じ）
+var weak: Array = []
+var resist: Array = []
 
 
 ## 動かない置き物（木箱など）。倒さなくても勝てる
