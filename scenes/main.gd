@@ -45,6 +45,8 @@ func _url_has(key: String) -> bool:
 func _show_credits() -> void:
 	_clear()
 	RunState.credits_seen = true
+	if RunState.all_cleared():
+		RunState.credits_all_seen = true
 	RunState.save_game()
 	var credits := Credits.new()
 	credits.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -70,7 +72,11 @@ func _show_story(story_id: String) -> void:
 	scene.story_id = story_id
 	scene.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(scene)
-	scene.finished.connect(_show_select)
+	scene.finished.connect(func():
+		if RunState.all_cleared() and not RunState.credits_all_seen:
+			_show_credits()
+		else:
+			_show_select())
 	Bgm.play("select")
 
 
@@ -170,14 +176,14 @@ func _on_battle_finished(won: bool, choice: String) -> void:
 	var id: String = RunState.dungeon.dungeon.id
 	_town = RunState.dungeon.dungeon.town
 	if won and _just_cleared:
-		# 港町ヴェルナの3つのダンジョンを初めて全部踏破したら、スタッフロール
-		if RunState.all_cleared("verna") and not RunState.credits_seen:
-			_show_credits()
-			return
-		# 踏破のあとの場面（一度だけ）
+		# 踏破のあとの場面（一度だけ）。スタッフロールと重なったら、場面を先に見せる
 		var story: String = STORY_AFTER.get(id, "")
 		if story != "" and not RunState.story_seen.has(story):
 			_show_story(story)
+			return
+		# ヴェルナとドルムの6つのダンジョンを初めて全部踏破したら、スタッフロール
+		if RunState.all_cleared() and not RunState.credits_all_seen:
+			_show_credits()
 			return
 	elif won and choice == "next":
 		_start_battle()

@@ -19,6 +19,9 @@ var attempts: Dictionary = {}
 var best_floor: Dictionary = {}
 ## スタッフロールをもう見たか（全部踏破したとき、初めての1回だけ流す）
 var credits_seen := false
+## ヴェルナとドルムの6つを全部踏破して、スタッフロールを流したか。
+## （前はヴェルナの3つで流していたので、そのときに見たセーブでも、6つそろったらもう一度流す）
+var credits_all_seen := false
 ## ダンジョンの途中か（セーブして閉じても、つづきから遊べる）
 var in_dungeon := false
 ## 見た場面（ID -> true）。ドルムの採掘場を踏破したあとの、ガルドと親方の場面など
@@ -46,6 +49,7 @@ func start_run(seed_value: int = -1) -> void:
 	attempts.clear()
 	best_floor.clear()
 	credits_seen = false
+	credits_all_seen = false
 	in_dungeon = false
 	map_place = "verna"
 	story_seen = {}
@@ -76,10 +80,10 @@ func note_floor_reached() -> void:
 	best_floor[id] = maxi(int(best_floor.get(id, 0)), dungeon.floor_index + 1)
 
 
-## その町のダンジョンをどれも1回以上踏破したか（スタッフロールは港町ヴェルナの3つで流す）
-func all_cleared(town: String = "verna") -> bool:
+## ダンジョンをどれも1回以上踏破したか。town を渡すとその町だけ、空なら全部（スタッフロールは全部の6つで流す）
+func all_cleared(town: String = "") -> bool:
 	for g in GameData.data.dungeons:
-		if g.town == town and int(clears.get(g.id, 0)) <= 0:
+		if (town == "" or g.town == town) and int(clears.get(g.id, 0)) <= 0:
 			return false
 	return true
 
@@ -159,6 +163,7 @@ func save_game() -> void:
 		"attempts": attempts.duplicate(),
 		"best_floor": best_floor.duplicate(),
 		"credits_seen": credits_seen,
+		"credits_all_seen": credits_all_seen,
 		"progress": progress.to_dict(),
 		"in_dungeon": in_dungeon,
 		"map_place": map_place,
@@ -183,6 +188,7 @@ func load_game() -> bool:
 	attempts = PartyProgress._int_flat(d.get("attempts", {}))
 	best_floor = PartyProgress._int_flat(d.get("best_floor", {}))
 	credits_seen = bool(d.get("credits_seen", false))
+	credits_all_seen = bool(d.get("credits_all_seen", false))
 	map_place = str(d.get("map_place", "verna"))
 	story_seen = d.get("story_seen", {}) if d.get("story_seen", {}) is Dictionary else {}
 	seen_members = ["courier", "brawler", "gunner"]
