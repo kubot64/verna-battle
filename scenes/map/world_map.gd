@@ -93,12 +93,6 @@ func _ready() -> void:
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.add_theme_font_size_override("font_size", 24)
 	root.add_child(title)
-	var sub := Label.new()
-	sub.text = "なぞって動かす・2本指で拡大縮小・町を押すと説明"
-	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	sub.add_theme_font_size_override("font_size", 12)
-	sub.modulate = Color(1, 1, 1, 0.6)
-	root.add_child(sub)
 
 	# 地図（海・陸・山・道・町を描く）
 	_map = Control.new()
@@ -660,7 +654,7 @@ func _update_enter() -> void:
 	if p.is_empty():
 		return
 	if not _walk_to.is_empty():
-		_enter_button.text = "移動中（地図を押すとすぐ着く）"
+		_enter_button.text = "%sへ移動中" % _place(_walk_to)["name"]
 		_enter_button.disabled = true
 	elif not p.get("open", false):
 		_enter_button.text = "まだ入れない"
