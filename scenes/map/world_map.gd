@@ -1,7 +1,7 @@
 extends Control
 ## 島の地図。町を押すと下に説明が出て、行ける町なら「入る」ボタンが出る。
 ## いま入れるのは港町ヴェルナだけで、入ると3つのダンジョンから行き先を選ぶ画面になる。
-## 町と道は data/world.json。ほかの町の名前は仮で、まだ入れない。
+## 町と道は data/world.json。ヴェルナ以外はまだ入れない。
 ## 島は画面より大きく（world.json の size）、指でなぞる（マウスならドラッグ）と動かせる。
 ## 拡大縮小: 2本指でつまむ・広げる、ホイール、地図の右下の＋/−。縮小は島全体が収まるまで、拡大は ZOOM_MAX まで。
 
@@ -83,12 +83,12 @@ func _ready() -> void:
 	margin.add_child(root)
 
 	var title := Label.new()
-	title.text = "島の地図"
+	title.text = "%sの地図" % str(_world.get("name", "島"))
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.add_theme_font_size_override("font_size", 24)
 	root.add_child(title)
 	var sub := Label.new()
-	sub.text = "%s　なぞって動かす・2本指で拡大縮小" % str(_world.get("name", ""))
+	sub.text = "なぞって動かす・2本指で拡大縮小・町を押すと説明"
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	sub.add_theme_font_size_override("font_size", 12)
 	sub.modulate = Color(1, 1, 1, 0.6)
@@ -485,7 +485,7 @@ func _select(id: String) -> void:
 		_enter_button.text = "%sに入る" % p["name"]
 		_enter_button.disabled = false
 	else:
-		lines.append("[color=#bbbbbb]まだ行けない（名前は仮）[/color]")
+		lines.append("[color=#bbbbbb]まだ行けない[/color]")
 		_enter_button.text = "まだ行けない"
 		_enter_button.disabled = true
 	_info.text = "\n".join(PackedStringArray(lines))
