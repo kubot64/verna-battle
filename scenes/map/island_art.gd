@@ -21,6 +21,12 @@ const RANGE := [[0.20, 0.24], [0.26, 0.17], [0.34, 0.14], [0.44, 0.16], [0.53, 0
 ## 森（中心と半径）
 const FORESTS := [[0.74, 0.34, 0.085], [0.80, 0.43, 0.05], [0.30, 0.38, 0.065], [0.85, 0.23, 0.05], [0.65, 0.72, 0.055], [0.42, 0.66, 0.035], [0.25, 0.8, 0.04], [0.66, 0.57, 0.04], [0.36, 0.53, 0.03], [0.53, 0.78, 0.03]]
 const LAKE := [0.62, 0.24, 0.05]
+## 北の山のふもとから湖へ流れ込む沢（2本）
+const STREAMS := [
+	[[0.665, 0.150], [0.660, 0.175], [0.645, 0.195], [0.632, 0.212]],
+	[[0.545, 0.165], [0.556, 0.185], [0.572, 0.205], [0.585, 0.222]],
+]
+## 湖から出て、低い土地を通って南の海へ注ぐ川（下流ほど太い）
 const RIVER := [[0.62, 0.28], [0.645, 0.34], [0.635, 0.40], [0.60, 0.46], [0.59, 0.53], [0.585, 0.62], [0.555, 0.70], [0.55, 0.78], [0.565, 0.86], [0.58, 0.93]]
 
 const DEEP := Color(0.09, 0.17, 0.27)
@@ -207,20 +213,29 @@ func _draw_desert() -> void:
 			draw_circle(at, 3.0, SAND_DARK.darkened(0.2))
 
 
-func _draw_river_and_lake() -> void:
+## 川を1本描く（w0 → w1 へ太くなる）
+func _draw_stream(points: Array, w0: float, w1: float) -> void:
 	var pts: Array = []
-	for r in RIVER:
+	for r in points:
 		pts.append(_px(r))
-	var river := _smooth(pts, 8, false)
-	# 上流ほど細く、下流ほど太く
-	for i in river.size() - 1:
-		var w := lerpf(3.0, 9.0, float(i) / river.size())
-		draw_line(river[i], river[i + 1], WATER.darkened(0.25), w + 2.5, true)
-	for i in river.size() - 1:
-		var w := lerpf(3.0, 9.0, float(i) / river.size())
-		draw_line(river[i], river[i + 1], WATER, w, true)
-	for i in range(0, river.size() - 1, 2):
-		draw_line(river[i], river[i + 1], Color(0.7, 0.85, 0.95, 0.35), 1.2, true)
+	var line := _smooth(pts, 8, false)
+	var n := line.size()
+	for pass_i in 2:
+		for i in n - 1:
+			var w := lerpf(w0, w1, float(i) / (n - 1))
+			if pass_i == 0:
+				draw_line(line[i], line[i + 1], WATER.darkened(0.25), w + 2.5, true)
+			else:
+				draw_line(line[i], line[i + 1], WATER, w, true)
+	for i in range(0, n - 1, 2):
+		draw_line(line[i], line[i + 1], Color(0.7, 0.85, 0.95, 0.35), 1.2, true)
+
+
+## 山 → 沢 → 湖 → 川 → 海 の順に流れる
+func _draw_river_and_lake() -> void:
+	for st in STREAMS:
+		_draw_stream(st, 1.2, 3.2)
+	_draw_stream(RIVER, 4.0, 10.0)
 	# 湖: 岸の色 → 水 → 中ほど深く、光の映り込み
 	var c := _px(LAKE)
 	var r: float = float(LAKE[2]) * world_size.x
@@ -337,6 +352,11 @@ func _draw_mountains() -> void:
 			if _near_place(at, 46.0):
 				continue
 			peaks.append([at, _rng.randf_range(16, 30)])
+	# 沢の出どころの山（沢の始まりが山のふもとに来るように）
+	for st in STREAMS:
+		var head := _px(st[0])
+		peaks.append([head + Vector2(-10, -4), 24.0])
+		peaks.append([head + Vector2(14, -10), 27.0])
 	peaks.sort_custom(func(a, b): return a[0].y < b[0].y)
 	for pk in peaks:
 		var at: Vector2 = pk[0]
