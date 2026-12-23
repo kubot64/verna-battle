@@ -433,7 +433,7 @@ func _show_banner(text: String, color: Color) -> void:
 
 
 ## 当たった演出: 白く光って一瞬止まり（ヒットストップ）、それから揺れ・のけぞり・火花・数字・音
-func _play_hit(view, amount: int, intensity: float, linked: bool, big: bool) -> void:
+func _play_hit(view, amount: int, intensity: float, linked: bool, big: bool, carried: String = "") -> void:
 	var hit: Dictionary = _hit if not _hit.is_empty() else _hit_profile(null, null)
 	var stop := _hitstop(intensity) * float(hit["stop"])
 	var fx_strength := clampf(intensity * float(hit["scale"]) + (0.25 if big else 0.0), 0.0, 1.0)
@@ -450,14 +450,30 @@ func _play_hit(view, amount: int, intensity: float, linked: bool, big: bool) -> 
 		# 大ダメージと共鳴は、低い響きを重ねて重くする
 		Sfx.play("heavy", (1.1 if linked else 0.95) * randf_range(0.97, 1.03), -5.0)
 	var here: Vector2 = view.body_global_position() - global_position
+	var ground: float = view.ground_offset()
 	if hit.get("beam", false) and hit.get("from") != null:
 		var from: Vector2 = hit["from"].body_global_position() - global_position
 		var beam := _spawn_fx(from, "beam", fx_color, fx_strength, 1, 0.3)
 		beam.to = here - from
+	elif hit["style"] == "shot" and hit.get("from") != null and hit["from"] != view:
+		# 銃: 撃った側から当たった所まで、弾の光跡が走る
+		var from: Vector2 = hit["from"].body_global_position() - global_position
+		var tracer := _spawn_fx(from, "tracer", fx_color, fx_strength, int(hit["count"]), 0.22)
+		tracer.to = here - from
+	# 術の属性（または共鳴が帯びた属性）の効果を重ねる。術そのものは強く、帯びた属性は少し控えめに
+	var element: String = str(hit.get("element", ""))
+	var element_strength := fx_strength
+	if element == "" and carried != "":
+		element = carried
+		element_strength = fx_strength * 0.65
 	var tween := create_tween()
 	tween.tween_interval(stop)
 	tween.tween_callback(func():
-		_spawn_fx(here, hit["style"], fx_color, fx_strength, int(hit["count"]), 0.32 + 0.18 * intensity)
+		var main := _spawn_fx(here, hit["style"], fx_color, fx_strength * (0.7 if hit.get("element", "") != "" else 1.0), int(hit["count"]), 0.32 + 0.18 * intensity)
+		main.ground = ground
+		if element != "":
+			var el := _spawn_fx(here, element, fx_color, element_strength, 1, 0.5 + 0.2 * intensity)
+			el.ground = ground
 		_pop_damage(view, amount, intensity, linked, big)
 		_screen_shake((3.0 + 11.0 * intensity + (5.0 if big else 0.0)) * float(hit["shake"]), 0.18 + 0.2 * intensity)
 		if big:
@@ -482,6 +498,7 @@ func _hit_profile(skill, actor_view) -> Dictionary:
 		"count": int(custom.get("count", 1)),
 		"scale": float(custom.get("scale", 1.0)),
 		"beam": bool(custom.get("beam", false)),
+		"element": skill.element if skill != null else "",
 		"from": actor_view,
 	}
 
@@ -1630,7 +1647,7 @@ func _show_event(ev: Dictionary) -> void:
 			var linked: bool = ev.get("linked", false)
 			var power_i := _intensity(ev)
 			var big: bool = float(ev["amount"]) >= float(ev.get("max_hp", 100)) * BIG_HIT_RATIO
-			_play_hit(view, ev["amount"], power_i, linked, big)
+			_play_hit(view, ev["amount"], power_i, linked, big, str(ev.get("chain_element", "")))
 			if ev.get("chain_hit", false):
 				_combo_hits += 1
 				_combo_total += int(ev["amount"])

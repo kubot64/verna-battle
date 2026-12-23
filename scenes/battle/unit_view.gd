@@ -106,6 +106,11 @@ func body_global_position() -> Vector2:
 	return global_position + Vector2(size.x / 2.0, BODY_CENTER_Y)
 
 
+## 体の中心から足もと（地面）までの距離。効果のひびや炎をここから出す
+func ground_offset() -> float:
+	return BODY_RADIUS * (unit.size if unit != null else 1.0) + 8.0
+
+
 func _draw() -> void:
 	if unit == null:
 		return
