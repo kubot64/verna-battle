@@ -605,10 +605,18 @@ func _execute(cmd: Dictionary, events: Array) -> void:
 		# 属性を帯びた共鳴なら、属性のない技にもその属性が乗る
 		_chain_element = _chain.element
 	# 連撃（hits）は、同じ相手に続けて当てる。守りは1回ごとに効く
-	for _n in skill.hits:
+	for n in skill.hits:
 		if not target.is_alive() or not actor.is_alive():
 			break
+		var before := events.size()
 		_hit(actor, skill, target, roundi(power), linked, events)
+		# 連撃は何回目の当たりかを付ける（画面で「1回目」「2回目」と分けて見せる）
+		if skill.hits > 1:
+			for k in range(before, events.size()):
+				if events[k]["type"] == "damage" and events[k]["target"] == target.uid:
+					events[k]["hit_no"] = n + 1
+					events[k]["hit_total"] = skill.hits
+					break
 	_chain_element = ""
 
 

@@ -30,6 +30,8 @@ var strength := 0.5
 var count := 1
 ## 段階（0: 通常攻撃 〜 3: 強い技）
 var tier := 2
+## 左右を反転する（連撃の2回目などで、斬り跡の向きを変える）
+var mirror := false
 ## beam のときの終点（この Control からの相対位置）
 var to := Vector2.ZERO
 var progress := 0.0:
@@ -192,6 +194,8 @@ func _draw_slash() -> void:
 	for i in count:
 		var o: Vector2 = _offsets[i]
 		var flip := -1.0 if i % 2 == 1 else 1.0
+		if mirror:
+			flip = -flip
 		var rot := deg_to_rad(-25.0 + 22.0 * i) * flip
 		# 強い技は外側にもう一段、大きな斬撃の波
 		if tier >= 3:

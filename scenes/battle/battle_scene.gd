@@ -11,6 +11,7 @@ const BattleState = preload("res://scripts/core/battle_state.gd")
 const UnitView = preload("res://scenes/battle/unit_view.gd")
 const TargetLines = preload("res://scenes/battle/target_lines.gd")
 const ImpactFx = preload("res://scenes/battle/impact_fx.gd")
+const MotifFx = preload("res://scenes/battle/motif_fx.gd")
 const Awakening = preload("res://scripts/core/awakening.gd")
 const ComboName = preload("res://scripts/core/combo_name.gd")
 const SoundToggles = preload("res://scenes/common/sound_toggles.gd")
@@ -138,6 +139,8 @@ var _chain_uids: Array = []
 var _chain_badges: Dictionary = {}
 ## いまの共鳴の技名（帯と、最後の合計に出す）
 var _combo_name := ""
+## 連撃の合計（1回目で始めから数える）
+var _multi_total := 0
 ## この戦闘で手に入れた道具（結果の画面で見せる）
 var _item_gains: Array = []
 ## この戦闘のあとで伸びた能力（結果の画面で見せる）
@@ -435,7 +438,7 @@ func _show_banner(text: String, color: Color) -> void:
 
 
 ## 当たった演出: 白く光って一瞬止まり（ヒットストップ）、それから揺れ・のけぞり・火花・数字・音
-func _play_hit(view, amount: int, intensity: float, linked: bool, big: bool, carried: String = "") -> void:
+func _play_hit(view, amount: int, intensity: float, linked: bool, big: bool, carried: String = "", hit_no: int = 0, hit_total: int = 0) -> void:
 	var hit: Dictionary = _hit if not _hit.is_empty() else _hit_profile(null, null)
 	var stop := _hitstop(intensity) * float(hit["stop"])
 	# 見た目の段階（0: 通常攻撃 〜 3: 強い技）で土台の大きさが決まり、当たった強さで少し上下する
@@ -455,6 +458,13 @@ func _play_hit(view, amount: int, intensity: float, linked: bool, big: bool, car
 		Sfx.play("heavy", (1.1 if linked else 0.95) * randf_range(0.97, 1.03), -5.0)
 	var here: Vector2 = view.body_global_position() - global_position
 	var ground: float = view.ground_offset()
+	# 連撃は当たるたびに少しずらして、何回当たったかが見えるようにする
+	var multi := hit_total > 1
+	if multi:
+		here += Vector2(-12.0 if hit_no % 2 == 1 else 12.0, -6.0 + 6.0 * ((hit_no - 1) % 3))
+	var source := Vector2(0, 1)
+	if hit.get("from") != null and hit["from"] != view:
+		source = (hit["from"].body_global_position() - global_position - here).normalized()
 	if hit.get("beam", false) and hit.get("from") != null:
 		var from: Vector2 = hit["from"].body_global_position() - global_position
 		var beam := _spawn_fx(from, "beam", fx_color, fx_strength, 1, 0.3)
@@ -479,13 +489,25 @@ func _play_hit(view, amount: int, intensity: float, linked: bool, big: bool, car
 		var spell: bool = hit.get("element", "") != ""
 		var main := _spawn_fx(here, hit["style"], fx_color, fx_strength * (0.7 if spell else 1.0), int(hit["count"]), 0.26 + 0.06 * tier + 0.12 * intensity, maxi(tier - 1, 0) if spell else tier)
 		main.ground = ground
+		main.mirror = multi and hit_no % 2 == 0
+		# 技ごとの見た目の種類（蹴りの軌跡・波・光など）を重ねる
+		var motif: String = str(hit.get("motif", ""))
+		if motif != "":
+			var m := MotifFx.new()
+			m.setup(here, motif, fx_color, fx_strength, tier, str(hit.get("dir", "")))
+			m.source = source
+			m.ground = ground
+			add_child(m)
+			var mt := create_tween()
+			mt.tween_property(m, "progress", 1.0, 0.4 + 0.08 * tier + 0.12 * intensity).from(0.0)
+			mt.tween_callback(m.queue_free)
 		if element != "":
 			var el := _spawn_fx(here, element, fx_color, element_strength, 1, 0.42 + 0.08 * element_tier + 0.15 * intensity, element_tier)
 			el.ground = ground
 		if tier >= 3:
 			# 強い技は、画面が技の色にふっと光る
 			_flash(fx_color, 0.16, 0.14)
-		_pop_damage(view, amount, intensity, linked, big)
+		_pop_damage(view, amount, intensity, linked, big, hit_no, hit_total)
 		_screen_shake((3.0 + 11.0 * intensity + (5.0 if big else 0.0)) * float(hit["shake"]), 0.18 + 0.2 * intensity)
 		if big:
 			_flash(Color(1, 1, 1), 0.3, 0.18))
@@ -509,6 +531,8 @@ func _hit_profile(skill, actor_view) -> Dictionary:
 		"count": int(custom.get("count", 1)),
 		"scale": float(custom.get("scale", 1.0)),
 		"beam": bool(custom.get("beam", false)),
+		"motif": str(custom.get("motif", "")),
+		"dir": str(custom.get("dir", "")),
 		"element": skill.element if skill != null else "",
 		"tier": _fx_tier(skill),
 		"from": actor_view,
@@ -541,7 +565,7 @@ func _spawn_fx(at: Vector2, style: String, color: Color, strength: float, count:
 
 
 ## ダメージの数字。強い攻撃ほど大きく、ぽんと弾んで出る
-func _pop_damage(view, amount: int, intensity: float, linked: bool, big: bool) -> void:
+func _pop_damage(view, amount: int, intensity: float, linked: bool, big: bool, hit_no: int = 0, hit_total: int = 0) -> void:
 	var label := Label.new()
 	label.text = str(amount) + ("!" if big else "")
 	var font_size := roundi(22.0 + 22.0 * intensity + (8.0 if big else 0.0))
@@ -558,6 +582,16 @@ func _pop_damage(view, amount: int, intensity: float, linked: bool, big: bool) -
 	if linked:
 		# 共鳴の数字は少しずつ上と左右にずらして積み上げる
 		offset = Vector2(18.0 * (1 if _combo_hits % 2 == 0 else -1), -24.0 - 14.0 * (_combo_hits - 1))
+	if hit_total > 1:
+		# 連撃: 数字を左右交互に、少しずつ上へ積む。「1回目」「2回目」を添え、最後に合計を出す
+		# 連撃: 数字を横に並べ、その下に「1回目」「2回目」。最後の当たりで、体の下に回数と合計を出す
+		offset = Vector2((hit_no - (hit_total + 1) / 2.0) * 40.0, -24.0)
+		if hit_no == 1:
+			_multi_total = 0
+		_multi_total += amount
+		_pop_tag(view, "%d回目" % hit_no, offset + Vector2(0, 26), Color(1, 0.95, 0.75))
+		if hit_no == hit_total:
+			_pop_tag(view, "%d回攻撃！ 合計 %d" % [hit_total, _multi_total], Vector2(0, view.ground_offset() + 30.0), BIG_HIT_COLOR, 20, 0.9)
 	var start_pos: Vector2 = view.body_global_position() - global_position - label.size / 2.0 + offset
 	label.position = start_pos
 	label.scale = Vector2.ONE * (1.9 if big else 1.5)
@@ -565,6 +599,28 @@ func _pop_damage(view, amount: int, intensity: float, linked: bool, big: bool) -
 	tween.tween_property(label, "scale", Vector2.ONE, 0.16).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	tween.parallel().tween_property(label, "position:y", start_pos.y - 44.0, 0.85).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	tween.parallel().tween_property(label, "modulate:a", 0.0, 0.3).set_delay(0.6)
+	tween.tween_callback(label.queue_free)
+
+
+## 連撃の「1回目」や合計の小さな札。offset は当たった所から
+func _pop_tag(view, text: String, offset: Vector2, color: Color, font_size: int = 16, hold: float = 0.45) -> void:
+	var label := Label.new()
+	label.text = text
+	label.add_theme_font_size_override("font_size", font_size)
+	label.add_theme_color_override("font_color", color)
+	label.add_theme_color_override("font_outline_color", Color(0, 0, 0))
+	label.add_theme_constant_override("outline_size", 6)
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(label)
+	label.reset_size()
+	label.pivot_offset = label.size / 2.0
+	var start_pos: Vector2 = view.body_global_position() - global_position - label.size / 2.0 + offset
+	label.position = start_pos
+	label.scale = Vector2.ONE * 1.3
+	var tween := create_tween()
+	tween.tween_property(label, "scale", Vector2.ONE, 0.12)
+	tween.parallel().tween_property(label, "position:y", start_pos.y - 20.0, 0.4 + hold)
+	tween.parallel().tween_property(label, "modulate:a", 0.0, 0.25).set_delay(0.25 + hold)
 	tween.tween_callback(label.queue_free)
 
 
@@ -1380,6 +1436,9 @@ func _delay_for(ev: Dictionary, link_soon: bool = false) -> float:
 		"damage":
 			if link_soon:
 				base = 0.08
+			elif int(ev.get("hit_no", 0)) < int(ev.get("hit_total", 0)):
+				# 連撃の途中: 間を短くして、たたみかけるように続けて当てる
+				base = 0.22
 	if ev["type"] == "damage":
 		# 共鳴の途中は当たりの止まりも半分にして、続けざまに当てる
 		base += _hitstop(_intensity(ev)) * float(_hit.get("stop", 1.0)) * (0.5 if link_soon else 1.0)
@@ -1673,7 +1732,7 @@ func _show_event(ev: Dictionary) -> void:
 			var linked: bool = ev.get("linked", false)
 			var power_i := _intensity(ev)
 			var big: bool = float(ev["amount"]) >= float(ev.get("max_hp", 100)) * BIG_HIT_RATIO
-			_play_hit(view, ev["amount"], power_i, linked, big, str(ev.get("chain_element", "")))
+			_play_hit(view, ev["amount"], power_i, linked, big, str(ev.get("chain_element", "")), int(ev.get("hit_no", 0)), int(ev.get("hit_total", 0)))
 			if ev.get("chain_hit", false):
 				_combo_hits += 1
 				_combo_total += int(ev["amount"])
@@ -1692,6 +1751,8 @@ func _show_event(ev: Dictionary) -> void:
 				_pop_text(view, "弱点！", AWAKEN_COLOR)
 			elif ev.get("resist", false):
 				note += "（耐性）"
+			if int(ev.get("hit_total", 0)) > 1:
+				note = "（%d回目）" % int(ev["hit_no"]) + note
 			if ev.get("poison", false):
 				note = "（毒）"
 			elif ev.get("shielded", false):
