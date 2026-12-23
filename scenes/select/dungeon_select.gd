@@ -290,7 +290,8 @@ func _learn_text(g) -> String:
 		for m in RunState.roster():
 			if m.weapon_family == targets[skill_id] and RunState.progress.learned.get(m.id, []).has(skill_id):
 				learned += 1
-	return "★ この地で閃ける技: %d / %d 覚えた" % [learned, targets.size()]
+	# 数えるのは、この地だけで閃く剣・拳・銃の技。術の派生技はどの地でも閃くので数に入れない
+	return "★ この地で閃く剣・拳・銃の技: %d / %d 覚えた（術の技はどこでも閃く）" % [learned, targets.size()]
 
 
 func _record(g) -> String:

@@ -81,6 +81,10 @@ const HIT_STYLES := {
 	"bite": {"sound": "bite", "stop": 0.9, "shake": 0.9, "knock": 0.8, "color": "#ff6060"},
 	"blunt": {"sound": "thud", "stop": 1.25, "shake": 1.4, "knock": 1.2, "color": "#d8b080"},
 }
+## 浮かぶ文字（ダメージの数字など）の上の限り。これより上には「何戦目か」の表示がある
+const FLOAT_TOP := 48.0
+## 成長の文字を出す高さ（体の中心から上へ）
+const BODY_TOP_GAP := 30.0
 ## 見た目の段階ごとの効果の土台の大きさ（0: 通常攻撃 〜 3: 強い技）
 const FX_TIER_BASE := [0.08, 0.3, 0.5, 0.72]
 ## 武器の系統 → 当たり方の型（技が型を決めていないとき、たとえば「攻撃」）
@@ -276,7 +280,8 @@ func _build_ui() -> void:
 	_command_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_RESERVE
 	# 上や下に続きがあるときは、その端に影を出す
 	_command_scroll.scroll_hint_mode = ScrollContainer.SCROLL_HINT_MODE_TOP_AND_BOTTOM
-	_command_scroll.follow_focus = true
+	# 押したボタンへ自動で動かさない（半分見えているボタンを押した瞬間に欄が動くと、押したことにならない）
+	_command_scroll.follow_focus = false
 	root.add_child(_command_scroll)
 	_command_scroll.add_child(_command_box)
 
@@ -284,6 +289,9 @@ func _build_ui() -> void:
 	# いちばん下を見ているときだけ新しい行に付いていき、さかのぼって読んでいる間は動かさない
 	_log_scroll = ScrollContainer.new()
 	_log_scroll.custom_minimum_size = Vector2(0, 84)
+	# 背の高い画面では、余った高さの一部を記録に回して、さかのぼらずに読める行を増やす
+	_log_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_log_scroll.size_flags_stretch_ratio = 0.6
 	_log_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	root.add_child(_log_scroll)
 	_log = RichTextLabel.new()
@@ -396,6 +404,7 @@ func _add_view(unit, row: HBoxContainer) -> void:
 
 
 func _add_button(text: String, on_pressed: Callable, font_size: int = 18, enabled: bool = true) -> void:
+	_command_scroll.visible = true
 	var button := Button.new()
 	button.text = text
 	# 指で押しやすい大きさにする（高さ48以上）
@@ -415,7 +424,9 @@ func _set_info(bbcode: String) -> void:
 
 
 func _clear_buttons() -> void:
+	# すぐ外す（消える前の古いボタンが、新しいボタンと一緒に並んで見えないように）
 	for child in _command_box.get_children():
+		_command_box.remove_child(child)
 		child.queue_free()
 	# 次の味方の技は、いちばん上から見せる
 	if _command_scroll != null:
@@ -426,12 +437,23 @@ func _log_line(text: String) -> void:
 	_log.append_text(text + "\n")
 
 
-func _show_banner(text: String, color: Color) -> void:
+func _show_banner(text: String, color: Color, upper: bool = false) -> void:
+	# 敵の列と味方の列のあいだに出す（味方の名前やHPを隠さない）。空きが狭い画面では字を小さくする。
+	# upper は敵の列に重ねて出す（成長のときは、味方の頭の上に伸びた能力を出すので、そこを空ける）
+	var gap_top: float = _enemy_row.get_global_rect().end.y - global_position.y
+	var gap_bottom: float = _party_row.get_global_rect().position.y - global_position.y
+	if upper:
+		# 勝ったあとの敵の列（もう倒れている）の上に出す
+		gap_top = _enemy_row.get_global_rect().position.y - global_position.y
+		gap_bottom = gap_top + 44.0
+	_banner.add_theme_font_size_override("font_size", clampi(int(gap_bottom - gap_top) - 2, 20, 34))
+	_banner.offset_top = gap_top
+	_banner.offset_bottom = gap_bottom - size.y
 	_banner.text = text
 	_banner.add_theme_color_override("font_color", color)
 	_banner.visible = true
 	_banner.scale = Vector2.ONE
-	_banner.pivot_offset = _banner.size / 2.0
+	_banner.pivot_offset = Vector2(size.x / 2.0, (gap_bottom - gap_top) / 2.0)
 	var tween := create_tween()
 	tween.tween_property(_banner, "scale", Vector2(1.15, 1.15), 0.12)
 	tween.tween_property(_banner, "scale", Vector2.ONE, 0.18)
@@ -566,9 +588,14 @@ func _spawn_fx(at: Vector2, style: String, color: Color, strength: float, count:
 
 ## ダメージの数字。強い攻撃ほど大きく、ぽんと弾んで出る
 func _pop_damage(view, amount: int, intensity: float, linked: bool, big: bool, hit_no: int = 0, hit_total: int = 0) -> void:
+	# 上の列（敵）は、上に「何戦目か」の表示、下に名前とHPがあるので、数字は体の上に重ねて小さく跳ねさせる。
+	# 下の列（味方）は、敵の列とのあいだの空きへ浮かび上がらせる
+	var top_row: bool = battle.enemies.has(view.unit)
 	var label := Label.new()
 	label.text = str(amount) + ("!" if big else "")
 	var font_size := roundi(22.0 + 22.0 * intensity + (8.0 if big else 0.0))
+	if top_row:
+		font_size = mini(font_size, 34)
 	label.add_theme_font_size_override("font_size", font_size)
 	var color: Color = RESONANCE_COLOR if linked else (BIG_HIT_COLOR if big else Color.WHITE)
 	label.add_theme_color_override("font_color", color)
@@ -578,26 +605,31 @@ func _pop_damage(view, amount: int, intensity: float, linked: bool, big: bool, h
 	add_child(label)
 	label.reset_size()
 	label.pivot_offset = label.size / 2.0
-	var offset := Vector2(randf_range(-10, 10), -24)
+	var rise := 14.0 if top_row else 44.0
+	var offset := Vector2(randf_range(-10, 10), 4.0 if top_row else -24.0)
 	if linked:
-		# 共鳴の数字は少しずつ上と左右にずらして積み上げる
-		offset = Vector2(18.0 * (1 if _combo_hits % 2 == 0 else -1), -24.0 - 14.0 * (_combo_hits - 1))
+		# 共鳴の数字は少しずつずらして積み上げる（上の列は横に、下の列は上に）
+		var n := _combo_hits - 1
+		if top_row:
+			offset = Vector2(26.0 * ((n % 3) - 1), 4.0)
+		else:
+			offset = Vector2(18.0 * (1 if _combo_hits % 2 == 0 else -1), -24.0 - 14.0 * n)
 	if hit_total > 1:
-		# 連撃: 数字を左右交互に、少しずつ上へ積む。「1回目」「2回目」を添え、最後に合計を出す
-		# 連撃: 数字を横に並べ、その下に「1回目」「2回目」。最後の当たりで、体の下に回数と合計を出す
-		offset = Vector2((hit_no - (hit_total + 1) / 2.0) * 40.0, -24.0)
+		# 連撃: 数字を横に並べ、その下に「1回目」「2回目」。最後の当たりで、列のあいだの右に回数と合計を出す
+		offset = Vector2((hit_no - (hit_total + 1) / 2.0) * 40.0, offset.y)
 		if hit_no == 1:
 			_multi_total = 0
 		_multi_total += amount
-		_pop_tag(view, "%d回目" % hit_no, offset + Vector2(0, 26), Color(1, 0.95, 0.75))
+		_pop_tag(view, "%d回目" % hit_no, offset + Vector2(0, label.size.y / 2.0 + 2.0), Color(1, 0.95, 0.75), 14)
 		if hit_no == hit_total:
-			_pop_tag(view, "%d回攻撃！ 合計 %d" % [hit_total, _multi_total], Vector2(0, view.ground_offset() + 30.0), BIG_HIT_COLOR, 20, 0.9)
+			_show_multi_total(hit_total, _multi_total)
 	var start_pos: Vector2 = view.body_global_position() - global_position - label.size / 2.0 + offset
+	start_pos.y = _float_start_y(start_pos.y, rise)
 	label.position = start_pos
 	label.scale = Vector2.ONE * (1.9 if big else 1.5)
 	var tween := create_tween()
 	tween.tween_property(label, "scale", Vector2.ONE, 0.16).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	tween.parallel().tween_property(label, "position:y", start_pos.y - 44.0, 0.85).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tween.parallel().tween_property(label, "position:y", start_pos.y - rise, 0.85).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	tween.parallel().tween_property(label, "modulate:a", 0.0, 0.3).set_delay(0.6)
 	tween.tween_callback(label.queue_free)
 
@@ -615,6 +647,7 @@ func _pop_tag(view, text: String, offset: Vector2, color: Color, font_size: int 
 	label.reset_size()
 	label.pivot_offset = label.size / 2.0
 	var start_pos: Vector2 = view.body_global_position() - global_position - label.size / 2.0 + offset
+	start_pos.y = _float_start_y(start_pos.y, 20.0)
 	label.position = start_pos
 	label.scale = Vector2.ONE * 1.3
 	var tween := create_tween()
@@ -622,6 +655,12 @@ func _pop_tag(view, text: String, offset: Vector2, color: Color, font_size: int 
 	tween.parallel().tween_property(label, "position:y", start_pos.y - 20.0, 0.4 + hold)
 	tween.parallel().tween_property(label, "modulate:a", 0.0, 0.25).set_delay(0.25 + hold)
 	tween.tween_callback(label.queue_free)
+
+
+## 浮かぶ文字の出だしの高さを決める。上の「何戦目か」の表示（FLOAT_TOP より上）に
+## 浮かび切っても重ならないよう、はみ出す分だけ下げる
+func _float_start_y(start_y: float, rise: float) -> float:
+	return maxf(start_y, FLOAT_TOP + rise)
 
 
 ## 画面全体を揺らす
@@ -690,6 +729,29 @@ func _show_combo() -> void:
 	_combo_label.modulate.a = 1.0
 	var tween := create_tween()
 	tween.tween_property(_combo_label, "scale", Vector2.ONE, 0.15).from(Vector2.ONE * 1.5).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+
+## 連撃の回数と合計。敵の列と味方の列のあいだ、右寄せに出す（共鳴の合計と同じ場所）
+func _show_multi_total(hits: int, total: int) -> void:
+	var label := Label.new()
+	label.text = "%d回攻撃！ 合計 %d" % [hits, total]
+	label.add_theme_font_size_override("font_size", 22)
+	label.add_theme_color_override("font_color", BIG_HIT_COLOR)
+	label.add_theme_color_override("font_outline_color", Color(0, 0, 0))
+	label.add_theme_constant_override("outline_size", 8)
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(label)
+	label.reset_size()
+	var y: float = _enemy_row.get_global_rect().end.y - global_position.y + 2.0
+	if _combo_label.visible and _combo_label.modulate.a > 0.0:
+		y += _combo_label.size.y + 4.0
+	label.position = Vector2(size.x - label.size.x - 14.0, y)
+	label.pivot_offset = Vector2(label.size.x, 0)
+	var tween := create_tween()
+	tween.tween_property(label, "scale", Vector2.ONE, 0.18).from(Vector2.ONE * 1.5).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tween.tween_interval(0.7)
+	tween.tween_property(label, "modulate:a", 0.0, 0.3)
+	tween.tween_callback(label.queue_free)
 
 
 ## 共鳴が終わったら、合計を大きく弾ませてから消す
@@ -824,6 +886,7 @@ func _pop_text(view, text: String, color: Color) -> void:
 	add_child(label)
 	label.reset_size()
 	var start_pos: Vector2 = view.body_global_position() - global_position - label.size / 2.0 + Vector2(0, -24)
+	start_pos.y = _float_start_y(start_pos.y, 34.0)
 	label.position = start_pos
 	var tween := create_tween()
 	tween.tween_property(label, "position:y", start_pos.y - 34.0, 0.8).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
@@ -887,22 +950,31 @@ func _clear_guard_marks() -> void:
 
 ## 能力が伸びたことを示す文字を、少し遅らせて浮かべる
 func _pop_growth(view, text: String, delay: float) -> void:
+	# 1人ぶんの伸びを1枚にまとめ（2行まで）、体のすぐ上に出す。HPの数字や隣の仲間に重ならない
 	var label := Label.new()
 	label.text = text
-	label.add_theme_font_size_override("font_size", 20)
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	label.custom_minimum_size = Vector2(view.size.x, 0)
+	label.add_theme_font_size_override("font_size", 14)
 	label.add_theme_color_override("font_color", GROWTH_COLOR)
 	label.add_theme_color_override("font_outline_color", Color(0, 0, 0))
-	label.add_theme_constant_override("outline_size", 7)
+	label.add_theme_constant_override("outline_size", 6)
+	label.add_theme_constant_override("line_spacing", -2)
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	label.modulate.a = 0.0
 	add_child(label)
+	label.size = Vector2(view.size.x, 0)
 	label.reset_size()
-	var start_pos: Vector2 = view.body_global_position() - global_position - label.size / 2.0 + Vector2(0, -10)
-	label.position = start_pos
+	var body_top: float = view.body_global_position().y - global_position.y - UnitView.BODY_RADIUS * view.unit.size
+	var start_pos := Vector2(view.global_position.x - global_position.x, body_top - label.size.y - 2.0)
+	start_pos.y = _float_start_y(start_pos.y, 6.0)
+	label.position = start_pos + Vector2(0, 6)
 	var tween := create_tween()
 	tween.tween_interval(delay)
-	tween.tween_property(label, "modulate:a", 1.0, 0.1)
-	tween.parallel().tween_property(label, "position:y", start_pos.y - 46.0, 1.0)
+	tween.tween_property(label, "modulate:a", 1.0, 0.12)
+	tween.parallel().tween_property(label, "position:y", start_pos.y, 0.3)
+	tween.tween_interval(1.3)
 	tween.tween_property(label, "modulate:a", 0.0, 0.3)
 	tween.tween_callback(label.queue_free)
 
@@ -957,6 +1029,9 @@ func _clear_targets() -> void:
 # 技を押せばその味方の行動が決まる。2ターン目からは「前回と同じ」で1回押すだけで済む。
 
 func _begin_command_input() -> void:
+	# 気力の点を、技のボタンの判定と同じいまの値にそろえる
+	for m in battle.party:
+		_views[m.uid].set_ki(m.ki)
 	_commands.clear()
 	_member_index = -1
 	_ensure_targets()
@@ -1052,7 +1127,13 @@ func _show_member_menu() -> void:
 	#   2段目 [攻撃] [傷薬]
 	#   3段目から その味方の技を、覚えた順に（新しく閃いた技は後ろに足すので、前の技の位置は動かない）
 	var can_repeat: bool = _commands.is_empty() and not _last_commands.is_empty()
-	_add_menu_button("前回と同じ", "全員まとめて決める", _repeat_last, can_repeat, TOOL_BUTTON_SIZE, INFO_COLOR if can_repeat else null)
+	# 押せないときは、なぜ押せないかを下の段に出す
+	var repeat_sub := "全員まとめて決める"
+	if _last_commands.is_empty():
+		repeat_sub = "2ターン目から使える"
+	elif not _commands.is_empty():
+		repeat_sub = "1人目を選ぶときだけ"
+	_add_menu_button("前回と同じ", repeat_sub, _repeat_last, can_repeat, TOOL_BUTTON_SIZE, INFO_COLOR if can_repeat else null)
 	_add_menu_button("戻る", "ひとつ前の味方へ", _back, not _commands.is_empty(), TOOL_BUTTON_SIZE)
 
 	var item_ids: Array = data.items.keys()
@@ -1112,12 +1193,23 @@ func _element_prefix(skill) -> String:
 
 ## 敵の弱点・耐性の短い文（例: 弱点 火・耐性 水）
 func _element_note(unit) -> String:
+	# 弱点・耐性は、その属性で一度突くまで「？」で隠す（見つけたら、その敵の種類ではずっと出す）
 	var names: Dictionary = GameData.data.rules.get("element_names", {})
 	var parts: Array[String] = []
-	if not unit.weak.is_empty():
-		parts.append("弱点 " + "・".join(PackedStringArray(unit.weak.map(func(e): return str(names.get(e, e))))))
-	if not unit.resist.is_empty():
-		parts.append("耐性 " + "・".join(PackedStringArray(unit.resist.map(func(e): return str(names.get(e, e))))))
+	for pair in [["弱点", unit.weak], ["耐性", unit.resist]]:
+		var list: Array = pair[1]
+		if list.is_empty():
+			continue
+		var shown: Array[String] = []
+		var hidden := false
+		for e in list:
+			if RunState.knows_element(unit.def_id, str(e)):
+				shown.append(str(names.get(e, e)))
+			else:
+				hidden = true
+		if hidden:
+			shown.append("？")
+		parts.append(str(pair[0]) + " " + "・".join(PackedStringArray(shown)))
 	return "、".join(PackedStringArray(parts))
 
 
@@ -1151,6 +1243,8 @@ func _add_menu_button(title: String, sub: String, on_pressed: Callable, enabled:
 	var button := Button.new()
 	button.custom_minimum_size = min_size
 	button.mouse_filter = Control.MOUSE_FILTER_PASS
+	button.focus_mode = Control.FOCUS_NONE
+	_command_scroll.visible = true
 	button.disabled = not enabled
 	button.pressed.connect(on_pressed)
 	if accent != null:
@@ -1186,6 +1280,9 @@ func _add_menu_button(title: String, sub: String, on_pressed: Callable, enabled:
 
 func _on_skill_chosen(skill_id: String) -> void:
 	var member = battle.party[_member_index]
+	# 押せない（気力が足りない）技は選ばない。表示と判定は battle.can_use でそろえている
+	if not battle.can_use(member, skill_id):
+		return
 	if GameData.data.skills[skill_id].target == "ally":
 		_choose_ally({"actor": member, "skill": skill_id})
 		return
@@ -1317,6 +1414,8 @@ func _refresh_info() -> void:
 
 func _run_turn() -> void:
 	_clear_buttons()
+	# ターンの進行中は技の欄が空なので隠し、その高さを戦闘の記録に回す（読める行が増える）
+	_command_scroll.visible = false
 	_prompt.text = ""
 	_last_commands = _commands.duplicate()
 	var events: Array = _arrange_chains(battle.resolve_turn(_commands))
@@ -1746,6 +1845,12 @@ func _show_event(ev: Dictionary) -> void:
 				note = "（防御で半分）"
 			elif ev.get("exposed", false):
 				note = "（無防備）"
+			var found_line := ""
+			if ev.has("target_def") and RunState.learn_element(str(ev["target_def"]), str(ev.get("element", ""))):
+				# 初めて突いた弱点・耐性は覚えておき、以後は狙いの欄にも出す（セーブは戦闘の区切りで書く）
+				var en: String = str(GameData.data.rules.get("element_names", {}).get(ev["element"], ev["element"]))
+				found_line = "[color=#%s]★ %s の%sは %s だと分かった[/color]" % [AWAKEN_COLOR.to_html(false),
+					str(ev["target_name"]).rstrip("ABCDEFGH"), "弱点" if ev.get("weak", false) else "耐性", en]
 			if ev.get("weak", false):
 				note += "（弱点！）"
 				_pop_text(view, "弱点！", AWAKEN_COLOR)
@@ -1758,6 +1863,8 @@ func _show_event(ev: Dictionary) -> void:
 			elif ev.get("shielded", false):
 				note = "（結晶の守りで減った）"
 			_log_line("　%s に %d のダメージ%s" % [ev["target_name"], ev["amount"], note])
+			if found_line != "":
+				_log_line(found_line)
 		"down":
 			var down_view = _views[ev["target"]]
 			down_view.set_hp(0)
@@ -1791,7 +1898,7 @@ func _show_event(ev: Dictionary) -> void:
 			_log_line("%s を%dつ手に入れた（持っているのは%dつ）" % [ev["item_name"], ev["amount"], ev["total"]])
 		"growth":
 			_growth_items = ev["items"]
-			_show_banner("成長！", GROWTH_COLOR)
+			_show_banner("成長！", GROWTH_COLOR, true)
 			# 味方ごとにまとめて、図形の上に「+1 腕力」などを順に浮かべる
 			var per_member: Dictionary = {}
 			for item in _growth_items:
@@ -1802,10 +1909,10 @@ func _show_event(ev: Dictionary) -> void:
 				var view = _views[uid]
 				view.glow_color = GROWTH_COLOR
 				create_tween().tween_property(view, "glow", 0.0, 1.4).from(0.8)
-				var k := 0
+				var parts: Array[String] = []
 				for item in per_member[uid]:
-					_pop_growth(view, "+%d %s" % [item["amount"], item["stat_name"]], k * 0.35)
-					k += 1
+					parts.append("%s+%d" % [item["stat_name"], item["amount"]])
+				_pop_growth(view, " ".join(PackedStringArray(parts)), 0.1)
 				_log_line("[color=#%s]▲ %s: %s[/color]" % [GROWTH_COLOR.to_html(false), per_member[uid][0]["name"],
 					"、".join(PackedStringArray(per_member[uid].map(func(it): return "%s +%d" % [it["stat_name"], it["amount"]])))])
 

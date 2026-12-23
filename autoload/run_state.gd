@@ -30,6 +30,8 @@ var story_seen: Dictionary = {}
 var seen_members: Array = ["courier", "brawler", "gunner"]
 ## 島の地図でパーティの駒がいる場所（world.json の場所のID）
 var map_place := "verna"
+## 見つけた敵の弱点・耐性（敵の種類のID -> 属性の一覧）。その属性で一度突くまで「？」で隠す
+var found_elements: Dictionary = {}
 
 ## 進み具合のセーブ。Web版ではブラウザの中（IndexedDB）に残る
 const SAVE_PATH := "user://save.json"
@@ -54,6 +56,7 @@ func start_run(seed_value: int = -1) -> void:
 	map_place = "verna"
 	story_seen = {}
 	seen_members = ["courier", "brawler", "gunner"]
+	found_elements = {}
 	progress = PartyProgress.new()
 	dungeon = DungeonRun.new()
 	print("乱数の種: %d（同じ戦闘を再現するときは start_run にこの値を渡す）" % rng.seed)
@@ -169,6 +172,7 @@ func save_game() -> void:
 		"map_place": map_place,
 		"story_seen": story_seen.duplicate(),
 		"seen_members": seen_members.duplicate(),
+		"found_elements": found_elements.duplicate(true),
 		"dungeon": dungeon.to_dict() if in_dungeon else {},
 	}
 	_write_json(SAVE_PATH, data)
@@ -195,6 +199,12 @@ func load_game() -> bool:
 	for member_id in d.get("seen_members", []):
 		if not seen_members.has(str(member_id)):
 			seen_members.append(str(member_id))
+	found_elements = {}
+	var found = d.get("found_elements", {})
+	if found is Dictionary:
+		for enemy_id in found:
+			if found[enemy_id] is Array:
+				found_elements[str(enemy_id)] = found[enemy_id].map(func(e): return str(e))
 	progress = PartyProgress.new()
 	progress.load_dict(d.get("progress", {}), GameData.data.skills)
 	in_dungeon = false
@@ -205,6 +215,21 @@ func load_game() -> bool:
 		in_dungeon = dungeon.load_dict(GameData.data, def, saved_run)
 		if not in_dungeon:
 			dungeon = DungeonRun.new()
+	return true
+
+
+## その敵の種類の弱点・耐性のうち、その属性をもう見つけたか
+func knows_element(enemy_id: String, element: String) -> bool:
+	return found_elements.get(enemy_id, []).has(element)
+
+
+## 弱点・耐性を見つけた。初めてなら true
+func learn_element(enemy_id: String, element: String) -> bool:
+	if element == "" or knows_element(enemy_id, element):
+		return false
+	if not found_elements.has(enemy_id):
+		found_elements[enemy_id] = []
+	found_elements[enemy_id].append(element)
 	return true
 
 

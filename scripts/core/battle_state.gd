@@ -707,12 +707,14 @@ func _hit(actor, skill, target, power: int, linked: bool, events: Array) -> void
 	var weak := false
 	var resist := false
 	var carried := ""
+	var hit_element := ""
 	if target.side == Battler.SIDE_ENEMY:
 		# 属性: 弱点は1.5倍、耐性は0.5倍。鷹の目の味方の攻撃は少し強い
 		var element: String = skill.element if skill != null else ""
 		if element == "" and linked:
 			element = _chain_element
 			carried = element
+		hit_element = element
 		if element != "" and target.weak.has(element):
 			amount = roundi(amount * float(_data.rules.get("element_weak", 1.5)))
 			weak = true
@@ -773,6 +775,10 @@ func _hit(actor, skill, target, power: int, linked: bool, events: Array) -> void
 		ev["resist"] = true
 	if carried != "":
 		ev["chain_element"] = carried
+	if weak or resist:
+		# どの属性で弱点・耐性を突いたか（画面で、その敵の弱点・耐性を見つけたことにする）
+		ev["element"] = hit_element
+		ev["target_def"] = target.def_id
 	events.append(ev)
 	# 状態をかける技（毒・凍え）
 	if target.side == Battler.SIDE_PARTY and target.is_alive() and skill != null and not skill.inflict.is_empty():

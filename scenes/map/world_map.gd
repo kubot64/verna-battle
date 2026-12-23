@@ -353,7 +353,10 @@ func _draw_map() -> void:
 		var fs := 14 if open else 12
 		var w := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 		var box := Rect2(at + Vector2(-w / 2.0 - 6.0, -32.0 * s - fs - 6.0), Vector2(w + 12.0, fs + 7.0))
-		box.position.x = clampf(box.position.x, 4.0, area.x - box.size.x - 4.0)
+		# 画面の外の町の札は出さない（縁に寄せると、ほかの札と重なる）
+		if not Rect2(Vector2.ZERO, area).grow(-4.0).has_point(at):
+			continue
+		box = _keep_label_clear(box, area)
 		_map.draw_rect(Rect2(box.position + Vector2(2, 2), box.size), Color(0, 0, 0, 0.3))
 		_map.draw_rect(box, PAPER if open else PAPER.darkened(0.12))
 		_map.draw_rect(box, OPEN_COLOR.darkened(0.25) if open else INK, false, 1.5 if open else 1.0)
@@ -476,6 +479,28 @@ func _draw_frame(area: Vector2) -> void:
 	for c in [Vector2(6, 6), Vector2(area.x - 6, 6), Vector2(6, area.y - 6), Vector2(area.x - 6, area.y - 6)]:
 		_map.draw_colored_polygon(PackedVector2Array([c + Vector2(0, -5), c + Vector2(5, 0), c + Vector2(0, 5), c + Vector2(-5, 0)]), GOLD)
 		_map.draw_circle(c, 1.6, INK)
+
+
+## 名前の札が、地図の縁取り・左上の方位記号・右上の小さな全体図に重ならない位置に動かす
+func _keep_label_clear(box: Rect2, area: Vector2) -> Rect2:
+	var edge := 26.0
+	box.position.x = clampf(box.position.x, edge, area.x - box.size.x - edge)
+	box.position.y = clampf(box.position.y, edge, area.y - box.size.y - edge)
+	var avoid: Array[Rect2] = [Rect2(Vector2(6, 8), Vector2(62, 60))]
+	if not _all_visible():
+		avoid.append(_mini_rect().grow(6.0))
+	for r in avoid:
+		if box.intersects(r):
+			# 横に逃がせるほうへずらす。逃がせなければ下へ
+			var right := r.end.x + 2.0
+			var left := r.position.x - box.size.x - 2.0
+			if right + box.size.x <= area.x - edge:
+				box.position.x = right
+			elif left >= edge:
+				box.position.x = left
+			else:
+				box.position.y = r.end.y + 2.0
+	return box
 
 
 ## 方位記号（左上）

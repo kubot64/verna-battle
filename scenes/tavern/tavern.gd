@@ -12,6 +12,8 @@ const ELEMENT_COLORS := {"earth": Color(0.85, 0.65, 0.35), "water": Color(0.45, 
 const FAMILY_NAMES := {"sword": "剣", "martial": "拳", "gun": "銃", "earth": "地の術", "water": "水の術", "fire": "火の術", "wind": "風の術"}
 
 var _lineup: Array = []
+## 出撃が3人そろっているときに先に押した控えの仲間。次に押した出撃の仲間と入れ替える
+var _pick := ""
 var _list: VBoxContainer
 var _note: Label
 var _done: Button
@@ -108,8 +110,16 @@ func _rebuild() -> void:
 	_done.text = "この3人で出かける" if ready else "出撃する仲間をあと%d人選ぶ" % (3 - _lineup.size())
 	_done.disabled = not ready
 	_back.disabled = not ready
-	_note.text = "札を押すと、出撃と控えを入れ替える。戦闘に出た仲間だけが育つ。"
-	_note.add_theme_color_override("font_color", Color(1, 1, 1, 0.7))
+	if _pick != "":
+		var pick_name := ""
+		for d in roster:
+			if d.id == _pick:
+				pick_name = d.name
+		_note.text = "%s と入れ替える、出撃の仲間を押す（もう一度押すとやめる）" % pick_name
+		_note.add_theme_color_override("font_color", Color(1.0, 0.85, 0.45))
+	else:
+		_note.text = "札を押すと、出撃と控えを入れ替える。戦闘に出た仲間だけが育つ。"
+		_note.add_theme_color_override("font_color", Color(1, 1, 1, 0.7))
 
 
 func _section(text: String) -> Label:
@@ -139,6 +149,10 @@ func _card(d, in_lineup: bool) -> Button:
 	style.set_corner_radius_all(10)
 	style.set_border_width_all(2)
 	style.border_color = ACCENT if in_lineup else Color(0.4, 0.36, 0.3)
+	if d.id == _pick:
+		# 入れ替えるために選んでいる控えの仲間
+		style.border_color = Color(1.0, 0.85, 0.45)
+		style.set_border_width_all(3)
 	button.add_theme_stylebox_override("normal", style)
 	var hover := style.duplicate()
 	hover.bg_color = style.bg_color.lightened(0.08)
@@ -182,7 +196,7 @@ func _card(d, in_lineup: bool) -> Button:
 	stats.add_theme_color_override("font_color", Color(1, 1, 1, 0.75))
 	col.add_child(stats)
 	var tag := Label.new()
-	tag.text = "出撃" if in_lineup else "控え"
+	tag.text = "出撃" if in_lineup else ("選んだ" if d.id == _pick else "控え")
 	tag.add_theme_font_size_override("font_size", 13)
 	tag.add_theme_color_override("font_color", ACCENT if in_lineup else Color(1, 1, 1, 0.5))
 	tag.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -192,15 +206,22 @@ func _card(d, in_lineup: bool) -> Button:
 
 func _toggle(member_id: String) -> void:
 	if _lineup.has(member_id):
-		_lineup.erase(member_id)
-		Sfx.play("swing", 1.3, -8.0)
+		if _pick != "":
+			# 先に選んだ控えの仲間と、同じ場所で入れ替える
+			_lineup[_lineup.find(member_id)] = _pick
+			_pick = ""
+			Sfx.play("heal_cast", 1.2, -6.0)
+		else:
+			_lineup.erase(member_id)
+			Sfx.play("swing", 1.3, -8.0)
 	elif _lineup.size() < 3:
 		_lineup.append(member_id)
+		_pick = ""
 		Sfx.play("heal_cast", 1.2, -6.0)
 	else:
-		_note.text = "出撃は3人まで。先に出撃の仲間を押して控えに回す。"
-		_note.add_theme_color_override("font_color", Color(1.0, 0.7, 0.5))
-		return
+		# 出撃が3人そろっているときは、控えを先に押してから、入れ替える出撃の仲間を押す
+		_pick = "" if _pick == member_id else member_id
+		Sfx.play("swing", 1.5, -10.0)
 	_rebuild()
 
 

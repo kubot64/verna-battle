@@ -23,12 +23,13 @@ func _process(_delta: float) -> void:
 
 func _draw() -> void:
 	for p in pairs:
+		# 敵の名前とHPのすぐ下、その敵の真下を指す（斜めの線を手前で切ると隣の敵を指して見えるため）
+		var rect: Rect2 = p["to"].get_global_rect()
+		var b: Vector2 = Vector2(rect.get_center().x, rect.end.y + 4.0) - global_position
 		var a: Vector2 = p["from"].body_global_position() - global_position
-		var b: Vector2 = p["to"].body_global_position() - global_position
 		var dir := (b - a).normalized()
-		# 味方の体の縁から、敵の名前とHPの下まで引く（文字に重ねない）
+		# 味方の体の縁から引く
 		a += dir * 30.0
-		b -= dir * (80.0 + p["to"]._extra_y())
 		var c: Color = p["color"]
 		var active: bool = p["active"]
 		c.a = 0.95 if active else 0.45

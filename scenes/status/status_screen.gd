@@ -104,14 +104,16 @@ func _member_panel(m) -> PanelContainer:
 	if m.title != "":
 		var title_label := _label(m.title, 14, Color(1, 1, 1, 0.85))
 		title_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		title_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		title_label.size_flags_vertical = Control.SIZE_SHRINK_END
 		top.add_child(title_label)
 	else:
 		name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	if m.element != "":
-		top.add_child(_label("術: %s（杖や扇の攻撃力 %d）" % [FAMILY_NAMES.get(m.weapon_family, "?"), m.weapon_atk], 13, Color(1, 1, 1, 0.75)))
-	else:
-		top.add_child(_label("武器: %s（攻撃力 %d）" % [FAMILY_NAMES.get(m.weapon_family, "?"), m.weapon_atk], 13, Color(1, 1, 1, 0.75)))
+	# 武器・術は名前の下の段に出す（横に並べると、細い画面で札の幅が画面からはみ出す）
+	var weapon_text := "術: %s（杖や扇の攻撃力 %d）" % [FAMILY_NAMES.get(m.weapon_family, "?"), m.weapon_atk] if m.element != "" else "武器: %s（攻撃力 %d）" % [FAMILY_NAMES.get(m.weapon_family, "?"), m.weapon_atk]
+	var weapon := _label(weapon_text, 13, Color(1, 1, 1, 0.75))
+	weapon.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(weapon)
 	if m.profile != "":
 		var prof := _label(m.profile, 12, Color(1, 1, 1, 0.6))
 		prof.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -159,9 +161,12 @@ func _member_panel(m) -> PanelContainer:
 		box.add_child(row)
 		var n := _label(skill_name, 14, Color.WHITE)
 		n.custom_minimum_size = Vector2(118, 0)
+		n.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		row.add_child(n)
 		var d := _label(detail, 12, Color(1, 1, 1, 0.7))
 		d.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		# 長い説明は折り返して、札の幅を画面の幅におさめる
+		d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		row.add_child(d)
 		row.add_child(_label("熟練 %d" % progress.get_mastery(m.id, skill_id), 12, Color(1.0, 0.84, 0.3)))
 	return panel
@@ -173,7 +178,9 @@ func _breath_panel() -> PanelContainer:
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 3)
 	panel.add_child(box)
-	box.add_child(_label("息（2人で共鳴するほど上がり、共鳴しやすくなる）", 13, ACCENT))
+	var head := _label("息（2人で共鳴するほど上がり、共鳴しやすくなる）", 13, ACCENT)
+	head.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(head)
 	# 出撃している3人の組み合わせだけ出す
 	var party: Array = []
 	for member_id in RunState.progress.lineup:
