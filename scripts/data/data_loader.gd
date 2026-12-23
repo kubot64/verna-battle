@@ -70,6 +70,9 @@ func _validate() -> void:
 		for a in u.ai:
 			if not skills.has(str(a.get("skill", ""))):
 				push_error("%s の行動に無い技があります: %s" % [u.id, a.get("skill", "")])
+		var big: String = str(u.gimmick.get("telegraph", {}).get("skill", ""))
+		if big != "" and not skills.has(big):
+			push_error("%s の予告に無い技があります: %s" % [u.id, big])
 	for v in derivations:
 		if not skills.has(v.from) or not skills.has(v.to):
 			push_error("開眼の派生に無い技があります: %s -> %s" % [v.from, v.to])

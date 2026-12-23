@@ -31,6 +31,7 @@ extends RefCounted
 ##   {"type": "fog_end", "actor": uid, "text"}（霧が晴れた）
 ##   {"type": "enrage", "actor": uid, "actor_name", "text"}（HPが半分を切って、狙い方が変わった）
 ##   {"type": "telegraph_fail", "actor": uid, "actor_name", "text"}（予告した大技が使えなくなった。木箱を全部壊したなど）
+##     雑魚の構え（telegraph の charge）では、構えた敵が先に倒れたとき・狙った味方が先に倒れたときに出る。"target" は狙っていた味方の uid
 ##   {"type": "burrow_warn", "actor": uid, "text"}（次のターン、その敵は地中に潜る。攻撃が当たらず、その敵も動かない）
 ##   {"type": "burrow_end", "actor": uid, "text"}（地中から出てくる。出てきたターンは無防備で、受けるダメージが増える）
 ##   miss に "burrow": true が付くと、地中の敵への攻撃が当たらなかった
@@ -91,6 +92,10 @@ var _last_attacker: Dictionary = {}
 var _defending: Dictionary = {}
 ## 予告した大技（敵の uid -> {"skill": 技のID, "target": 狙う味方の uid（全体なら ""）}）。次のターンはその技だけを使う
 var telegraph: Dictionary = {}
+## 雑魚の構え: 敵の uid -> 次に大技を構えられるターン
+var _charge_due: Dictionary = {}
+## このターンに構えた大技を出そうとしている雑魚の uid -> 狙っている味方の uid。先に倒せば出ない
+var _charging: Dictionary = {}
 ## 煙幕に隠れている味方の uid -> {"turns": 残りターン, "hide": 狙われにくさ, "evade": 攻撃が外れる率}
 var smoke: Dictionary = {}
 ## 味方の状態（uid -> {"poison": 残りターン, "chill": 残りターン}）。毒はターンの終わりにHPが減り、凍えは気力がたまらない
@@ -126,6 +131,8 @@ func setup(encounter_id: String, lap: int = 0, carry_hp: bool = false, rest_heal
 	status.clear()
 	buffs.clear()
 	telegraph.clear()
+	_charge_due.clear()
+	_charging.clear()
 	_actions_used.clear()
 	_hits_taken.clear()
 	_last_attacker.clear()
@@ -224,6 +231,7 @@ func resolve_turn(party_commands: Array) -> Array:
 	events.append({"type": "turn_start", "turn": turn})
 	_chain.reset()
 	_defending.clear()
+	_charging.clear()
 
 	# 行動する者の uid -> コマンドの配列（ボスは1ターンに2回動く）
 	var commands: Dictionary = {}
@@ -246,6 +254,8 @@ func resolve_turn(party_commands: Array) -> Array:
 				if aim == null or not aim.is_alive():
 					aim = _enemy_target(e)
 				list.append({"actor": e, "skill": planned["skill"], "target": aim, "telegraphed": true})
+				if _is_charge(e):
+					_charging[e.uid] = str(planned.get("target", ""))
 				telegraph.erase(e.uid)
 			else:
 				# 木箱の陰に隠れている間は、動きが少ない（covered_actions）
@@ -264,6 +274,11 @@ func resolve_turn(party_commands: Array) -> Array:
 	_run_hazard(events)
 	var spread: float = float(_data.rules.get("speed_spread", 0.2))
 	var order: Array = TurnOrder.order(party + enemies, _rng, spread)
+	# 大技を構えた雑魚は最後に動く（味方3人の全員に、先に倒す機会がある）
+	for e in enemies:
+		if _charging.has(e.uid) and order.has(e):
+			order.erase(e)
+			order.append(e)
 	if outcome != Outcome.ONGOING:
 		order.clear()
 	_preroll.clear()
@@ -315,6 +330,7 @@ func resolve_turn(party_commands: Array) -> Array:
 				smoke.erase(uid)
 				events.append({"type": "smoke_end", "target": uid})
 		_plan_telegraphs(events)
+		_plan_charges(events)
 		_plan_fog(events)
 		_plan_burrow(events)
 		_plan_hazard(events)
@@ -512,8 +528,17 @@ func _execute(cmd: Dictionary, events: Array) -> void:
 	# 木箱投げのように木箱が要る大技は、木箱が全部壊れていたら使えない。いつもの行動にする
 	if cmd.get("telegraphed", false) and not _telegraph_ready(actor):
 		events.append({"type": "telegraph_fail", "actor": actor.uid, "actor_name": actor.name,
+			"target": cmd["target"].uid if cmd.get("target") != null else "",
 			"text": str(actor.gimmick["telegraph"].get("fail", ""))})
 		cmd = _choose_enemy_command(actor)
+	# 雑魚の構え: 狙った味方がもう倒れていたら空振り（予告していない味方には当てない）
+	if _charging.has(actor.uid):
+		var aimed_uid: String = _charging[actor.uid]
+		_charging.erase(actor.uid)
+		var aimed = _find_member(aimed_uid)
+		if aimed == null or not aimed.is_alive():
+			_charge_failed(actor, aimed_uid, "lost", events)
+			return
 	if cmd.has("item"):
 		if _use_item(actor, str(cmd["item"]), cmd.get("target"), events):
 			return
@@ -789,6 +814,10 @@ func _hit(actor, skill, target, power: int, linked: bool, events: Array) -> void
 		events.append({"type": "enrage", "actor": target.uid, "actor_name": target.name, "text": str(target.gimmick.get("half_text", ""))})
 	if not target.is_alive():
 		events.append({"type": "down", "target": target.uid, "target_name": target.name})
+		# 大技を構えていた雑魚を先に倒した
+		if _charging.has(target.uid):
+			_charge_failed(target, _charging[target.uid], "stop", events)
+			_charging.erase(target.uid)
 		# 守りの結晶が全部壊れたら、守っていた敵に知らせる
 		if target.is_prop() and _alive_prop(target.def_id) == null:
 			for e in enemies:
@@ -898,7 +927,8 @@ func _choose_enemy_command(e) -> Dictionary:
 
 
 ## 敵の狙い方に合わせて、狙う味方を選ぶ
-func _enemy_target(e):
+## rule を渡すと、いつもの狙い方の代わりにそれを使う
+func _enemy_target(e, rule_override: String = ""):
 	var candidates := alive(party)
 	if candidates.is_empty():
 		return null
@@ -909,6 +939,8 @@ func _enemy_target(e):
 	var rule: String = e.target_rule
 	if e.gimmick.has("half_target_rule") and e.hp * 2 < e.max_hp:
 		rule = str(e.gimmick["half_target_rule"])
+	if rule_override != "":
+		rule = rule_override
 	match rule:
 		"weakest":
 			# HPが一番少ない味方（弱った者から狙う）
@@ -949,7 +981,7 @@ func is_covered(target) -> bool:
 ## ターンの終わりに、次のターンの大技を予告する（first ターン目の終わりから every ターンごと）
 func _plan_telegraphs(events: Array) -> void:
 	for e in enemies:
-		if not e.is_alive() or not e.gimmick.has("telegraph"):
+		if not e.is_alive() or not e.gimmick.has("telegraph") or _is_charge(e):
 			continue
 		var t: Dictionary = e.gimmick["telegraph"]
 		var first: int = int(t.get("first", 1))
@@ -963,18 +995,58 @@ func _plan_telegraphs(events: Array) -> void:
 		if skill == null:
 			continue
 		# 1人を狙う大技は、ここで狙う味方を決めて知らせる
-		var aim_uid := ""
-		var aim_name := ""
+		var aim = null
 		if bool(t.get("single", false)):
-			var aim = _enemy_target(e)
+			aim = _enemy_target(e)
 			if aim == null:
 				continue
-			aim_uid = aim.uid
-			aim_name = aim.name
-		telegraph[e.uid] = {"skill": skill.id, "target": aim_uid}
-		events.append({"type": "telegraph", "actor": e.uid, "actor_name": e.name,
-			"skill": skill.id, "skill_name": skill.name, "target": aim_uid,
-			"text": str(t.get("warn", "")).replace("{target}", aim_name)})
+		_announce(e, skill, aim, events)
+
+
+## 大技を予告する。aim は狙う味方（全体なら null）
+func _announce(e, skill, aim, events: Array) -> void:
+	var aim_uid: String = aim.uid if aim != null else ""
+	telegraph[e.uid] = {"skill": skill.id, "target": aim_uid}
+	events.append({"type": "telegraph", "actor": e.uid, "actor_name": e.name,
+		"skill": skill.id, "skill_name": skill.name, "target": aim_uid,
+		"text": _telegraph_text(e, "warn", aim)})
+
+
+## 敵の telegraph にある文。{name} は敵の名前、{target} は狙う味方の名前になる
+func _telegraph_text(e, key: String, aim) -> String:
+	return str(e.gimmick.get("telegraph", {}).get(key, "")).replace("{name}", e.name).replace("{target}", aim.name if aim != null else "")
+
+
+# --- 雑魚の構え（telegraph の charge） --------------------------------------
+# 雑魚も大技を予告する。ボスと違うのは、構えたターンは最後に動くこと、先に倒せば出ないこと、
+# 狙った味方が先に倒れたら空振りすること。大技が重ならないよう、次のターンに
+# ほかの大技か落盤が来るときは、1ターン待ってから構える。
+
+func _is_charge(e) -> bool:
+	return bool(e.gimmick.get("telegraph", {}).get("charge", false))
+
+
+func _plan_charges(events: Array) -> void:
+	for e in enemies:
+		if not e.is_alive() or not _is_charge(e):
+			continue
+		var t: Dictionary = e.gimmick["telegraph"]
+		if turn < int(_charge_due.get(e.uid, int(t.get("first", 1)))):
+			continue
+		if not telegraph.is_empty() or (hazard.get("kind", "") == "rockfall" and _hazard_on(turn + 1)):
+			continue
+		var skill = _data.skills.get(str(t.get("skill", "")))
+		var aim = _enemy_target(e, str(t.get("target_rule", "")))
+		if skill == null or aim == null:
+			continue
+		_charge_due[e.uid] = turn + maxi(int(t.get("every", 3)), 1)
+		_announce(e, skill, aim, events)
+
+
+## 構えた大技が出なかった。key は stop（先に倒した）か lost（狙った味方が倒れていた）
+func _charge_failed(e, aim_uid: String, key: String, events: Array) -> void:
+	events.append({"type": "telegraph_fail", "actor": e.uid, "actor_name": e.name, "target": aim_uid,
+		"text": _telegraph_text(e, key, _find_member(aim_uid))})
 
 
 ## 予告の説明（技を選ぶ画面に出す）。[{"actor", "skill", "target", "hint"}]
@@ -985,9 +1057,8 @@ func telegraph_notes() -> Array:
 			continue
 		var planned: Dictionary = telegraph[e.uid]
 		var aim = _find_member(str(planned.get("target", "")))
-		var hint: String = str(e.gimmick.get("telegraph", {}).get("hint", ""))
 		notes.append({"actor": e, "skill": _data.skills.get(planned["skill"]), "target": aim,
-			"hint": hint.replace("{target}", aim.name if aim != null else "")})
+			"hint": _telegraph_text(e, "hint", aim)})
 	return notes
 
 

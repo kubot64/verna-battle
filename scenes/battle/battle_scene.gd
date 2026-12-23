@@ -182,6 +182,8 @@ func start(encounter_id: String, lap: int = 0, context: Dictionary = {}) -> void
 		_log_line("　%s: %s%s" % [def.name, TARGET_RULE_TEXT.get(e.target_rule, "狙う相手は気まぐれ"), ("（%s）" % el_note) if el_note != "" else ""])
 		if e.gimmick.has("cover"):
 			_log_line("[color=#%s]　%s は木箱の陰に隠れている。先に木箱を壊さないと当たらない[/color]" % [WARN_COLOR.to_html(false), def.name])
+		if e.gimmick.get("telegraph", {}).get("charge", false):
+			_log_line("[color=#%s]　%s は大技を構えることがある。次のターンの最後に来るので、先に倒せば防げる[/color]" % [WARN_COLOR.to_html(false), def.name])
 		if e.gimmick.has("burrow"):
 			_log_line("[color=#%s]　%s は地中に潜ることがある。潜ったターンは攻撃が当たらず、出てきた直後は無防備[/color]" % [WARN_COLOR.to_html(false), def.name])
 		if e.gimmick.has("shield"):
@@ -929,6 +931,8 @@ func _mark_warn(uid: String, text: String) -> void:
 	add_child(label)
 	label.reset_size()
 	label.position = view.body_global_position() - global_position - Vector2(label.size.x / 2.0, 62)
+	# 上の「何戦目か」に重ねない
+	label.position.y = maxf(label.position.y, FLOAT_TOP)
 	_warn_marks[uid] = label
 
 
@@ -937,6 +941,9 @@ func _clear_warn(uid: String) -> void:
 		if is_instance_valid(_warn_marks[uid]):
 			_warn_marks[uid].queue_free()
 		_warn_marks.erase(uid)
+		# 構えの光も消す（ほかの演出で光っているときはそのまま）
+		if _views.has(uid) and _views[uid].glow_color == WARN_COLOR:
+			_views[uid].glow = 0.0
 
 
 func _clear_guard_marks() -> void:
@@ -1682,7 +1689,9 @@ func _show_event(ev: Dictionary) -> void:
 			var tview = _views[ev["actor"]]
 			tview.glow_color = WARN_COLOR
 			create_tween().tween_property(tview, "glow", 0.3, 0.8).from(1.2)
-			_cut_in("予告！ " + ev["skill_name"], ev["text"], WARN_COLOR, 1.1)
+			# 帯には技の名前と狙いだけを出す（文の全体は記録に出る。スマホの幅では1行に入りきらない）
+			var aim_name: String = _views[ev["target"]].unit.name if _views.has(ev.get("target", "")) else "全員"
+			_cut_in("予告！ " + ev["skill_name"], "狙いは" + aim_name, WARN_COLOR, 1.1)
 			Sfx.play("charge", 0.8, -2.0)
 			_mark_warn(ev["actor"], ev["skill_name"])
 			if str(ev.get("target", "")) != "" and _views.has(ev["target"]):
@@ -1772,6 +1781,7 @@ func _show_event(ev: Dictionary) -> void:
 			_log_line("　%s" % ev["text"])
 		"telegraph_fail":
 			_clear_warn(ev["actor"])
+			_clear_warn(str(ev.get("target", "")))
 			_log_line("[color=#%s]　%s[/color]" % [GUARD_COLOR.to_html(false), ev["text"]])
 		"enrage":
 			var eview = _views[ev["actor"]]
