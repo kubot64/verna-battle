@@ -10,6 +10,8 @@ extends Control
 ##   beam  : 撃った側から当たった所まで伸びる光の筋（to までの線）
 ##   heal  : 回復。やわらかい輪と、上へ昇る小さな十字
 ##   tracer: 銃の弾の光跡。撃った側から当たった所（to）まで、細い光が走り抜ける
+##   gather: 共鳴の決めの一撃の前。光の筋と輪が、まわりから相手へ集まる
+##   finish: 共鳴の決めの一撃。中心の白い光と、四方へ伸びる太い光の筋、二重三重の輪（強いほど筋と輪が増える）
 ## 術の属性ごと（術の当たり、または属性を帯びた共鳴の一撃に重ねる）:
 ##   fire  : 足もとから立ちのぼる炎の舌と、舞い上がる火の粉
 ##   water : 王冠のように跳ねる水しぶきと、足もとに広がる波紋
@@ -75,7 +77,7 @@ func setup(at: Vector2, fx_style: String, fx_color: Color, fx_strength: float, f
 
 
 func _draw() -> void:
-	if tier >= 3 and style not in ["beam", "tracer", "muzzle", "heal"]:
+	if tier >= 3 and style not in ["beam", "tracer", "muzzle", "heal", "gather", "finish"]:
 		_burst()
 	match style:
 		"slash":
@@ -94,6 +96,10 @@ func _draw() -> void:
 			_draw_heal()
 		"tracer":
 			_draw_tracer()
+		"gather":
+			_draw_gather()
+		"finish":
+			_draw_finish()
 		"fire":
 			_draw_fire()
 		"water":
@@ -104,6 +110,41 @@ func _draw() -> void:
 			_draw_wind()
 		_:
 			_draw_strike()
+
+
+## 光が集まる: 外から中心へ縮む筋と輪
+func _draw_gather() -> void:
+	var k := pow(progress, 1.6)
+	for i in 16:
+		var a := TAU * i / 16.0 + (_rand[i] - 0.5) * 0.3
+		var dir := Vector2(cos(a), sin(a))
+		var far := lerpf(120.0 + 50.0 * _rand[i + 16], 16.0, clampf(k + 0.12 * _rand[i + 32], 0.0, 1.0))
+		draw_line(dir * far, dir * (far + 34.0 * (1.0 - k) + 6.0), _c(0.25 + 0.65 * progress), 1.5 + 1.5 * progress, true)
+	draw_arc(Vector2.ZERO, lerpf(96.0, 24.0, k), 0.0, TAU, 48, _c(0.2 + 0.6 * progress), 2.0, true)
+	draw_circle(Vector2.ZERO, 20.0 * progress, Color(1, 1, 1, 0.35 * progress))
+
+
+## 決めの一撃: 四方へ伸びる光の筋と、重なって広がる輪
+func _draw_finish() -> void:
+	var e := _ease()
+	var a := 1.0 - progress
+	var rays := 8 + roundi(8.0 * strength)
+	for i in rays:
+		var ang := TAU * i / rays + (_rand[i] - 0.5) * 0.35
+		var dir := Vector2(cos(ang), sin(ang))
+		var side := dir.orthogonal()
+		var length := (90.0 + 130.0 * strength) * (0.6 + 0.8 * _rand[i + 24]) * e
+		var near := 18.0 + 60.0 * e * progress
+		var w := (4.0 + 7.0 * strength) * a * (0.6 + 0.6 * _rand[i + 40])
+		if length > near + 2.0 and w > 0.3:
+			draw_colored_polygon(PackedVector2Array([dir * near - side * w, dir * length, dir * near + side * w]), _c(0.85 * a))
+			draw_line(dir * near, dir * lerpf(near, length, 0.6), Color(1, 1, 1, 0.8 * a), maxf(w * 0.5, 0.8), true)
+	for k in 2 + roundi(strength):
+		var r := (70.0 + 90.0 * strength) * clampf(e * (1.0 - 0.24 * k), 0.0, 1.0)
+		draw_arc(Vector2.ZERO, r, 0.0, TAU, 56, _c((0.8 - 0.2 * k) * a), 1.5 + (5.0 + 4.0 * strength) * a, true)
+	if progress < 0.4:
+		var c := 1.0 - progress / 0.4
+		draw_circle(Vector2.ZERO, (38.0 + 30.0 * strength) * (0.5 + 0.5 * c), Color(1, 1, 1, 0.9 * c))
 
 
 ## 強い技: 外へ広がる大きな二重の衝撃の輪と、中心の白い閃き

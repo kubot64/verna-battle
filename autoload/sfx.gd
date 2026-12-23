@@ -216,6 +216,8 @@ func _ready() -> void:
 	_streams["awaken"] = _make(0.8, _awaken)
 	_streams["down"] = _make(0.4, _down)
 	_streams["charge"] = _make(0.35, _charge)
+	_streams["link"] = _make(0.32, _link)
+	_streams["finish"] = _make(0.75, _finish)
 	if _web != null:
 		for sound in _streams:
 			_web.add(sound, Marshalls.raw_to_base64(_streams[sound].data), RATE)
@@ -286,6 +288,21 @@ func _chime(t: float, _length: float) -> float:
 		var t2 := t - 0.07
 		v += (sin(TAU * 1174.7 * t2) + 0.5 * sin(TAU * 1760.0 * t2)) * exp(-t2 * 6.0)
 	return v * 0.22
+
+
+## 共鳴が1つつながった音（短く明るい一音。鳴らす側で、つながるほど高くする）
+func _link(t: float, _length: float) -> float:
+	return (sin(TAU * 784.0 * t) + 0.4 * sin(TAU * 1568.0 * t) + 0.15 * sin(TAU * 2352.0 * t)) * exp(-t * 11.0) * 0.24
+
+
+## 共鳴の決めの一撃（腹に響く低音と破裂、あとに残る金属の響き）
+func _finish(t: float, length: float) -> float:
+	var sub := sin(TAU * (34.0 * t + 96.0 * (1.0 - exp(-t * 14.0)) / 14.0)) * exp(-t * 4.6)
+	var body := sin(TAU * (70.0 * t + 150.0 * (1.0 - exp(-t * 22.0)) / 22.0)) * exp(-t * 11.0)
+	var crack := _rand() * exp(-t * 26.0)
+	var ring := (sin(TAU * 1046.5 * t) + 0.6 * sin(TAU * 1568.0 * t)) * exp(-t * 5.5)
+	# スマホの小さなスピーカーでも重さが分かるよう、低音をひずませて倍音を足す
+	return clampf(sub * 0.6 + tanh(body * 2.4) * 0.6 + crack * 0.55 + ring * 0.09, -0.97, 0.97) * minf((length - t) * 12.0, 1.0)
 
 
 ## 閃きの音（上がっていく音ときらめき）

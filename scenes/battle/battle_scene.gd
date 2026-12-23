@@ -81,6 +81,16 @@ const HIT_STYLES := {
 	"bite": {"sound": "bite", "stop": 0.9, "shake": 0.9, "knock": 0.8, "color": "#ff6060"},
 	"blunt": {"sound": "thud", "stop": 1.25, "shake": 1.4, "knock": 1.2, "color": "#d8b080"},
 }
+## 共鳴の決めの一撃: 当たる前にためる長さ（秒）と、そのあいだに寄る倍率
+const FINISH_HOLD := 0.3
+const FINISH_ZOOM := 1.14
+## 共鳴の何人目かで変わる、当たりの音の高さ（ド・ミ・ソ）・揺れの倍率・光の濃さ
+const LINK_PITCH := [1.0, 1.0, 1.26, 1.5]
+const LINK_SHAKE := [1.0, 1.0, 1.35, 1.7]
+const LINK_FLASH := [0.0, 0.0, 0.14, 0.22]
+const ELEMENT_COLORS := {
+	"fire": Color(1.0, 0.55, 0.22), "water": Color(0.45, 0.8, 1.0), "earth": Color(0.86, 0.68, 0.42), "wind": Color(0.7, 1.0, 0.82),
+}
 ## 浮かぶ文字（ダメージの数字など）の上の限り。これより上には「何戦目か」の表示がある
 const FLOAT_TOP := 48.0
 ## 見た目の段階ごとの効果の土台の大きさ（0: 通常攻撃 〜 3: 強い技）
@@ -141,6 +151,11 @@ var _chain_uids: Array = []
 var _chain_badges: Dictionary = {}
 ## いまの共鳴の技名（帯と、最後の合計に出す）
 var _combo_name := ""
+## いまの共鳴の色（属性を帯びたらその色）
+var _chain_color := RESONANCE_COLOR
+## 飛びこみの動き（決めの一撃の前のために、途中で止める）
+var _lunge_tween: Tween
+var _actor_view = null
 ## 連撃の合計（1回目で始めから数える）
 var _multi_total := 0
 ## この戦闘のあとで伸びた能力（結果の画面で見せる）
@@ -460,25 +475,32 @@ func _show_banner(text: String, color: Color, upper: bool = false) -> void:
 
 
 ## 当たった演出: 白く光って一瞬止まり（ヒットストップ）、それから揺れ・のけぞり・火花・数字・音
-func _play_hit(view, amount: int, intensity: float, linked: bool, big: bool, carried: String = "", hit_no: int = 0, hit_total: int = 0) -> void:
+func _play_hit(view, amount: int, intensity: float, linked: bool, big: bool, carried: String = "", hit_no: int = 0, hit_total: int = 0, link: int = 0, finish: bool = false) -> void:
 	var hit: Dictionary = _hit if not _hit.is_empty() else _hit_profile(null, null)
-	var stop := _hitstop(intensity) * float(hit["stop"])
+	# 決めの一撃は、ためのあとなので、当たったその瞬間に全部を出す
+	var stop := 0.0 if finish else _hitstop(intensity) * float(hit["stop"])
+	link = clampi(link, 0, 3)
 	# 見た目の段階（0: 通常攻撃 〜 3: 強い技）で土台の大きさが決まり、当たった強さで少し上下する
 	var tier: int = int(hit.get("tier", 2))
-	var fx_strength := clampf(FX_TIER_BASE[tier] + 0.3 * intensity + (0.15 if big else 0.0), 0.0, 1.0)
+	var fx_strength := clampf(FX_TIER_BASE[tier] + 0.3 * intensity + (0.15 if big else 0.0) + 0.08 * maxi(link - 1, 0), 0.0, 1.0)
 	var fx_color: Color = hit["color"]
 	if linked:
-		fx_color = fx_color.lerp(RESONANCE_COLOR, 0.55)
+		fx_color = fx_color.lerp(_chain_color, 0.55)
 	elif big:
 		fx_color = fx_color.lerp(BIG_HIT_COLOR, 0.5)
 	view.flash = 1.0
 	view.shake_scale = (0.8 + 1.6 * intensity) * float(hit["shake"])
 	var pitch: float = float(hit["pitch"]) * randf_range(0.94, 1.06)
+	if link >= 1:
+		# 共鳴の音は、つながるほど高くなる（ばらつきは付けない）
+		pitch = float(hit["pitch"]) * LINK_PITCH[link]
+		if link >= 2 and hit_no <= 1:
+			Sfx.play("link", LINK_PITCH[link], -5.0)
 	Sfx.play(hit["sound"], pitch, 0.0 if hit["style"] != "shot" else -5.0)
 	if big or linked:
 		# 大ダメージと共鳴は、低い響きを重ねて重くする
-		Sfx.play("heavy", (1.1 if linked else 0.95) * randf_range(0.97, 1.03), -5.0)
-	var here: Vector2 = view.body_global_position() - global_position
+		Sfx.play("heavy", (1.1 if linked else 0.95) * randf_range(0.97, 1.03), -7.0 + 2.0 * link if linked else -5.0)
+	var here: Vector2 = _spot(view)
 	var ground: float = view.ground_offset()
 	# 連撃は当たるたびに少しずらして、何回当たったかが見えるようにする
 	var multi := hit_total > 1
@@ -486,14 +508,14 @@ func _play_hit(view, amount: int, intensity: float, linked: bool, big: bool, car
 		here += Vector2(-12.0 if hit_no % 2 == 1 else 12.0, -6.0 + 6.0 * ((hit_no - 1) % 3))
 	var source := Vector2(0, 1)
 	if hit.get("from") != null and hit["from"] != view:
-		source = (hit["from"].body_global_position() - global_position - here).normalized()
+		source = (_spot(hit["from"]) - here).normalized()
 	if hit.get("beam", false) and hit.get("from") != null:
-		var from: Vector2 = hit["from"].body_global_position() - global_position
+		var from: Vector2 = _spot(hit["from"])
 		var beam := _spawn_fx(from, "beam", fx_color, fx_strength, 1, 0.3)
 		beam.to = here - from
 	elif hit["style"] == "shot" and tier >= 1 and hit.get("from") != null and hit["from"] != view:
 		# 銃の技: 撃った側から当たった所まで、弾の光跡が走る（通常攻撃には出さない）
-		var from: Vector2 = hit["from"].body_global_position() - global_position
+		var from: Vector2 = _spot(hit["from"])
 		var tracer := _spawn_fx(from, "tracer", fx_color, fx_strength, int(hit["count"]), 0.22, tier)
 		tracer.to = here - from
 	# 術の属性（または共鳴が帯びた属性）の効果を重ねる。術そのものは強く、帯びた属性は少し控えめに
@@ -529,8 +551,15 @@ func _play_hit(view, amount: int, intensity: float, linked: bool, big: bool, car
 		if tier >= 3:
 			# 強い技は、画面が技の色にふっと光る
 			_flash(fx_color, 0.16, 0.14)
+		if finish:
+			# 数字は光の上に出す
+			_land_finish(view, tier, link)
+			_pop_damage(view, amount, intensity, linked, big, hit_no, hit_total)
+			return
 		_pop_damage(view, amount, intensity, linked, big, hit_no, hit_total)
-		_screen_shake((3.0 + 11.0 * intensity + (5.0 if big else 0.0)) * float(hit["shake"]), 0.18 + 0.2 * intensity)
+		_screen_shake((3.0 + 11.0 * intensity + (5.0 if big else 0.0)) * float(hit["shake"]) * LINK_SHAKE[link], 0.18 + 0.2 * intensity)
+		if link >= 2:
+			_flash(_chain_color, LINK_FLASH[link], 0.16)
 		if big:
 			_flash(Color(1, 1, 1), 0.3, 0.18))
 	tween.tween_property(view, "flash", 0.0, 0.22)
@@ -623,7 +652,7 @@ func _pop_damage(view, amount: int, intensity: float, linked: bool, big: bool, h
 		_pop_tag(view, "%d回目" % hit_no, offset + Vector2(0, label.size.y / 2.0 + 2.0), Color(1, 0.95, 0.75), 14)
 		if hit_no == hit_total:
 			_show_multi_total(hit_total, _multi_total)
-	var start_pos: Vector2 = view.body_global_position() - global_position - label.size / 2.0 + offset
+	var start_pos: Vector2 = _spot(view) - label.size / 2.0 + offset
 	start_pos.y = _float_start_y(start_pos.y, rise)
 	label.position = start_pos
 	label.scale = Vector2.ONE * (1.9 if big else 1.5)
@@ -646,7 +675,7 @@ func _pop_tag(view, text: String, offset: Vector2, color: Color, font_size: int 
 	add_child(label)
 	label.reset_size()
 	label.pivot_offset = label.size / 2.0
-	var start_pos: Vector2 = view.body_global_position() - global_position - label.size / 2.0 + offset
+	var start_pos: Vector2 = _spot(view) - label.size / 2.0 + offset
 	start_pos.y = _float_start_y(start_pos.y, 20.0)
 	label.position = start_pos
 	label.scale = Vector2.ONE * 1.3
@@ -661,6 +690,16 @@ func _pop_tag(view, text: String, offset: Vector2, color: Color, font_size: int 
 ## 浮かび切っても重ならないよう、はみ出す分だけ下げる
 func _float_start_y(start_y: float, rise: float) -> float:
 	return maxf(start_y, FLOAT_TOP + rise)
+
+
+## 体の中心（この画面の中の座標）。画面が寄っている間もずれない
+func _spot(view) -> Vector2:
+	return get_global_transform().affine_inverse() * (view.get_global_transform() * view.body_center())
+
+
+## 敵の列のすぐ下の高さ（この画面の中の座標）
+func _between_rows_y() -> float:
+	return (get_global_transform().affine_inverse() * (_enemy_row.get_global_transform() * Vector2(0, _enemy_row.size.y))).y + 2.0
 
 
 ## 画面全体を揺らす
@@ -722,7 +761,7 @@ func _show_combo() -> void:
 	_combo_label.add_theme_font_size_override("font_size", 20 + 2 * mini(_combo_hits, 5))
 	_combo_label.reset_size()
 	# 敵の列と味方の列のあいだ、右寄せに出す
-	var y: float = _enemy_row.get_global_rect().end.y - global_position.y + 2.0
+	var y: float = _between_rows_y()
 	_combo_label.position = Vector2(size.x - _combo_label.size.x - 14.0, y)
 	_combo_label.pivot_offset = Vector2(_combo_label.size.x, 0)
 	_combo_label.visible = true
@@ -742,7 +781,7 @@ func _show_multi_total(hits: int, total: int) -> void:
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(label)
 	label.reset_size()
-	var y: float = _enemy_row.get_global_rect().end.y - global_position.y + 2.0
+	var y: float = _between_rows_y()
 	if _combo_label.visible and _combo_label.modulate.a > 0.0:
 		y += _combo_label.size.y + 4.0
 	label.position = Vector2(size.x - label.size.x - 14.0, y)
@@ -754,27 +793,88 @@ func _show_multi_total(hits: int, total: int) -> void:
 	tween.tween_callback(label.queue_free)
 
 
-## 共鳴が終わったら、合計を大きく弾ませてから消す
-func _hide_combo() -> void:
-	if _combo_hits >= 2:
-		_combo_label.text = "%s %d連撃！\n合計 %d" % [_combo_name if _combo_name != "" else "共鳴", _combo_hits, _combo_total]
-		_combo_label.add_theme_font_size_override("font_size", 24)
-		_combo_label.reset_size()
-		_combo_label.position.x = size.x - _combo_label.size.x - 14.0
-		_combo_label.pivot_offset = Vector2(_combo_label.size.x, 0)
-		_flash(RESONANCE_COLOR, 0.3, 0.3)
-		_screen_shake(8.0, 0.25)
-		Sfx.play("chime", 1.4)
-		var tween := create_tween()
-		tween.tween_property(_combo_label, "scale", Vector2.ONE, 0.2).from(Vector2.ONE * 1.6).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-		tween.tween_interval(0.5)
-		tween.tween_property(_combo_label, "modulate:a", 0.0, 0.3)
-	elif _combo_hits > 0:
-		create_tween().tween_property(_combo_label, "modulate:a", 0.0, 0.3)
+## 決めの一撃の前: 飛びこみを止めて力をため、相手へ寄る。ほかの敵は暗くし、光を相手へ集める
+func _wind_up(target_view) -> void:
+	if _lunge_tween != null and _lunge_tween.is_valid():
+		_lunge_tween.kill()
+	pivot_offset = _spot(target_view)
+	var tween := create_tween().set_parallel()
+	tween.tween_property(self, "scale", Vector2.ONE * FINISH_ZOOM, FINISH_HOLD).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	if _actor_view != null:
+		_actor_view.glow_color = _chain_color
+		tween.tween_property(_actor_view, "lunge", -12.0, FINISH_HOLD * 0.8).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		tween.tween_property(_actor_view, "glow", 1.5, FINISH_HOLD)
+	for u in battle.enemies:
+		if _views.has(u.uid) and _views[u.uid] != target_view:
+			tween.tween_property(_views[u.uid], "modulate:a", 0.35, FINISH_HOLD * 0.6)
+	# 途中の合計は引っこめておき、決めの合計を際立たせる
+	tween.tween_property(_combo_label, "modulate:a", 0.0, FINISH_HOLD * 0.5)
+	for uid in _chain_badges:
+		tween.tween_property(_chain_badges[uid], "modulate:a", 0.0, FINISH_HOLD)
+	_spawn_fx(_spot(target_view), "gather", _chain_color, 0.8, 1, FINISH_HOLD)
+	Sfx.play("charge", 1.35, 2.0)
+	await get_tree().create_timer(FINISH_HOLD).timeout
+	if _actor_view != null and _hit.get("style", "") != "shot":
+		_actor_view.lunge = 40.0
+	if _actor_view != null:
+		create_tween().tween_property(_actor_view, "lunge", 0.0, 0.3).set_delay(0.08)
+
+
+## 決めの一撃が当たった瞬間: 光・揺れ・重い音・合計を同時に出し、寄りを戻す。
+## 技の段階（tier）とつながった人数（link）が大きいほど派手にする
+func _land_finish(view, tier: int, link: int) -> void:
+	var grade := tier + (2 if link >= 3 else 0)
+	Sfx.play("finish", 1.0 - 0.03 * grade, -2.0 + 0.5 * grade)
+	_flash(_chain_color.lerp(Color.WHITE, 0.55), minf(0.5 + 0.06 * grade, 0.7), 0.34)
+	_screen_shake(13.0 + 2.5 * grade, 0.4 + 0.04 * grade)
+	_spawn_fx(_spot(view), "finish", _chain_color, 0.35 + 0.13 * grade, 1, 0.55, tier)
+	_show_total(1.9 + 0.1 * grade)
+	_set_zoom(FINISH_ZOOM + 0.05)
+	create_tween().tween_property(self, "scale", Vector2.ONE, 0.4).set_delay(0.06).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
+
+
+## 画面の寄りをすぐに変える
+func _set_zoom(zoom: float) -> void:
+	scale = Vector2.ONE * zoom
+
+
+## 共鳴の技名と合計を弾ませて出し、少し置いて消す
+func _show_total(bounce: float) -> void:
+	_combo_label.text = "%s %d連撃！\n合計 %d" % [_combo_name if _combo_name != "" else "共鳴", _combo_hits, _combo_total]
+	_combo_label.add_theme_font_size_override("font_size", 24)
+	_combo_label.reset_size()
+	# 敵の列と味方の列のあいだ、右寄せ
+	# （画面が寄っている間も右端が切れないところまで、左へ寄せる）
+	var right := minf(size.x, pivot_offset.x + (size.x - pivot_offset.x) / (FINISH_ZOOM + 0.05)) if scale.x > 1.0 else size.x
+	_combo_label.position = Vector2(right - _combo_label.size.x - 14.0, _between_rows_y())
+	bounce = clampf((right - 20.0) / _combo_label.size.x, 1.1, bounce)
+	_combo_label.pivot_offset = Vector2(_combo_label.size.x, 0)
+	_combo_label.visible = true
+	_combo_label.modulate.a = 1.0
+	var tween := create_tween()
+	tween.tween_property(_combo_label, "scale", Vector2.ONE, 0.2).from(Vector2.ONE * bounce).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tween.tween_interval(0.6)
+	tween.tween_property(_combo_label, "modulate:a", 0.0, 0.3)
+
+
+## 共鳴の数を初めに戻し、順番の印を消す
+func _clear_combo() -> void:
 	_combo_hits = 0
 	_combo_total = 0
 	_end_chain()
 	_last_hit_amount = 0
+
+
+## 決めの一撃なしで共鳴が終わったとき（最後の人の攻撃が外れたなど）、合計を弾ませてから消す
+func _hide_combo() -> void:
+	if _combo_hits >= 2:
+		_show_total(1.6)
+		_flash(RESONANCE_COLOR, 0.3, 0.3)
+		_screen_shake(8.0, 0.25)
+		Sfx.play("chime", 1.4)
+	elif _combo_hits > 0:
+		create_tween().tween_property(_combo_label, "modulate:a", 0.0, 0.3)
+	_clear_combo()
 
 
 ## 回復した量を緑の数字で浮かべる
@@ -808,7 +908,7 @@ func _mark_chain(uid, order: int) -> void:
 	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	badge.size = Vector2(30, 30)
 	badge.pivot_offset = badge.size / 2.0
-	badge.position = view.body_global_position() - global_position + Vector2(-15, -66)
+	badge.position = _spot(view) + Vector2(-15, -66)
 	add_child(badge)
 	_chain_badges[uid] = badge
 	create_tween().tween_property(badge, "scale", Vector2.ONE, 0.22).from(Vector2.ONE * 2.2) \
@@ -819,8 +919,8 @@ func _mark_chain(uid, order: int) -> void:
 func _pass_chain(from_uid, to_uid, order: int) -> void:
 	if not is_inside_tree() or not _views.has(from_uid) or not _views.has(to_uid):
 		return
-	var from: Vector2 = _views[from_uid].body_global_position() - global_position
-	var to: Vector2 = _views[to_uid].body_global_position() - global_position
+	var from: Vector2 = _spot(_views[from_uid])
+	var to: Vector2 = _spot(_views[to_uid])
 	if from.distance_to(to) > 1.0:
 		var streak := _spawn_fx(from, "beam", RESONANCE_COLOR, 0.7, 1, 0.3)
 		streak.to = to - from
@@ -866,7 +966,7 @@ func _pop_heal(view, amount: int) -> void:
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(label)
 	label.reset_size()
-	var start_pos: Vector2 = view.body_global_position() - global_position - label.size / 2.0 + Vector2(0, -20)
+	var start_pos: Vector2 = _spot(view) - label.size / 2.0 + Vector2(0, -20)
 	label.position = start_pos
 	var tween := create_tween()
 	tween.tween_property(label, "position:y", start_pos.y - 40.0, 0.9).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
@@ -885,7 +985,7 @@ func _pop_text(view, text: String, color: Color) -> void:
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(label)
 	label.reset_size()
-	var start_pos: Vector2 = view.body_global_position() - global_position - label.size / 2.0 + Vector2(0, -24)
+	var start_pos: Vector2 = _spot(view) - label.size / 2.0 + Vector2(0, -24)
 	start_pos.y = _float_start_y(start_pos.y, 34.0)
 	label.position = start_pos
 	var tween := create_tween()
@@ -913,7 +1013,7 @@ func _mark_guard(uid: String, text: String) -> void:
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(label)
 	label.reset_size()
-	label.position = view.body_global_position() - global_position - Vector2(label.size.x / 2.0, 46)
+	label.position = _spot(view) - Vector2(label.size.x / 2.0, 46)
 	_guard_marks[uid] = label
 
 
@@ -930,7 +1030,7 @@ func _mark_warn(uid: String, text: String) -> void:
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(label)
 	label.reset_size()
-	label.position = view.body_global_position() - global_position - Vector2(label.size.x / 2.0, 62)
+	label.position = _spot(view) - Vector2(label.size.x / 2.0, 62)
 	# 上の「何戦目か」に重ねない
 	label.position.y = maxf(label.position.y, FLOAT_TOP)
 	_warn_marks[uid] = label
@@ -971,7 +1071,7 @@ func _pop_growth(view, text: String, delay: float) -> void:
 	add_child(label)
 	label.size = Vector2(view.size.x, 0)
 	label.reset_size()
-	var body_top: float = view.body_global_position().y - global_position.y - UnitView.BODY_RADIUS * view.unit.size
+	var body_top: float = _spot(view).y - UnitView.BODY_RADIUS * view.unit.size
 	var start_pos := Vector2(view.global_position.x - global_position.x, body_top - label.size.y - 2.0)
 	start_pos.y = _float_start_y(start_pos.y, 6.0)
 	label.position = start_pos + Vector2(0, 6)
@@ -1418,17 +1518,25 @@ func _run_turn() -> void:
 		_link_next = ev.get("chain_action", false)
 		# 連携の途中の当たりか（途中なら間を詰めて、次の人へつなぐ）
 		var link_soon: bool = ev.get("chain_hit", false) and not ev.get("chain_end", false)
+		if ev.get("chain_finish", false):
+			await _wind_up(_views[ev["target"]])
 		_show_event(ev)
 		await get_tree().create_timer(_delay_for(ev, link_soon)).timeout
 		_banner.visible = false
 		# 連携の最後の一撃のあと: 合計を見せてから次へ
 		if ev.get("chain_end", false):
 			var shown := _combo_hits >= 2
-			_hide_combo()
+			# 決めの一撃では、合計はもう出ている
+			var landed: bool = ev.get("chain_finish", false)
+			if not landed:
+				_hide_combo()
 			if shown:
-				await get_tree().create_timer(0.55).timeout
+				await get_tree().create_timer(0.35 if landed else 0.55).timeout
+			if landed:
+				_clear_combo()
 	_clear_targets()
 	_hide_combo()
+	_set_zoom(1.0)
 
 	if battle.outcome == BattleState.Outcome.ONGOING:
 		_begin_command_input()
@@ -1439,7 +1547,7 @@ func _run_turn() -> void:
 ## 計算では「1人目の行動 → ダメージ → 2人目の行動 → 共鳴 → ダメージ …」の順に並ぶ。
 ## 見せるときは、連携が決まった時点で1人目の前に「連携！」（chain_start）を出し、参加する全員が順に攻撃するように並べ直す。
 ## 2人目からの共鳴は、その人の行動（と、その前の閃き）の前に移して「受け渡し」として見せる。
-## 連携に加わる行動には chain_action、そのダメージには chain_hit、連携の最後のダメージには chain_end を付ける
+## 連携に加わる行動には chain_action、そのダメージには chain_hit を付ける（ほかの印は下を見る）
 func _arrange_chains(events: Array) -> Array:
 	# 2人目からの共鳴を、その人の行動の前へ
 	var result: Array = []
@@ -1481,32 +1589,46 @@ func _arrange_chains(events: Array) -> Array:
 				})
 				k += 1
 		k += 1
-	# 連携に加わる行動とダメージに印を付ける
+	# 連携に加わる行動とダメージに印を付ける。
+	#   chain_link   : 何人目の一撃か（1、2、3）
+	#   chain_end    : 連携の最後の出来事（当たりか、外れ）。ここで印と合計を片づける
+	#   chain_finish : 決めの一撃。最後の人の最後の当たり（連撃なら最後の1回、途中で倒れたらその1回）。
+	#                  最後の人の攻撃が外れたら、決めは付かない
 	var pending := false
-	var in_chain := false
+	var action: Dictionary = {}
+	var links := 0
+	var last_event := -1
 	var last_hit := -1
-	for idx in result.size():
-		var ev: Dictionary = result[idx]
+	var last_hit_link := 0
+	for idx in result.size() + 1:
+		var ev: Dictionary = result[idx] if idx < result.size() else {"type": "chain_start"}
 		match ev["type"]:
 			"chain_start", "resonance":
-				if ev["type"] == "chain_start" and last_hit >= 0:
-					result[last_hit]["chain_end"] = true
+				if ev["type"] == "chain_start":
+					# 前の連携を締める
+					if last_event >= 0:
+						result[last_event]["chain_end"] = true
+						if last_hit == last_event and last_hit_link == links and links >= 2:
+							result[last_hit]["chain_finish"] = true
+					links = 0
+					last_event = -1
 					last_hit = -1
 				pending = true
 			"action":
-				if not pending and last_hit >= 0:
-					result[last_hit]["chain_end"] = true
-					last_hit = -1
-				in_chain = pending
-				pending = false
-				if in_chain:
+				action = ev if pending else {}
+				if pending:
+					links += 1
 					ev["chain_action"] = true
-			"damage":
-				if in_chain:
-					ev["chain_hit"] = true
-					last_hit = idx
-	if last_hit >= 0:
-		result[last_hit]["chain_end"] = true
+				pending = false
+			"damage", "miss":
+				# 毒や落盤など、連携の相手でない当たりは数えない
+				if not action.is_empty() and ev["target"] == action["target"] and not ev.get("poison", false):
+					last_event = idx
+					if ev["type"] == "damage":
+						ev["chain_hit"] = true
+						ev["chain_link"] = links
+						last_hit = idx
+						last_hit_link = links
 	return result
 
 
@@ -1597,13 +1719,15 @@ func _show_event(ev: Dictionary) -> void:
 			var power: int = skill.power if skill != null else 10
 			_hit = _hit_profile(skill, view)
 			var tween := create_tween()
+			_lunge_tween = tween
+			_actor_view = view
 			if _link_next:
 				# 共鳴でつながる一撃: 前の攻撃に間髪入れず、光の筋を残して飛びこむ
-				var from: Vector2 = view.body_global_position() - global_position
+				var from: Vector2 = _spot(view)
 				var to_view = _views.get(ev["target"])
 				if to_view != null:
 					var streak := _spawn_fx(from, "beam", RESONANCE_COLOR, 0.5, 1, 0.25)
-					streak.to = to_view.body_global_position() - global_position - from
+					streak.to = _spot(to_view) - from
 				view.glow_color = RESONANCE_COLOR
 				view.glow = 1.0
 				tween.tween_property(view, "lunge", 34.0, 0.05).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
@@ -1676,7 +1800,7 @@ func _show_event(ev: Dictionary) -> void:
 			else:
 				_pop_text(pview, "受け流し！", Color(0.75, 0.9, 1.0))
 				_flash(Color(0.8, 0.9, 1.0), 0.3, 0.15)
-				_spawn_fx(pview.body_global_position() - global_position, "slash", Color(0.85, 0.95, 1.0), 0.6, 2, 0.3)
+				_spawn_fx(_spot(pview), "slash", Color(0.85, 0.95, 1.0), 0.6, 2, 0.3)
 				Sfx.play("chime", 1.3, -4.0)
 				_log_line("[color=#%s]　%s は攻撃を受け流した（無傷）[/color]" % [GUARD_COLOR.to_html(false), ev["target_name"]])
 		"blocked":
@@ -1806,6 +1930,8 @@ func _show_event(ev: Dictionary) -> void:
 			_dim_outside_chain(uids)
 			# 加わる技の名前を組み合わせた共鳴の技名（例: 拳打ち＋踏み込み斬り → 拳斬り）
 			_combo_name = ComboName.make(ev["skill_names"], GameData.data.rules.get("combo_parts", {}))
+			var elements: Array = ev.get("elements", [])
+			_chain_color = ELEMENT_COLORS.get(elements[-1], RESONANCE_COLOR) if not elements.is_empty() else RESONANCE_COLOR
 			# 属性の術が加わった共鳴は「火の共鳴」のように属性を付けて出す
 			var kind := _resonance_kind(ev.get("elements", []))
 			_cut_in(kind + "！ " + _combo_name, "→".join(PackedStringArray(ev["actor_names"])), RESONANCE_COLOR, 0.42)
@@ -1818,7 +1944,7 @@ func _show_event(ev: Dictionary) -> void:
 			var uids: Array = ev["actor_uids"]
 			var count := uids.size()
 			_pass_chain(uids[count - 2], uids[count - 1], count)
-			_flash(RESONANCE_COLOR, 0.18, 0.12)
+			_flash(_chain_color, 0.06 + 0.06 * count, 0.12)
 		"damage":
 			var view = _views[ev["target"]]
 			view.set_hp(ev["hp"])
@@ -1827,12 +1953,14 @@ func _show_event(ev: Dictionary) -> void:
 			var linked: bool = ev.get("linked", false)
 			var power_i := _intensity(ev)
 			var big: bool = float(ev["amount"]) >= float(ev.get("max_hp", 100)) * BIG_HIT_RATIO
-			_play_hit(view, ev["amount"], power_i, linked, big, str(ev.get("chain_element", "")), int(ev.get("hit_no", 0)), int(ev.get("hit_total", 0)))
+			var finish: bool = ev.get("chain_finish", false)
 			if ev.get("chain_hit", false):
+				# 決めの一撃は当たった瞬間に合計を出すので、先に数える
 				_combo_hits += 1
 				_combo_total += int(ev["amount"])
-				if _combo_hits >= 2:
-					_show_combo()
+			_play_hit(view, ev["amount"], power_i, linked, big, str(ev.get("chain_element", "")), int(ev.get("hit_no", 0)), int(ev.get("hit_total", 0)), int(ev.get("chain_link", 0)), finish)
+			if ev.get("chain_hit", false) and _combo_hits >= 2 and not finish:
+				_show_combo()
 			_last_hit_amount = int(ev["amount"])
 			var note := "（共鳴）" if linked else ""
 			if ev.has("chain_element"):
@@ -1885,7 +2013,7 @@ func _show_event(ev: Dictionary) -> void:
 			heal_view.set_hp(ev["hp"])
 			heal_view.glow_color = HEAL_COLOR
 			create_tween().tween_property(heal_view, "glow", 0.0, 0.7).from(1.0)
-			_spawn_fx(heal_view.body_global_position() - global_position, "heal", HEAL_COLOR, 0.6, 1, 0.7)
+			_spawn_fx(_spot(heal_view), "heal", HEAL_COLOR, 0.6, 1, 0.7)
 			_pop_heal(heal_view, ev["amount"])
 			Sfx.play("heal")
 			_log_line("[color=#%s]　%s の HP が %d 回復した[/color]" % [HEAL_COLOR.to_html(false), ev["target_name"], ev["amount"]])

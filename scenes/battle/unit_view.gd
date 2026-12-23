@@ -103,7 +103,12 @@ func set_ki(value: int) -> void:
 
 ## 体の中心（画面の座標）。ダメージの数字や連携の線の起点に使う
 func body_global_position() -> Vector2:
-	return global_position + Vector2(size.x / 2.0, BODY_CENTER_Y)
+	return global_position + body_center()
+
+
+## 体の中心（この図形の中の座標）
+func body_center() -> Vector2:
+	return Vector2(size.x / 2.0, BODY_CENTER_Y)
 
 
 ## 体の中心から足もと（地面）までの距離。効果のひびや炎をここから出す
