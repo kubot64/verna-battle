@@ -17,11 +17,19 @@ extends Control
 ##   wind  : 渦を巻いて回るつむじ風の弧と、横へ流れる風の筋
 ## strength（0〜1）が大きいほど大きく派手になる。
 ## 刀の斬り跡は弧を描き、拳は足もとの地面にひびが走る。
+##
+## tier（段階 0〜3）で重ねる飾りが増える。段階は技の威力から自動で決まる（battle_scene.gd の _fx_tier）。
+##   0: 通常攻撃。形だけのいちばん素朴な効果（斬り跡1本・小さな輪・十字だけ）
+##   1: 弱い技。きらめき・弾の光跡が付く
+##   2: 中くらいの技。残像・地を這う衝撃波が付く
+##   3: 強い技。地面のひび、外側にもう一段の斬撃の波、大きな衝撃の二重の輪が付く
 
 var style := "strike"
 var color := Color.WHITE
 var strength := 0.5
 var count := 1
+## 段階（0: 通常攻撃 〜 3: 強い技）
+var tier := 2
 ## beam のときの終点（この Control からの相対位置）
 var to := Vector2.ZERO
 var progress := 0.0:
@@ -44,16 +52,17 @@ const EARTH_DARK := Color(0.42, 0.32, 0.22)
 const WIND := Color(0.75, 1.0, 0.86)
 
 
-func setup(at: Vector2, fx_style: String, fx_color: Color, fx_strength: float, fx_count: int = 1) -> void:
+func setup(at: Vector2, fx_style: String, fx_color: Color, fx_strength: float, fx_count: int = 1, fx_tier: int = 2) -> void:
 	position = at
 	style = fx_style
 	color = fx_color
 	strength = clampf(fx_strength, 0.0, 1.0)
 	count = maxi(fx_count, 1)
+	tier = clampi(fx_tier, 0, 3)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var sparks := 6 + roundi(8 * strength)
+	var sparks: int = [3, 6, 9, 13][tier]
 	if style == "shot":
-		sparks = 4 + roundi(4 * strength)
+		sparks = [2, 4, 6, 9][tier]
 	for i in sparks:
 		_angles.append(TAU * i / sparks + randf_range(-0.25, 0.25))
 		_lengths.append(randf_range(0.7, 1.3))
@@ -64,6 +73,8 @@ func setup(at: Vector2, fx_style: String, fx_color: Color, fx_strength: float, f
 
 
 func _draw() -> void:
+	if tier >= 3 and style not in ["beam", "tracer", "muzzle", "heal"]:
+		_burst()
 	match style:
 		"slash":
 			_draw_slash()
@@ -93,6 +104,18 @@ func _draw() -> void:
 			_draw_strike()
 
 
+## 強い技: 外へ広がる大きな二重の衝撃の輪と、中心の白い閃き
+func _burst() -> void:
+	var a := 1.0 - progress
+	var e := _ease()
+	for k in 2:
+		var r := lerpf(20.0, 96.0 + 40.0 * strength, clampf(e * (1.0 - k * 0.18), 0.0, 1.0))
+		draw_arc(Vector2.ZERO, r, 0.0, TAU, 48, _c(a * (0.55 - k * 0.2)), 2.0 + 4.0 * a)
+	if progress < 0.22:
+		var k2 := 1.0 - progress / 0.22
+		draw_circle(Vector2.ZERO, (30.0 + 20.0 * strength) * k2, Color(1, 1, 1, 0.6 * k2))
+
+
 func _ease() -> float:
 	return 1.0 - pow(1.0 - progress, 3.0)
 
@@ -120,27 +143,36 @@ func _sparks(scale_len: float, width: float) -> void:
 func _draw_strike() -> void:
 	var e := _ease()
 	var a := 1.0 - progress
-	_core(18.0 + 22.0 * strength)
+	if tier >= 1:
+		_core(18.0 + 22.0 * strength)
 	for i in count:
 		var o: Vector2 = _offsets[i]
-		var radius := lerpf(10.0, 42.0 + 58.0 * strength, e)
-		draw_arc(o, radius, 0.0, TAU, 40, _c(a), 3.0 + 8.0 * a * (0.5 + strength))
-	_cracks()
-	_sparks(1.0, 2.0 + 2.0 * strength)
+		var radius := lerpf(8.0, 30.0 + 70.0 * strength, e)
+		draw_arc(o, radius, 0.0, TAU, 40, _c(a), 2.0 + (3.0 + 2.0 * tier) * a * (0.5 + strength))
+	if tier >= 2:
+		_ground_wave()
+	if tier >= 3:
+		_cracks()
+	_sparks(1.0, 1.5 + 0.8 * tier)
 
 
-## 拳: 足もとの地面に走るひびと、地を這う衝撃波
-func _cracks() -> void:
+## 拳（中くらい以上）: 地を這う平たい衝撃波
+func _ground_wave() -> void:
 	var a := 1.0 - progress
-	var grow := minf(progress / 0.2, 1.0)
 	var g := Vector2(0, ground)
-	# 地面に広がる平たい衝撃波
 	var rx := lerpf(10.0, 70.0 + 60.0 * strength, _ease())
 	var ring := PackedVector2Array()
 	for i in 33:
 		var t := TAU * i / 32.0
 		ring.append(g + Vector2(cos(t) * rx, sin(t) * rx * 0.28))
 	draw_polyline(ring, _c(a * 0.7), 2.0 + 5.0 * a * strength)
+
+
+## 拳（強い技）: 足もとの地面に走るひび
+func _cracks() -> void:
+	var a := 1.0 - progress
+	var grow := minf(progress / 0.2, 1.0)
+	var g := Vector2(0, ground)
 	# ひび（地面に放射状に、ギザギザに曲がりながら）
 	var n := 5 + roundi(3 * strength)
 	for i in n:
@@ -161,11 +193,15 @@ func _draw_slash() -> void:
 		var o: Vector2 = _offsets[i]
 		var flip := -1.0 if i % 2 == 1 else 1.0
 		var rot := deg_to_rad(-25.0 + 22.0 * i) * flip
-		# 残像（少し遅れて薄く）と、本体の弧
-		_crescent(o, rot, flip, progress - 0.08, 0.35)
+		# 強い技は外側にもう一段、大きな斬撃の波
+		if tier >= 3:
+			_crescent(o, rot, flip, progress - 0.04, 0.45, 1.5)
+		# 残像（少し遅れて薄く）
+		if tier >= 2:
+			_crescent(o, rot, flip, progress - 0.08, 0.35)
 		_crescent(o, rot, flip, progress, 1.0)
-	_sparks(0.6, 1.5)
-	if progress < 0.3:
+	_sparks(0.6, 1.0 + 0.4 * tier)
+	if tier >= 1 and progress < 0.3:
 		# 刃が抜けた所のきらめき
 		var k := 1.0 - progress / 0.3
 		var r := (16.0 + 14.0 * strength) * k
@@ -174,10 +210,10 @@ func _draw_slash() -> void:
 
 
 ## 三日月の斬り跡。弧の頭が一気に走り、尾が追いかけて細くなって消える
-func _crescent(o: Vector2, rot: float, flip: float, t: float, alpha: float) -> void:
+func _crescent(o: Vector2, rot: float, flip: float, t: float, alpha: float, size: float = 1.0) -> void:
 	if t <= 0.0:
 		return
-	var radius := 46.0 + 30.0 * strength
+	var radius := (34.0 + 44.0 * strength) * size
 	var span := deg_to_rad(130.0)
 	var head := minf(t / 0.22, 1.0)
 	var tail := clampf((t - 0.12) / 0.6, 0.0, 1.0)
@@ -186,7 +222,7 @@ func _crescent(o: Vector2, rot: float, flip: float, t: float, alpha: float) -> v
 	# 弧の中心は当たった所の少し後ろ。flip が負なら左右を反転する
 	var center := Vector2(-radius * 0.55, 0).rotated(rot)
 	var start := rot - span / 2.0
-	var thick := (9.0 + 9.0 * strength) * (1.0 - t * 0.6)
+	var thick := (4.0 + 14.0 * strength) * (1.0 - t * 0.6) * (0.6 if size > 1.0 else 1.0)
 	var outer := PackedVector2Array()
 	var inner := PackedVector2Array()
 	var mid := PackedVector2Array()
@@ -213,13 +249,16 @@ func _draw_shot() -> void:
 	var e := _ease()
 	for i in count:
 		var o: Vector2 = _offsets[i]
-		var r := (10.0 + 16.0 * strength) * (1.0 - progress * 0.6)
+		var r := (6.0 + 20.0 * strength) * (1.0 - progress * 0.6)
 		# 十字の閃光
 		draw_line(o + Vector2(-r * 1.6, 0), o + Vector2(r * 1.6, 0), _c(a), 3.0)
 		draw_line(o + Vector2(0, -r * 1.6), o + Vector2(0, r * 1.6), _c(a), 3.0)
 		draw_circle(o, r * 0.55, Color(1, 1, 1, a))
-		draw_arc(o, lerpf(4.0, 18.0 + 18.0 * strength, e), 0.0, TAU, 24, _c(a * 0.8), 2.0)
-	_sparks(1.5, 1.2)
+		if tier >= 1:
+			draw_arc(o, lerpf(4.0, 18.0 + 18.0 * strength, e), 0.0, TAU, 24, _c(a * 0.8), 2.0)
+		if tier >= 2:
+			draw_arc(o, lerpf(6.0, 30.0 + 26.0 * strength, e), 0.0, TAU, 24, _c(a * 0.5), 1.5)
+	_sparks(1.5, 1.0 + 0.3 * tier)
 
 
 func _draw_bite() -> void:
@@ -296,9 +335,9 @@ func _draw_tracer() -> void:
 		var p1 := dir * length * tail + side
 		var p2 := dir * length * head + side
 		var a := clampf(1.2 - t, 0.0, 1.0)
-		draw_line(p1, p2, _c(a * 0.55), 6.0 + 4.0 * strength)
-		draw_line(p1, p2, Color(1, 1, 0.92, a), 2.0)
-		draw_circle(p2, 3.0 + 2.0 * strength, Color(1, 1, 0.95, a))
+		draw_line(p1, p2, _c(a * 0.55), 2.0 + 3.0 * tier + 3.0 * strength)
+		draw_line(p1, p2, Color(1, 1, 0.92, a), 1.0 + 0.6 * tier)
+		draw_circle(p2, 2.0 + tier + 2.0 * strength, Color(1, 1, 0.95, a))
 
 
 ## 炎: 足もとから炎の舌が立ちのぼり、火の粉が舞い上がる
@@ -306,8 +345,8 @@ func _draw_fire() -> void:
 	var a := clampf(1.0 - progress * 1.05, 0.0, 1.0)
 	var rise := minf(progress / 0.25, 1.0)
 	var g := Vector2(0, ground * 0.8)
-	var n := 5 + roundi(4 * strength)
-	var width := 40.0 + 30.0 * strength
+	var n := 3 + 2 * tier
+	var width := 30.0 + 14.0 * tier + 20.0 * strength
 	for i in n:
 		var x := (_rand[i] - 0.5) * width
 		var flicker := 0.75 + 0.25 * sin(progress * 28.0 + _rand[i + 10] * TAU)
@@ -360,7 +399,7 @@ func _draw_water() -> void:
 		draw_line(g, g + Vector2(0, -hh), Color(WATER, k * 0.8), 10.0 * k + 2.0)
 		draw_line(g, g + Vector2(0, -hh), Color(1, 1, 1, k), 3.0 * k + 1.0)
 	# しぶき（上へ跳ねて落ちる）
-	var n := 10 + roundi(8 * strength)
+	var n := 6 + 4 * tier
 	for i in n:
 		var ang := lerpf(-PI * 0.95, -PI * 0.05, (i + _rand[i] * 0.8) / n)
 		var speed := (130.0 + 90.0 * strength) * (0.6 + 0.6 * _rand[i + 20])
@@ -381,8 +420,8 @@ func _draw_earth() -> void:
 	up = 1.0 - pow(1.0 - up, 3.0)
 	if progress > 0.7:
 		up *= 1.0 - (progress - 0.7) / 0.3
-	var n := 3 + roundi(2 * strength)
-	var width := 54.0 + 36.0 * strength
+	var n := 2 + tier
+	var width := 36.0 + 16.0 * tier + 24.0 * strength
 	for i in n:
 		var x := lerpf(-width / 2.0, width / 2.0, (i + 0.5) / n) + (_rand[i] - 0.5) * 10.0
 		var lean := (x / width) * 0.8 + (_rand[i + 8] - 0.5) * 0.3
@@ -410,7 +449,7 @@ func _draw_earth() -> void:
 func _draw_wind() -> void:
 	var a := clampf(1.0 - progress, 0.0, 1.0)
 	var spin := progress * TAU * 1.6
-	var rings := 4 + roundi(2 * strength)
+	var rings := 2 + tier
 	var lift := minf(progress / 0.3, 1.0)
 	for i in rings:
 		# 下は細く、上へ行くほど広がる竜巻の形
@@ -424,7 +463,7 @@ func _draw_wind() -> void:
 		draw_polyline(pts, Color(WIND, a * (0.95 - 0.08 * i)), 3.0 + 2.5 * strength * a)
 		draw_polyline(pts, Color(1, 1, 1, a * 0.5), 1.0)
 	# 横へ流れる筋
-	for i in 5 + roundi(3 * strength):
+	for i in 2 + 2 * tier:
 		var y := (_rand[i + 10] - 0.5) * 70.0
 		var t := clampf(progress * 1.4 - _rand[i + 20] * 0.3, 0.0, 1.0)
 		var x := lerpf(-70.0, 70.0, t)

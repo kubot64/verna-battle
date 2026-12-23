@@ -80,6 +80,8 @@ const HIT_STYLES := {
 	"bite": {"sound": "bite", "stop": 0.9, "shake": 0.9, "knock": 0.8, "color": "#ff6060"},
 	"blunt": {"sound": "thud", "stop": 1.25, "shake": 1.4, "knock": 1.2, "color": "#d8b080"},
 }
+## 見た目の段階ごとの効果の土台の大きさ（0: 通常攻撃 〜 3: 強い技）
+const FX_TIER_BASE := [0.08, 0.3, 0.5, 0.72]
 ## 武器の系統 → 当たり方の型（技が型を決めていないとき、たとえば「攻撃」）
 const FAMILY_STYLE := {
 	"sword": "slash", "martial": "strike", "gun": "shot", "beast": "bite", "blunt": "blunt",
@@ -436,7 +438,9 @@ func _show_banner(text: String, color: Color) -> void:
 func _play_hit(view, amount: int, intensity: float, linked: bool, big: bool, carried: String = "") -> void:
 	var hit: Dictionary = _hit if not _hit.is_empty() else _hit_profile(null, null)
 	var stop := _hitstop(intensity) * float(hit["stop"])
-	var fx_strength := clampf(intensity * float(hit["scale"]) + (0.25 if big else 0.0), 0.0, 1.0)
+	# 見た目の段階（0: 通常攻撃 〜 3: 強い技）で土台の大きさが決まり、当たった強さで少し上下する
+	var tier: int = int(hit.get("tier", 2))
+	var fx_strength := clampf(FX_TIER_BASE[tier] + 0.3 * intensity + (0.15 if big else 0.0), 0.0, 1.0)
 	var fx_color: Color = hit["color"]
 	if linked:
 		fx_color = fx_color.lerp(RESONANCE_COLOR, 0.55)
@@ -455,25 +459,32 @@ func _play_hit(view, amount: int, intensity: float, linked: bool, big: bool, car
 		var from: Vector2 = hit["from"].body_global_position() - global_position
 		var beam := _spawn_fx(from, "beam", fx_color, fx_strength, 1, 0.3)
 		beam.to = here - from
-	elif hit["style"] == "shot" and hit.get("from") != null and hit["from"] != view:
-		# 銃: 撃った側から当たった所まで、弾の光跡が走る
+	elif hit["style"] == "shot" and tier >= 1 and hit.get("from") != null and hit["from"] != view:
+		# 銃の技: 撃った側から当たった所まで、弾の光跡が走る（通常攻撃には出さない）
 		var from: Vector2 = hit["from"].body_global_position() - global_position
-		var tracer := _spawn_fx(from, "tracer", fx_color, fx_strength, int(hit["count"]), 0.22)
+		var tracer := _spawn_fx(from, "tracer", fx_color, fx_strength, int(hit["count"]), 0.22, tier)
 		tracer.to = here - from
 	# 術の属性（または共鳴が帯びた属性）の効果を重ねる。術そのものは強く、帯びた属性は少し控えめに
 	var element: String = str(hit.get("element", ""))
 	var element_strength := fx_strength
+	var element_tier := tier
 	if element == "" and carried != "":
 		element = carried
 		element_strength = fx_strength * 0.65
+		element_tier = 1
 	var tween := create_tween()
 	tween.tween_interval(stop)
 	tween.tween_callback(func():
-		var main := _spawn_fx(here, hit["style"], fx_color, fx_strength * (0.7 if hit.get("element", "") != "" else 1.0), int(hit["count"]), 0.32 + 0.18 * intensity)
+		# 術は属性の効果が主役なので、形の効果は1段下げる
+		var spell: bool = hit.get("element", "") != ""
+		var main := _spawn_fx(here, hit["style"], fx_color, fx_strength * (0.7 if spell else 1.0), int(hit["count"]), 0.26 + 0.06 * tier + 0.12 * intensity, maxi(tier - 1, 0) if spell else tier)
 		main.ground = ground
 		if element != "":
-			var el := _spawn_fx(here, element, fx_color, element_strength, 1, 0.5 + 0.2 * intensity)
+			var el := _spawn_fx(here, element, fx_color, element_strength, 1, 0.42 + 0.08 * element_tier + 0.15 * intensity, element_tier)
 			el.ground = ground
+		if tier >= 3:
+			# 強い技は、画面が技の色にふっと光る
+			_flash(fx_color, 0.16, 0.14)
 		_pop_damage(view, amount, intensity, linked, big)
 		_screen_shake((3.0 + 11.0 * intensity + (5.0 if big else 0.0)) * float(hit["shake"]), 0.18 + 0.2 * intensity)
 		if big:
@@ -499,14 +510,29 @@ func _hit_profile(skill, actor_view) -> Dictionary:
 		"scale": float(custom.get("scale", 1.0)),
 		"beam": bool(custom.get("beam", false)),
 		"element": skill.element if skill != null else "",
+		"tier": _fx_tier(skill),
 		"from": actor_view,
 	}
 
 
+## 技の見た目の段階。データ（技のIDと威力）だけで決まるので、技を足しても自動で並ぶ。
+##   0: 通常攻撃（attack）と、技のない当たり
+##   1〜3: 技の威力が battle_rules.json の fx_tier_power の境目（既定 [26, 38]）を超えるごとに1段上がる
+func _fx_tier(skill) -> int:
+	if skill == null or skill.id == "attack":
+		return 0
+	var bounds: Array = GameData.data.rules.get("fx_tier_power", [26, 38])
+	var tier := 1
+	for b in bounds:
+		if skill.power >= float(b):
+			tier += 1
+	return mini(tier, 3)
+
+
 ## 効果を1つ出して、duration 秒で消す
-func _spawn_fx(at: Vector2, style: String, color: Color, strength: float, count: int, duration: float) -> ImpactFx:
+func _spawn_fx(at: Vector2, style: String, color: Color, strength: float, count: int, duration: float, tier: int = 2) -> ImpactFx:
 	var fx := ImpactFx.new()
-	fx.setup(at, style, color, strength, count)
+	fx.setup(at, style, color, strength, count, tier)
 	add_child(fx)
 	var t := create_tween()
 	t.tween_property(fx, "progress", 1.0, duration).from(0.0)
