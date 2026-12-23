@@ -36,6 +36,8 @@ const Portrait = preload("res://scenes/common/portrait.gd")
 ## 島の地形の絵（一度だけ描いて使い回す。地図の画面を開き直しても描き直さない）
 static var _art_tex: Texture2D
 static var _art_glints: Array = []
+## 雲の影（ふちのぼけた形。白で作り、描くときに色を付ける）
+static var _cloud_tex: Texture2D
 
 var _world: Dictionary = {}
 ## 地図の大きさ（画面より大きい）と、いま見ている左上の位置
@@ -167,6 +169,8 @@ func _ready() -> void:
 	_info.fit_content = true
 	_info.scroll_active = false
 	_info.add_theme_font_size_override("normal_font_size", 13)
+	# 残りの高さは説明が受け持ち、ボタンはいつも欄のいちばん下（町を変えても動かない）
+	_info.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	box.add_child(_info)
 	_enter_button = Button.new()
 	_enter_button.custom_minimum_size = Vector2(0, 52)
@@ -191,6 +195,8 @@ func _ready() -> void:
 	status.pressed.connect(func(): show_status.emit())
 	add_child(status)
 
+	if _cloud_tex == null:
+		_cloud_tex = _make_cloud()
 	if _art_tex == null:
 		_bake_art()
 	_build_routes()
@@ -256,6 +262,21 @@ func _center_on(id: String) -> void:
 	_map.queue_redraw()
 
 
+## ふちがなめらかに消える雲の形を作る
+func _make_cloud() -> Texture2D:
+	var size := Vector2i(84, 52)
+	var img := Image.create(size.x, size.y, false, Image.FORMAT_RGBA8)
+	for y in size.y:
+		for x in size.x:
+			var p := Vector2((x + 0.5) / size.x * 4.2 - 2.1, (y + 0.5) / size.y * 2.6 - 1.3)
+			var a := 0.0
+			for puff in [[0.0, 0.0, 1.0], [0.9, 0.1, 0.8], [-0.85, 0.15, 0.75], [0.35, -0.35, 0.7], [-0.3, 0.35, 0.65]]:
+				var d := p.distance_to(Vector2(puff[0], puff[1])) / float(puff[2])
+				a = maxf(a, 1.0 - smoothstep(0.35, 1.15, d))
+			img.set_pixel(x, y, Color(1, 1, 1, a))
+	return ImageTexture.create_from_image(img)
+
+
 ## 島の地形を SubViewport に一度だけ描き、絵（縮小用の段階つき）にして取っておく
 func _bake_art() -> void:
 	var art := preload("res://scenes/map/island_art.gd").new()
@@ -318,8 +339,7 @@ func _draw_map() -> void:
 		var k: float = float(c[2]) * 60.0 * _zoom
 		if not view.grow(k * 2.0).has_point(at):
 			continue
-		for puff in [[0.0, 0.0, 1.0], [0.9, 0.1, 0.75], [-0.85, 0.15, 0.7], [0.35, -0.35, 0.65], [-0.3, 0.35, 0.6]]:
-			_map.draw_circle(at + Vector2(puff[0], puff[1]) * k, puff[2] * k, Color(0.05, 0.08, 0.1, 0.07))
+		_map.draw_texture_rect(_cloud_tex, Rect2(at - Vector2(k * 2.1, k * 1.3), Vector2(k * 4.2, k * 2.6)), false, Color(0.04, 0.07, 0.12, 0.30))
 	# 海岸の外の波のきらめき
 	for g in _art_glints:
 		var at := _w2s(g[0])
@@ -362,7 +382,7 @@ func _draw_map() -> void:
 		_map.draw_rect(box, OPEN_COLOR.darkened(0.25) if open else INK, false, 1.5 if open else 1.0)
 		_map.draw_string(font, box.position + Vector2(6.0, fs + 1.0), label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, INK)
 	_draw_frame(area)
-	_draw_compass(Vector2(34, 36))
+	_draw_compass(Vector2(38, 46))
 	_draw_minimap()
 
 
@@ -486,7 +506,7 @@ func _keep_label_clear(box: Rect2, area: Vector2) -> Rect2:
 	var edge := 26.0
 	box.position.x = clampf(box.position.x, edge, area.x - box.size.x - edge)
 	box.position.y = clampf(box.position.y, edge, area.y - box.size.y - edge)
-	var avoid: Array[Rect2] = [Rect2(Vector2(6, 8), Vector2(62, 60))]
+	var avoid: Array[Rect2] = [Rect2(Vector2(8, 8), Vector2(62, 68))]
 	if not _all_visible():
 		avoid.append(_mini_rect().grow(6.0))
 	for r in avoid:
@@ -518,7 +538,7 @@ func _draw_compass(c: Vector2) -> void:
 		_map.draw_colored_polygon(PackedVector2Array([c, tip, c - side]), GOLD if long else PAPER.darkened(0.2))
 	_map.draw_circle(c, 2.5, Color(0.8, 0.2, 0.15))
 	var font := get_theme_default_font()
-	_map.draw_string_outline(font, c + Vector2(-4.5, -r - 5.0), "N", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, 3, PAPER)
+	_map.draw_string_outline(font, c + Vector2(-4.5, -r - 5.0), "N", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, 5, PAPER)
 	_map.draw_string(font, c + Vector2(-4.5, -r - 5.0), "N", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, INK)
 
 
