@@ -15,7 +15,7 @@ signal back_to_map
 ## 酒場（仲間の入れ替え）を開く。港町ヴェルナだけ
 signal show_tavern
 
-const CARD_HEIGHT := 166.0
+const CARD_HEIGHT := 136.0
 
 ## どの町の行き先か（world.json の場所のID）。main が置く
 var town := "verna"
@@ -63,7 +63,7 @@ func _ready() -> void:
 	status.pressed.connect(func(): show_status.emit())
 	add_child(status)
 
-	# 見出し: 左に「島の地図へ」、まんなかに町の名前と「行き先を選ぶ」
+	# 見出し: 左に「島の地図へ」、まんなかに町の名前
 	var head := HBoxContainer.new()
 	root.add_child(head)
 	var back := Button.new()
@@ -83,19 +83,6 @@ func _ready() -> void:
 	var pad := Control.new()
 	pad.custom_minimum_size = Vector2(96, 0)
 	head.add_child(pad)
-	var title2 := Label.new()
-	title2.text = "行き先を選ぶ"
-	title2.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title2.add_theme_font_size_override("font_size", 16)
-	root.add_child(title2)
-	var sub := Label.new()
-	sub.text = "閃いた技と伸びた能力は、どのダンジョンにも持ち越す。\n★の少ない所から挑むのがおすすめ。"
-	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	sub.add_theme_font_size_override("font_size", 13)
-	sub.modulate = Color(1, 1, 1, 0.7)
-	root.add_child(sub)
-
 	# 港町ヴェルナには酒場（出撃する3人の入れ替え）
 	if town == "verna":
 		root.add_child(_tavern_button())
@@ -138,7 +125,7 @@ func _ready() -> void:
 			reset_save.emit())
 	bottom.add_child(reset)
 	var version := Label.new()
-	version.text = "自動でセーブ　版 %s" % GameData.build_id
+	version.text = "版 %s" % GameData.build_id
 	version.add_theme_font_size_override("font_size", 11)
 	version.modulate = Color(1, 1, 1, 0.45)
 	version.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -153,22 +140,16 @@ func _tavern_button() -> Button:
 	var button := Button.new()
 	button.custom_minimum_size = Vector2(0, 54)
 	button.mouse_filter = Control.MOUSE_FILTER_PASS
-	var names: Array[String] = []
-	for member_id in RunState.progress.lineup:
-		for d in GameData.data.party:
-			if d.id == member_id:
-				names.append(d.name)
 	var fresh: int = RunState.new_member_count()
-	var line := "酒場「潮風亭」　仲間を入れ替える"
+	button.text = "酒場で仲間を入れ替える"
 	if fresh > 0:
-		line += "（新しい仲間 %d人）" % fresh
-	button.text = "%s\nいまの3人: %s" % [line, "・".join(PackedStringArray(names))]
-	button.add_theme_font_size_override("font_size", 14)
-	if fresh > 0:
+		# 新しい仲間が来たときだけ、色を変えて知らせる
+		button.text += "（新しい仲間 %d人）" % fresh
 		button.add_theme_color_override("font_color", Color(1.0, 0.84, 0.3))
+	button.add_theme_font_size_override("font_size", 15)
 	if RunState.in_dungeon:
 		button.disabled = true
-		button.text = "酒場「潮風亭」（ダンジョンの途中は入れ替えられない）\nいまの3人: %s" % "・".join(PackedStringArray(names))
+		button.text = "酒場（ダンジョンの途中は入れ替えられない）"
 	button.pressed.connect(func(): show_tavern.emit())
 	return button
 
@@ -248,9 +229,15 @@ func _card(g) -> Button:
 	var desc := _label(g.desc, 13, Color(1, 1, 1, 0.85))
 	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(desc)
-	box.add_child(_label("ボス: %s　全%d戦" % [_boss_name(g), g.floors.size()], 13, Color(1.0, 0.62, 0.2)))
-	box.add_child(_label(_record(g), 12, Color(0.6, 0.95, 0.7)))
-	box.add_child(_label(_learn_text(g), 12, Color(1.0, 0.84, 0.3)))
+	var sub_color := Color(1, 1, 1, 0.65)
+	box.add_child(_label("ボス: %s　全%d戦" % [_boss_name(g), g.floors.size()], 13, sub_color))
+	var record := _record(g)
+	if record != "":
+		box.add_child(_label(record, 13, sub_color))
+	box.add_child(_label(_learn_text(g), 13, sub_color))
+	# 札の高さは中身に合わせる（行の数が変わっても文字が札からはみ出さない）
+	box.minimum_size_changed.connect(func():
+		button.custom_minimum_size.y = maxf(CARD_HEIGHT, box.get_combined_minimum_size().y + 20.0))
 	return button
 
 
@@ -290,15 +277,15 @@ func _learn_text(g) -> String:
 		for m in RunState.roster():
 			if m.weapon_family == targets[skill_id] and RunState.progress.learned.get(m.id, []).has(skill_id):
 				learned += 1
-	# 数えるのは、この地だけで閃く剣・拳・銃の技。術の派生技はどの地でも閃くので数に入れない
-	return "★ この地で閃く剣・拳・銃の技: %d / %d 覚えた（術の技はどこでも閃く）" % [learned, targets.size()]
+	# 数えるのは、この地だけで閃く剣・拳・銃の技（術の派生技はどの地でも閃くので数に入れない）
+	return "閃いた剣・拳・銃の技 %d / %d" % [learned, targets.size()]
 
 
 func _record(g) -> String:
 	var clears: int = int(RunState.clears.get(g.id, 0))
 	var tries: int = int(RunState.attempts.get(g.id, 0))
 	if tries == 0:
-		return "まだ挑んでいない"
+		return ""
 	if clears > 0:
-		return "踏破 %d回（挑戦 %d回）。次は敵が強くなっている" % [clears, tries]
+		return "踏破 %d回。次は敵が強くなる" % clears
 	return "挑戦 %d回。いちばん奥は %d / %d 戦目" % [tries, int(RunState.best_floor.get(g.id, 0)), g.floors.size()]

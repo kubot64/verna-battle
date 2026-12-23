@@ -83,8 +83,6 @@ const HIT_STYLES := {
 }
 ## 浮かぶ文字（ダメージの数字など）の上の限り。これより上には「何戦目か」の表示がある
 const FLOAT_TOP := 48.0
-## 成長の文字を出す高さ（体の中心から上へ）
-const BODY_TOP_GAP := 30.0
 ## 見た目の段階ごとの効果の土台の大きさ（0: 通常攻撃 〜 3: 強い技）
 const FX_TIER_BASE := [0.08, 0.3, 0.5, 0.72]
 ## 武器の系統 → 当たり方の型（技が型を決めていないとき、たとえば「攻撃」）
@@ -145,8 +143,6 @@ var _chain_badges: Dictionary = {}
 var _combo_name := ""
 ## 連撃の合計（1回目で始めから数える）
 var _multi_total := 0
-## この戦闘で手に入れた道具（結果の画面で見せる）
-var _item_gains: Array = []
 ## この戦闘のあとで伸びた能力（結果の画面で見せる）
 var _growth_items: Array = []
 
@@ -169,7 +165,7 @@ func start(encounter_id: String, lap: int = 0, context: Dictionary = {}) -> void
 		if floor_no == 1 and int(context.get("clears", 0)) > 0:
 			_log_line("（%d回踏破したので、敵が強くなっている）" % context["clears"])
 		elif floor_no > 1:
-			_log_line("　HPは前の戦闘から持ち越し（少し休んで回復、倒れた仲間は起き上がった）")
+			_log_line("　HPは前の戦闘から持ち越し")
 	elif lap > 0:
 		_log_line("%s が現れた（%d巡目。敵が強くなっている）" % [battle.encounter_name, lap + 1])
 	else:
@@ -220,8 +216,9 @@ func _build_ui() -> void:
 	margin.add_child(root)
 
 	# スマホの縦画面に合わせ、敵を上、味方を下に並べる
+	# 敵と味方の並びは高さを決めておき、技の欄を隠しても図形の位置が動かないようにする
 	var field := VBoxContainer.new()
-	field.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	field.size_flags_vertical = Control.SIZE_FILL
 	root.add_child(field)
 
 	# ダメージの数字が画面の上にはみ出さないよう、敵の上を少し空ける
@@ -231,14 +228,15 @@ func _build_ui() -> void:
 	_enemy_row = _make_row()
 	field.add_child(_enemy_row)
 	var spacer := Control.new()
-	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	spacer.custom_minimum_size = Vector2(0, 24)
+	spacer.custom_minimum_size = Vector2(0, 36)
 	field.add_child(spacer)
 	_party_row = _make_row()
 	field.add_child(_party_row)
 
 	_prompt = Label.new()
 	_prompt.add_theme_font_size_override("font_size", 18)
+	# 空のときも高さを残す（文字が消えても下の欄が上下に動かない）
+	_prompt.custom_minimum_size = Vector2(0, 26)
 	_prompt.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_prompt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	root.add_child(_prompt)
@@ -366,7 +364,7 @@ func _build_ui() -> void:
 	# 上の真ん中に、ダンジョンの何戦目かを出す（●済み ◎いま ○まだ ★ボス）
 	if not _context.is_empty():
 		var progress_label := Label.new()
-		progress_label.text = "%s　%s" % [_context["dungeon_name"], _floor_marks()]
+		progress_label.text = "%s　%s" % [_context["dungeon_name"], _floor_text()]
 		progress_label.add_theme_font_size_override("font_size", 13)
 		progress_label.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
 		progress_label.offset_left = -130
@@ -407,8 +405,8 @@ func _add_button(text: String, on_pressed: Callable, font_size: int = 18, enable
 	_command_scroll.visible = true
 	var button := Button.new()
 	button.text = text
-	# 指で押しやすい大きさにする（高さ48以上）
-	button.custom_minimum_size = BUTTON_MIN_SIZE
+	# 1つだけのボタン（次へ など）は、技の欄の幅いっぱいにする
+	button.custom_minimum_size = Vector2(SKILL_BUTTON_SIZE.x * 2.0 + 8.0, BUTTON_MIN_SIZE.y)
 	# 押せるまま、なぞりは技の欄のスクロールまで届かせる（なぞり始めると押したことにはならない）
 	button.mouse_filter = Control.MOUSE_FILTER_PASS
 	button.add_theme_font_size_override("font_size", font_size)
@@ -606,12 +604,12 @@ func _pop_damage(view, amount: int, intensity: float, linked: bool, big: bool, h
 	label.reset_size()
 	label.pivot_offset = label.size / 2.0
 	var rise := 14.0 if top_row else 44.0
-	var offset := Vector2(randf_range(-10, 10), 4.0 if top_row else -24.0)
+	var offset := Vector2(randf_range(-10, 10), -6.0 if top_row else -24.0)
 	if linked:
 		# 共鳴の数字は少しずつずらして積み上げる（上の列は横に、下の列は上に）
 		var n := _combo_hits - 1
 		if top_row:
-			offset = Vector2(26.0 * ((n % 3) - 1), 4.0)
+			offset = Vector2(26.0 * ((n % 3) - 1), -6.0)
 		else:
 			offset = Vector2(18.0 * (1 if _combo_hits % 2 == 0 else -1), -24.0 - 14.0 * n)
 	if hit_total > 1:
@@ -981,18 +979,13 @@ func _pop_growth(view, text: String, delay: float) -> void:
 
 ## 結果の画面に出す、この戦闘で伸びた能力と今の値
 func _growth_summary() -> String:
-	var item_lines: Array[String] = []
-	for g in _item_gains:
-		item_lines.append("%s を%dつ手に入れた（持っているのは%dつ）" % [g["item_name"], g["amount"], g["total"]])
-	var text := _growth_text()
-	if item_lines.is_empty():
-		return text
-	return text + "\n" + "\n".join(PackedStringArray(item_lines))
+	# 手に入れた道具は記録に出るので、ここでは伸びた能力だけ
+	return _growth_text()
 
 
 func _growth_text() -> String:
 	if _growth_items.is_empty():
-		return "今回は能力が伸びなかった"
+		return ""
 	var lines: Array[String] = ["[color=#%s]この戦闘で伸びた能力[/color]" % GROWTH_COLOR.to_html(false)]
 	for m in battle.party:
 		var parts: Array[String] = []
@@ -1113,7 +1106,7 @@ func _show_member_menu() -> void:
 	_accepting_input = true
 	_set_active(member.uid)
 	_show_targets()
-	_prompt.text = "%s の技を選んでください" % member.name
+	_prompt.text = "%sの技を選ぶ" % member.name
 	_refresh_info()
 	_clear_buttons()
 
@@ -1128,13 +1121,13 @@ func _show_member_menu() -> void:
 	#   3段目から その味方の技を、覚えた順に（新しく閃いた技は後ろに足すので、前の技の位置は動かない）
 	var can_repeat: bool = _commands.is_empty() and not _last_commands.is_empty()
 	# 押せないときは、なぜ押せないかを下の段に出す
-	var repeat_sub := "全員まとめて決める"
+	var repeat_sub := ""
 	if _last_commands.is_empty():
 		repeat_sub = "2ターン目から使える"
 	elif not _commands.is_empty():
 		repeat_sub = "1人目を選ぶときだけ"
 	_add_menu_button("前回と同じ", repeat_sub, _repeat_last, can_repeat, TOOL_BUTTON_SIZE, INFO_COLOR if can_repeat else null)
-	_add_menu_button("戻る", "ひとつ前の味方へ", _back, not _commands.is_empty(), TOOL_BUTTON_SIZE)
+	_add_menu_button("戻る", "", _back, not _commands.is_empty(), TOOL_BUTTON_SIZE)
 
 	var item_ids: Array = data.items.keys()
 	_add_skill_button(member, "attack", last_choice)
@@ -1225,7 +1218,7 @@ func _add_item_button(item_id: String, last_choice: String) -> void:
 	var count: int = battle.progress.item_count(item_id)
 	var accent: Variant = AWAKEN_COLOR if item_id == last_choice else null
 	var member = battle.party[_member_index]
-	_add_menu_button("%s ×%d" % [item.name, count], "回復 約%d　道具" % (item.heal + roundi(item.heal_ratio * member.max_hp)),
+	_add_menu_button("%s ×%d" % [item.name, count], "回復 約%d" % (item.heal + roundi(item.heal_ratio * member.max_hp)),
 		_on_item_chosen.bind(item_id), count > 0, SKILL_BUTTON_SIZE, accent)
 
 
@@ -1272,7 +1265,8 @@ func _add_menu_button(title: String, sub: String, on_pressed: Callable, enabled:
 	bottom.add_theme_font_size_override("font_size", 11)
 	bottom.modulate = Color(1, 1, 1, 0.7)
 	bottom.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	box.add_child(bottom)
+	if sub != "":
+		box.add_child(bottom)
 	if not enabled:
 		box.modulate = Color(1, 1, 1, 0.45)
 	_command_box.add_child(button)
@@ -1395,18 +1389,10 @@ func _refresh_info() -> void:
 		target_name += "（結晶の守りでダメージが大きく減る）"
 	if target != null and _element_note(target) != "":
 		target_name += "　[color=#%s]%s[/color]" % [AWAKEN_COLOR.to_html(false), _element_note(target)]
-	if battle.alive(battle.enemies).size() > 1:
-		lines.append("%sの狙い: [b]%s[/b]（敵を押すと変わる）" % [member.name, target_name])
-	else:
-		lines.append("%sの狙い: [b]%s[/b]" % [member.name, target_name])
-	lines.append("気力 [color=#%s]%d / %d[/color]　縁取りは前のターンに選んだ技" % [
-		INFO_COLOR.to_html(false), member.ki, member.max_ki])
-	var any_awaken := false
-	for skill_id in member.skills:
-		if _can_awaken_from(member, skill_id):
-			any_awaken = true
-	if any_awaken:
-		lines.append("[color=#%s]★ の技は、使い続けると新しい技を閃くことがある[/color]" % AWAKEN_COLOR.to_html(false))
+	# 狙いの変え方は、最初のターンだけ添える
+	var hint := "（敵を押すと変わる）" if battle.alive(battle.enemies).size() > 1 and battle.turn == 0 else ""
+	lines.append("狙い: [b]%s[/b]%s" % [target_name, hint])
+	lines.append("気力 [color=#%s]%d / %d[/color]" % [INFO_COLOR.to_html(false), member.ki, member.max_ki])
 	_set_info("\n".join(PackedStringArray(lines)))
 
 
@@ -1894,7 +1880,6 @@ func _show_event(ev: Dictionary) -> void:
 			Sfx.play("heal")
 			_log_line("[color=#%s]　%s の HP が %d 回復した[/color]" % [HEAL_COLOR.to_html(false), ev["target_name"], ev["amount"]])
 		"item_gain":
-			_item_gains.append(ev)
 			_log_line("%s を%dつ手に入れた（持っているのは%dつ）" % [ev["item_name"], ev["amount"], ev["total"]])
 		"growth":
 			_growth_items = ev["items"]
@@ -1930,40 +1915,32 @@ func _show_result() -> void:
 		return
 	var floors: int = int(_context["floors"])
 	var floor_no: int = int(_context["floor"]) + 1
-	var head: String
+	var head := ""
 	if won and _context.get("boss", false):
 		_prompt.text = "%s を踏破した！" % _context["dungeon_name"]
-		head = "[color=#%s]踏破！ %d回目の挑戦で、%d戦を勝ち抜いた[/color]" % [AWAKEN_COLOR.to_html(false), _context["attempt"], floors]
-		_add_menu_button("行き先を選ぶ", "ほかのダンジョンへ", func(): battle_finished.emit(won, "select"), true, SKILL_BUTTON_SIZE, AWAKEN_COLOR)
+		_add_menu_button("行き先を選ぶ", "", func(): battle_finished.emit(won, "select"), true, SKILL_BUTTON_SIZE, AWAKEN_COLOR)
 		_add_menu_button("もう一度挑む", "敵が強くなる", func(): battle_finished.emit(won, "again"), true, SKILL_BUTTON_SIZE)
 	elif won:
-		head = "%d / %d 戦目を突破。HPは持ち越して次へ進む" % [floor_no, floors]
 		var label := "次へ（%d / %d 戦目）" % [floor_no + 1, floors]
 		if floor_no + 1 == floors:
-			label = "ボスに挑む（%d / %d 戦目）" % [floors, floors]
+			label = "ボスに挑む"
 		_add_button(label, func(): battle_finished.emit(won, "next"))
 	else:
 		_prompt.text = "%d戦目で力尽きた" % floor_no
-		head = "覚えた技と伸びた能力は残る。HPと傷薬は戻る"
+		head = "覚えた技と伸びた能力は残る"
 		_add_menu_button("もう一度挑む", "1戦目から", func(): battle_finished.emit(won, "again"), true, SKILL_BUTTON_SIZE, INFO_COLOR)
-		_add_menu_button("行き先を選ぶ", "ほかのダンジョンへ", func(): battle_finished.emit(won, "select"), true, SKILL_BUTTON_SIZE)
-	_set_info(head + "\n" + _growth_summary())
+		_add_menu_button("行き先を選ぶ", "", func(): battle_finished.emit(won, "select"), true, SKILL_BUTTON_SIZE)
+	var summary := _growth_summary()
+	_set_info("\n".join(PackedStringArray([head, summary].filter(func(t): return t != ""))))
 
 
-## ダンジョンの進み具合の印。済んだ戦闘は●、いまの戦闘は◎、まだの戦闘は○、ボスは★
-func _floor_marks() -> String:
-	var marks: Array[String] = []
+## 上に出す、ダンジョンの何戦目か（最後はボス戦）
+func _floor_text() -> String:
 	var floors: int = int(_context["floors"])
-	for i in floors:
-		if i == floors - 1:
-			marks.append("★")
-		elif i < int(_context["floor"]):
-			marks.append("●")
-		elif i == int(_context["floor"]):
-			marks.append("◎")
-		else:
-			marks.append("○")
-	return " ".join(PackedStringArray(marks)) + "　%d / %d 戦目" % [int(_context["floor"]) + 1, floors]
+	var floor_no: int = int(_context["floor"]) + 1
+	if floor_no == floors:
+		return "ボス戦"
+	return "%d / %d 戦目" % [floor_no, floors]
 
 
 ## 共鳴の呼び名。属性の術が加わっていれば「火の共鳴」「水と火の共鳴」

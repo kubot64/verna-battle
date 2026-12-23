@@ -17,7 +17,6 @@ var _pick := ""
 var _list: VBoxContainer
 var _note: Label
 var _done: Button
-var _back: Button
 
 
 func _ready() -> void:
@@ -37,24 +36,15 @@ func _ready() -> void:
 	outer.add_theme_constant_override("separation", 8)
 	add_child(outer)
 
-	var head := HBoxContainer.new()
-	outer.add_child(head)
-	_back = Button.new()
-	_back.text = "◀ 戻る"
-	_back.custom_minimum_size = Vector2(90, 42)
-	_back.add_theme_font_size_override("font_size", 15)
-	_back.pressed.connect(_close)
-	head.add_child(_back)
+	# 見出し。出るのは下の「この3人で出かける」だけにする（同じ働きのボタンを2つ置かない）
 	var title := Label.new()
 	title.text = "酒場「潮風亭」"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title.add_theme_font_size_override("font_size", 21)
 	title.add_theme_color_override("font_color", PAPER)
-	head.add_child(title)
-	var pad := Control.new()
-	pad.custom_minimum_size = Vector2(90, 0)
-	head.add_child(pad)
+	title.custom_minimum_size = Vector2(0, 42)
+	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	outer.add_child(title)
 
 	_note = Label.new()
 	_note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -109,7 +99,6 @@ func _rebuild() -> void:
 	var ready := _lineup.size() == 3
 	_done.text = "この3人で出かける" if ready else "出撃する仲間をあと%d人選ぶ" % (3 - _lineup.size())
 	_done.disabled = not ready
-	_back.disabled = not ready
 	if _pick != "":
 		var pick_name := ""
 		for d in roster:
@@ -118,7 +107,7 @@ func _rebuild() -> void:
 		_note.text = "%s と入れ替える、出撃の仲間を押す（もう一度押すとやめる）" % pick_name
 		_note.add_theme_color_override("font_color", Color(1.0, 0.85, 0.45))
 	else:
-		_note.text = "札を押すと、出撃と控えを入れ替える。戦闘に出た仲間だけが育つ。"
+		_note.text = "押すと出撃と控えを入れ替える。戦闘に出た仲間だけが育つ"
 		_note.add_theme_color_override("font_color", Color(1, 1, 1, 0.7))
 
 
@@ -196,7 +185,9 @@ func _card(d, in_lineup: bool) -> Button:
 	stats.add_theme_color_override("font_color", Color(1, 1, 1, 0.75))
 	col.add_child(stats)
 	var tag := Label.new()
-	tag.text = "出撃" if in_lineup else ("選んだ" if d.id == _pick else "控え")
+	# 出撃か控えかは見出しで分かるので、札には入れ替えのために選んだときだけ出す
+	tag.text = "選んだ" if d.id == _pick else ""
+	tag.custom_minimum_size = Vector2(44, 0)
 	tag.add_theme_font_size_override("font_size", 13)
 	tag.add_theme_color_override("font_color", ACCENT if in_lineup else Color(1, 1, 1, 0.5))
 	tag.size_flags_vertical = Control.SIZE_SHRINK_CENTER

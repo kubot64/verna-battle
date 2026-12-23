@@ -168,7 +168,7 @@ func _member_panel(m) -> PanelContainer:
 		# 長い説明は折り返して、札の幅を画面の幅におさめる
 		d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		row.add_child(d)
-		row.add_child(_label("熟練 %d" % progress.get_mastery(m.id, skill_id), 12, Color(1.0, 0.84, 0.3)))
+		row.add_child(_label("熟練 %d" % progress.get_mastery(m.id, skill_id), 12, Color(1, 1, 1, 0.7)))
 	return panel
 
 
