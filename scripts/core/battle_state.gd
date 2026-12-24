@@ -78,8 +78,8 @@ var _spell_power: Dictionary = {}
 ## 火の嵐を当てている最中か（火と風の、敵が弱いほうの属性で当たる）
 var _storming := false
 const STORM_PAIR := {"fire": "wind", "wind": "fire"}
-## 共鳴を先に判定した味方（uid -> つながったか）。_pull_resonance_partner が置く
-var _preroll: Dictionary = {}
+## このターンに済ませた共鳴の判定（"前の人のuid>次の人のuid" -> つながったか）。_roll_link が置く
+var _rolls: Dictionary = {}
 
 ## 連戦を通して残る味方の成長（覚えた技と熟練）
 var progress: PartyProgress
@@ -295,11 +295,20 @@ func resolve_turn(party_commands: Array) -> Array:
 			order.append(e)
 	if outcome != Outcome.ONGOING:
 		order.clear()
-	_preroll.clear()
+	_rolls.clear()
+	var pulled := false
 	while not order.is_empty():
 		var actor = order.pop_front()
 		if not commands.has(actor.uid):
 			continue
+		# 味方の番が来たら、つながる順の1人目を先に動かす（引き寄せられて動く味方は、もう順番が決まっている）
+		if actor.side == Battler.SIDE_PARTY and not pulled:
+			var opener = _pick_opener(actor, order, commands)
+			if opener != actor:
+				order.erase(opener)
+				order.push_front(actor)
+				actor = opener
+		pulled = false
 		for cmd in commands[actor.uid]:
 			if not actor.is_alive():
 				break
@@ -310,7 +319,7 @@ func resolve_turn(party_commands: Array) -> Array:
 		if outcome != Outcome.ONGOING:
 			break
 		if actor.side == Battler.SIDE_PARTY:
-			_pull_resonance_partner(order, commands)
+			pulled = _pull_resonance_partner(order, commands)
 
 	if outcome != Outcome.ONGOING:
 		events.append({"type": "battle_end", "outcome": "win" if outcome == Outcome.WIN else "lose"})
@@ -889,47 +898,130 @@ func hits_taken_by(member) -> int:
 	return int(_hits_taken.get(member.uid, 0))
 
 
+## この味方のコマンドが共鳴に加われる形なら {"unit", "skill", "target"} を、加われなければ {} を返す。
+## 気力不足（通常攻撃に替わる）、道具、回復、全体の技、守り、狙った敵がもういないときは加われない
+func _link_entry(unit, commands: Dictionary) -> Dictionary:
+	if unit.side != Battler.SIDE_PARTY or not unit.is_alive() or not commands.has(unit.uid):
+		return {}
+	var cmd: Dictionary = commands[unit.uid][0]
+	if cmd.has("item"):
+		return {}
+	var skill = _data.skills.get(cmd.get("skill", ""))
+	if skill == null or skill.target != "single" or skill.chain == "none" or unit.ki < skill.cost:
+		return {}
+	var target = cmd.get("target")
+	if target == null or not target.is_alive() or target.side == Battler.SIDE_PARTY:
+		return {}
+	# 木箱に隠れた敵を狙った技は、その木箱に当たる
+	var cover = _cover_of(target)
+	return {"unit": unit, "skill": skill, "target": cover if cover != null else target}
+
+
+## a のすぐあとに b がつながる型で、このターンにまだ判定に外れていないか
+func _may_link(a: Dictionary, b: Dictionary) -> bool:
+	return a["target"] == b["target"] and Resonance.OPENS.has(a["skill"].chain) and Resonance.FOLLOWS.has(b["skill"].chain) \
+		and _rolls.get(a["unit"].uid + ">" + b["unit"].uid, true)
+
+
+## first から始めて pool の味方をつなげる並べ方のうち、いちばん長いもの（同じ長さなら pool で先の者を優先）
+func _longest_line(first: Dictionary, pool: Array) -> Array:
+	var best: Array = [first]
+	for next in pool:
+		if next == first or not _may_link(first, next):
+			continue
+		var line: Array = [first] + _longest_line(next, pool.filter(func(x): return x != first and x != next))
+		if line.size() > best.size():
+			best = line
+	return best
+
+
+## 2人の技がつながるかの判定。同じ2人の判定は1ターンに1回だけで、結果を覚えておく
+func _roll_link(from_uid: String, from_def: String, unit) -> bool:
+	var key: String = from_uid + ">" + unit.uid
+	if not _rolls.has(key):
+		var breath: int = progress.get_breath(from_def, unit.def_id)
+		_rolls[key] = _rng.randf() < Resonance.rate(breath, _data.rules) or practice
+	return _rolls[key]
+
+
+## つながる順に技を出す。actor の番が来たとき、同じ敵を狙うまだ動いていない味方とつながる並べ方があれば、
+## その1人目を先に動かす（いちばん速い人の番に、つながる順でまとめて動く）。
+## 3人つながる並べ方を優先し、同じ人数なら素早さの順に近いものを選ぶ。
+## 1人目と2人目の判定はここで済ませ、外れたら次の並べ方を試す。どれも外れたら素早さの順のまま動く。
+## 1人目になる味方を返す（並べ替えが要らなければ actor のまま）。
+func _pick_opener(actor, order: Array, commands: Dictionary):
+	var me := _link_entry(actor, commands)
+	if me.is_empty():
+		return actor
+	var pool: Array = [me]
+	var elements := {}
+	for unit in order:
+		var entry := _link_entry(unit, commands)
+		if not entry.is_empty() and entry["target"] == me["target"]:
+			pool.append(entry)
+	# 火の嵐になる組は、順番に関係なく必ず起きるので並べ替えない
+	if storm_on:
+		for unit in [actor] + order:
+			var entry := _link_entry(unit, commands)
+			if not entry.is_empty():
+				elements[entry["skill"].element] = true
+		if elements.has("fire") and elements.has("wind"):
+			return actor
+	while true:
+		var best: Array = []
+		for first in pool:
+			var others: Array = pool.filter(func(x): return x != first)
+			var line := _longest_line(first, others)
+			if line.size() == 2 and first != me and _may_link(first, me):
+				line = [first, me]
+			if line.size() >= 2 and line.has(me) and line.size() > best.size():
+				best = line
+		if best.is_empty() or best[0] == me:
+			return actor
+		var opener = best[0]["unit"]
+		if _roll_link(opener.uid, opener.def_id, best[1]["unit"]):
+			return opener
+	return actor
+
+
 ## 共鳴が続けざまの連続攻撃になるよう、つながる味方を前へ引き寄せる。
 ## まだ動いていない味方のうち、同じ敵を狙い、技の型がつながる者がいれば、ここで共鳴の判定をする。
+## 何人もいれば、いちばん長くつながる者を選ぶ（同じなら素早さの順）。
 ## つながったら、間にいる敵より先に、すぐ続けて行動させる（素早さの順を飛ばして畳みかける）。
-## 判定の結果は _preroll に置き、その味方が動くときの _update_chain がそれを使う（二度判定しない）。
-func _pull_resonance_partner(order: Array, commands: Dictionary) -> void:
+## 引き寄せたら true を返す。判定の結果は _rolls に残り、その味方が動くときの _update_chain も同じ結果を使う。
+func _pull_resonance_partner(order: Array, commands: Dictionary) -> bool:
 	if _chain.count <= 0:
-		return
-	var storm_at := -1
-	for i in order.size():
-		var cand = order[i]
-		if cand.side != Battler.SIDE_PARTY or not cand.is_alive() or not commands.has(cand.uid):
+		return false
+	var storm_mate = null
+	var pool: Array = []
+	for unit in order:
+		var entry := _link_entry(unit, commands)
+		if entry.is_empty():
 			continue
-		if _preroll.has(cand.uid):
-			continue
-		var cmd: Dictionary = commands[cand.uid][0]
-		if cmd.has("item"):
-			continue
-		var skill = _data.skills.get(cmd.get("skill", ""))
-		if skill == null or skill.target != "single":
-			continue
-		if cand.ki < skill.cost:
-			skill = _data.skills.get("attack")
-		if _makes_storm(skill):
+		if _makes_storm(entry["skill"]):
 			# 火の嵐は締めなので、先につながる味方がいればそちらを先に動かす
-			if storm_at < 0:
-				storm_at = i
+			if storm_mate == null:
+				storm_mate = unit
 			continue
-		var target = cmd.get("target")
-		if target == null or not target.is_alive() or target.uid != _chain.target_uid:
+		if entry["target"].uid == _chain.target_uid:
+			pool.append(entry)
+	var best: Array = []
+	for entry in pool:
+		if not Resonance.can_link(_chain, entry["unit"], entry["skill"], entry["target"]) \
+				or not _rolls.get(_chain.actor_uids[-1] + ">" + entry["unit"].uid, true):
 			continue
-		if not Resonance.can_link(_chain, cand, skill, target):
-			continue
-		var breath: int = progress.get_breath(_chain.last_def_id, cand.def_id)
-		var linked: bool = _rng.randf() < Resonance.rate(breath, _data.rules) or practice
-		_preroll[cand.uid] = linked
-		if linked:
-			order.remove_at(i)
-			order.push_front(cand)
-		return
-	if storm_at >= 0:
-		order.push_front(order.pop_at(storm_at))
+		var line := _longest_line(entry, pool.filter(func(x): return x != entry))
+		if line.size() > best.size():
+			best = line
+	if not best.is_empty() and _roll_link(_chain.actor_uids[-1], _chain.last_def_id, best[0]["unit"]):
+		order.erase(best[0]["unit"])
+		order.push_front(best[0]["unit"])
+		return true
+	if best.is_empty() and storm_mate != null:
+		order.erase(storm_mate)
+		order.push_front(storm_mate)
+		return true
+	return false
 
 
 ## 共鳴の判定。この行動が直前の味方の技につながったら true を返す
@@ -945,12 +1037,8 @@ func _update_chain(actor, skill, target, events: Array) -> bool:
 	if skill.chain == "none":
 		# 通常攻撃は共鳴に加わらない。間に入っても、技どうしのつながりは切らない
 		return false
-	var rolled = _preroll.get(actor.uid)
-	_preroll.erase(actor.uid)
 	if Resonance.can_link(_chain, actor, skill, target):
-		var breath: int = progress.get_breath(_chain.last_def_id, actor.def_id)
-		var linked: bool = rolled if rolled != null else _rng.randf() < Resonance.rate(breath, _data.rules) or practice
-		if linked:
+		if _roll_link(_chain.actor_uids[-1], _chain.last_def_id, actor):
 			_add_link(actor, skill, target.uid, events)
 			return true
 
