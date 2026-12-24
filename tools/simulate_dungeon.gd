@@ -19,6 +19,8 @@ const DungeonRun = preload("res://scripts/core/dungeon_run.gd")
 var data
 var rng := RandomNumberGenerator.new()
 var max_turns := 100
+## ダンジョンのID -> [ターンの数, 共鳴の数（つながりの数）, 3人までつながった数]
+var links: Dictionary = {}
 var lineup_verna: Array = ["courier", "brawler", "gunner"]
 var lineup_dorum: Array = ["courier", "brawler", "gunner"]
 
@@ -56,12 +58,26 @@ func _attempt(dungeon, progress, clears: int) -> int:
 		battle.dungeon_id = dungeon.id
 		battle.setup(run.current_encounter(), run.level, true, run.rest_heal(data.rules))
 		while battle.outcome == BattleState.Outcome.ONGOING and battle.turn < max_turns:
-			battle.resolve_turn(battle.auto_party_commands())
+			_count_links(dungeon.id, battle.resolve_turn(battle.auto_party_commands()))
 		if battle.outcome != BattleState.Outcome.WIN:
 			return run.floor_index
 		if run.advance():
 			return -1
 	return 0
+
+
+func _count_links(dungeon_id: String, events: Array) -> void:
+	if not links.has(dungeon_id):
+		links[dungeon_id] = [0, 0, 0]
+	links[dungeon_id][0] += 1
+	for ev in events:
+		if ev["type"] == "resonance":
+			links[dungeon_id][1 if int(ev["count"]) == 2 else 2] += 1
+
+
+func _link_text(dungeon_id: String) -> String:
+	var n: Array = links.get(dungeon_id, [0, 0, 0])
+	return "　共鳴: 10ターンに %.1f 回（うち3人 %.1f 回）" % [10.0 * n[1] / maxi(n[0], 1), 10.0 * n[2] / maxi(n[0], 1)]
 
 
 func _find(dungeon_id: String):
@@ -99,6 +115,7 @@ func _single(players: int, tries: int, dungeon_id: String) -> void:
 	for i in floors:
 		fell_text.append("%d戦目 %.1f%%" % [i + 1, 100.0 * fell_at[i] / players])
 	print("1回目に力尽きた所: " + "、".join(PackedStringArray(fell_text)))
+	print(_link_text(dungeon.id))
 
 
 func _campaign(players: int, tries: int) -> void:
@@ -159,3 +176,4 @@ func _campaign(players: int, tries: int) -> void:
 			g.name, g.stars, 100.0 * first_try[g.id] / players, tries, 100.0 * reached / players,
 			float(learned_sum[g.id]) / players, total.size()])
 		print("　1回目に力尽きた所: " + "、".join(PackedStringArray(range(g.floors.size()).map(func(i): return "%d戦目 %.0f%%" % [i + 1, 100.0 * fell[g.id][i] / players]))))
+		print(_link_text(g.id))

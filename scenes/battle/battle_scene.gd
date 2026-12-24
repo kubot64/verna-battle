@@ -1432,7 +1432,7 @@ func _add_skill_button(member, skill_id: String, last_choice: String) -> void:
 		sub = "%s威力%d　気力%d　全体" % [_element_prefix(skill), skill.power, skill.cost]
 	elif skill_id == "attack":
 		# 攻撃は気力を使わず、ためる
-		sub = "威力%d　気力+%d　%s" % [skill.power, int(GameData.data.rules.get("ki_gain_on_attack", 1)), CHAIN_SHORT.get(skill.chain, "")]
+		sub = "威力%d　気力+%d" % [skill.power, int(GameData.data.rules.get("ki_gain_on_attack", 1))]
 	else:
 		sub = "%s威力%d　気力%d　%s" % [_element_prefix(skill), skill.power, skill.cost, CHAIN_SHORT.get(skill.chain, "")]
 	var storm := _completes_storm(skill)

@@ -942,6 +942,9 @@ func _update_chain(actor, skill, target, events: Array) -> bool:
 	if target == null:
 		_chain.reset()
 		return false
+	if skill.chain == "none":
+		# 通常攻撃は共鳴に加わらない。間に入っても、技どうしのつながりは切らない
+		return false
 	var rolled = _preroll.get(actor.uid)
 	_preroll.erase(actor.uid)
 	if Resonance.can_link(_chain, actor, skill, target):
