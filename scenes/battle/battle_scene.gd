@@ -174,8 +174,8 @@ var _growth_items: Array = []
 ## 空なら、ダンジョンの外の1戦として満タンのHPで始める
 func start(encounter_id: String, lap: int = 0, context: Dictionary = {}) -> void:
 	_context = context
-	if context.get("trial", false):
-		_start_trial()
+	if context.has("trial"):
+		_start_trial(str(context["trial"]))
 		return
 	battle = BattleState.new(GameData.data, RunState.rng, RunState.progress)
 	battle.dungeon_id = str(context.get("dungeon_id", ""))
@@ -196,6 +196,17 @@ func start(encounter_id: String, lap: int = 0, context: Dictionary = {}) -> void
 		_log_line("%s が現れた（%d巡目。敵が強くなっている）" % [battle.encounter_name, lap + 1])
 	else:
 		_log_line("%s が現れた" % battle.encounter_name)
+	_log_foes()
+	match str(battle.hazard.get("kind", "")):
+		"rockfall":
+			_log_line("[color=#%s]▲ 天井が崩れやすい。天井が揺れたら、次のターンに落盤が全員に来る[/color]" % WARN_COLOR.to_html(false))
+		"blizzard":
+			_log_line("[color=#%s]▲ ときどき吹雪く。吹雪のターンは気力がたまらない[/color]" % WARN_COLOR.to_html(false))
+	_begin_command_input()
+
+
+## 出てきた敵の狙い方と仕掛けを、記録に書く
+func _log_foes() -> void:
 	var seen: Dictionary = {}
 	for e in battle.enemies:
 		if seen.has(e.def_id):
@@ -214,22 +225,18 @@ func start(encounter_id: String, lap: int = 0, context: Dictionary = {}) -> void
 			_log_line("[color=#%s]　%s は地中に潜ることがある。潜ったターンは攻撃が当たらず、出てきた直後は無防備[/color]" % [WARN_COLOR.to_html(false), def.name])
 		if e.gimmick.has("shield"):
 			_log_line("[color=#%s]　%s は光る結晶に守られている。結晶を全部壊すと守りが崩れる[/color]" % [WARN_COLOR.to_html(false), def.name])
-	match str(battle.hazard.get("kind", "")):
-		"rockfall":
-			_log_line("[color=#%s]▲ 天井が崩れやすい。天井が揺れたら、次のターンに落盤が全員に来る[/color]" % WARN_COLOR.to_html(false))
-		"blizzard":
-			_log_line("[color=#%s]▲ ときどき吹雪く。吹雪のターンは気力がたまらない[/color]" % WARN_COLOR.to_html(false))
-	_begin_command_input()
 
 
 ## お試し戦。乱数も成長も使い捨てで、RunState（進み具合とセーブ）には触らない
-func _start_trial() -> void:
+func _start_trial(kind: String) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.randomize()
-	battle = BattleState.new(GameData.data, rng, Trial.make_progress())
-	Trial.prepare(battle, GameData.data)
+	battle = BattleState.new(GameData.data, rng, Trial.make_progress(kind))
+	Trial.prepare(battle, GameData.data, kind)
 	_build_ui()
 	_log_line("%s が現れた" % battle.encounter_name)
+	if kind == "boss":
+		_log_foes()
 	_begin_command_input()
 
 
@@ -403,7 +410,7 @@ func _build_ui() -> void:
 	# 上の真ん中に、ダンジョンの何戦目かを出す（●済み ◎いま ○まだ ★ボス）
 	if not _context.is_empty():
 		var progress_label := Label.new()
-		progress_label.text = Trial.NAME if battle.practice else "%s　%s" % [_context["dungeon_name"], _floor_text()]
+		progress_label.text = "%s　%s" % [Trial.NAME, Trial.TITLES.get(_context["trial"], "")] if battle.practice else "%s　%s" % [_context["dungeon_name"], _floor_text()]
 		progress_label.add_theme_font_size_override("font_size", 13)
 		progress_label.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
 		progress_label.offset_left = -130
@@ -2270,7 +2277,7 @@ func _show_result() -> void:
 		return
 	if battle.practice:
 		_set_info("")
-		_add_menu_button("もう一度", "", func(): battle_finished.emit(won, "again"), true, SKILL_BUTTON_SIZE, STORM_COLOR)
+		_add_menu_button("もう一度", "", func(): battle_finished.emit(won, "again"), true, SKILL_BUTTON_SIZE, STORM_COLOR if battle.storm_on else INFO_COLOR)
 		_add_menu_button("島の地図へ", "", func(): battle_finished.emit(won, "quit"), true, SKILL_BUTTON_SIZE)
 		return
 	var floors: int = int(_context["floors"])

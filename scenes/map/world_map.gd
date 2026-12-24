@@ -10,8 +10,8 @@ extends Control
 
 signal enter_town(place_id: String)
 signal show_status
-## お試し戦「火の嵐」を始める
-signal start_trial
+## お試し戦を始める（kind は trial.gd の "boss" か "storm"）
+signal start_trial(kind: String)
 
 const SEA := Color(0.09, 0.17, 0.27)
 const OPEN_COLOR := Color(0.4, 0.95, 1.0)
@@ -199,15 +199,14 @@ func _ready() -> void:
 
 	# ステータスの左: お試し戦（進み具合に関係なく、いつでも始められる）
 	var trial := Button.new()
-	trial.text = "火の嵐を試す"
+	trial.text = "お試し戦"
 	trial.add_theme_font_size_override("font_size", 14)
-	trial.add_theme_color_override("font_color", Color(1.0, 0.7, 0.4))
 	trial.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	trial.offset_left = -218
+	trial.offset_left = -196
 	trial.offset_right = -110
 	trial.offset_top = 4
 	trial.offset_bottom = 40
-	trial.pressed.connect(func(): start_trial.emit())
+	trial.pressed.connect(_open_trials)
 	add_child(trial)
 
 	if _cloud_tex == null:
@@ -220,6 +219,75 @@ func _ready() -> void:
 	# 初めは入れる町（ヴェルナ）を選び、そこを画面のまんなかに
 	_select(_piece_place)
 	_center_on.call_deferred(_selected)
+
+
+## お試し戦を選ぶ小さな窓。まわりを押しても閉じる
+func _open_trials() -> void:
+	var shade := ColorRect.new()
+	shade.color = Color(0, 0, 0, 0.6)
+	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	shade.gui_input.connect(func(ev):
+		if ev is InputEventMouseButton and ev.pressed:
+			shade.queue_free())
+	add_child(shade)
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	shade.add_child(center)
+	var panel := PanelContainer.new()
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.13, 0.13, 0.16)
+	style.set_corner_radius_all(10)
+	style.set_content_margin_all(16)
+	panel.add_theme_stylebox_override("panel", style)
+	center.add_child(panel)
+	var box := VBoxContainer.new()
+	box.custom_minimum_size = Vector2(260, 0)
+	box.add_theme_constant_override("separation", 10)
+	panel.add_child(box)
+	var head := Label.new()
+	head.text = "お試し戦"
+	head.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	head.add_theme_font_size_override("font_size", 18)
+	box.add_child(head)
+	box.add_child(_trial_button("黒帆の頭目", "いつも同じ強さの3人", "boss", true))
+	box.add_child(_trial_button("火の嵐", "火の術と風の術", "storm", false))
+	var close := Button.new()
+	close.text = "閉じる"
+	close.flat = true
+	close.custom_minimum_size = Vector2(0, 44)
+	close.add_theme_font_size_override("font_size", 14)
+	close.pressed.connect(func(): shade.queue_free())
+	box.add_child(close)
+
+
+## 上に名前、下に小さく中身を書いたボタン。main なら縁取りする
+func _trial_button(title: String, sub: String, kind: String, main: bool) -> Button:
+	var button := Button.new()
+	button.custom_minimum_size = Vector2(0, 64)
+	button.pressed.connect(func(): start_trial.emit(kind))
+	if main:
+		var style := StyleBoxFlat.new()
+		style.bg_color = Color(0.2, 0.26, 0.3)
+		style.set_corner_radius_all(4)
+		style.set_border_width_all(2)
+		style.border_color = OPEN_COLOR
+		button.add_theme_stylebox_override("normal", style)
+	var box := VBoxContainer.new()
+	box.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	box.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.add_theme_constant_override("separation", 0)
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	button.add_child(box)
+	for spec in [[title, 18, 1.0], [sub, 12, 0.7]]:
+		var l := Label.new()
+		l.text = spec[0]
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		l.add_theme_font_size_override("font_size", spec[1])
+		l.modulate.a = spec[2]
+		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		box.add_child(l)
+	return button
 
 
 func _load_world() -> Dictionary:

@@ -32,9 +32,9 @@ func _ready() -> void:
 	if _url_has("credits"):
 		_show_credits()
 		return
-	# お試し戦をすぐ始める: Web版のアドレスに ?trial を付ける
+	# お試し戦をすぐ始める: Web版のアドレスに ?trial（火の嵐）か ?trial=boss（黒帆の頭目）を付ける
 	if _url_has("trial"):
-		_start_trial()
+		_start_trial("boss" if _url_has("trial=boss") else "storm")
 		return
 	_show_map()
 
@@ -103,18 +103,18 @@ func _show_map() -> void:
 	Bgm.play("select")
 
 
-## お試し戦「火の嵐」。進み具合にも記録にもセーブにも触らない。終わったらすぐもう一度遊べる
-func _start_trial() -> void:
+## お試し戦（kind は trial.gd の "boss" か "storm"）。進み具合にも記録にもセーブにも触らない。終わったらすぐもう一度遊べる
+func _start_trial(kind: String) -> void:
 	_clear()
 	var scene = BattleScene.instantiate()
 	add_child(scene)
 	scene.battle_finished.connect(func(_won, choice):
 		if choice == "again":
-			_start_trial()
+			_start_trial(kind)
 		else:
 			_show_map())
-	Bgm.play("battle")
-	scene.start("", 0, {"trial": true, "bg": Color("#26262e")})
+	Bgm.play("boss" if kind == "boss" else "battle")
+	scene.start("", 0, {"trial": kind, "bg": Color("#2e2a26") if kind == "boss" else Color("#26262e")})
 
 
 func _show_select() -> void:

@@ -71,8 +71,10 @@ var dungeon_id: String = ""
 ## 火の嵐が起きるか（お試し戦だけ。本編では切ってある）。
 ## 火の術と風の術を同じターンに使うと、順番や狙い・技の型に関係なく必ずつながり、敵全体に当たる
 var storm_on := false
-## お試し戦か。成長・閃き・道具の入手をなくし、技の型がつながれば共鳴は必ず起きる
+## お試し戦か。成長・閃き・道具の入手をなくす
 var practice := false
+## 技の型がつながれば、共鳴が必ず起きるか（火の嵐のお試し戦だけ）
+var sure_link := false
 ## このターンに使った術の属性 -> 威力（連撃は合計）。火の嵐の強さに使う
 var _spell_power: Dictionary = {}
 ## 火の嵐を当てている最中か（火と風の、敵が弱いほうの属性で当たる）
@@ -940,7 +942,7 @@ func _roll_link(from_uid: String, from_def: String, unit) -> bool:
 	var key: String = from_uid + ">" + unit.uid
 	if not _rolls.has(key):
 		var breath: int = progress.get_breath(from_def, unit.def_id)
-		_rolls[key] = _rng.randf() < Resonance.rate(breath, _data.rules) or practice
+		_rolls[key] = _rng.randf() < Resonance.rate(breath, _data.rules) or sure_link
 	return _rolls[key]
 
 
