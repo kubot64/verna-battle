@@ -12,6 +12,8 @@ const UnitView = preload("res://scenes/battle/unit_view.gd")
 const TargetLines = preload("res://scenes/battle/target_lines.gd")
 const ImpactFx = preload("res://scenes/battle/impact_fx.gd")
 const MotifFx = preload("res://scenes/battle/motif_fx.gd")
+const StormFx = preload("res://scenes/battle/storm_fx.gd")
+const Trial = preload("res://scripts/core/trial.gd")
 const Awakening = preload("res://scripts/core/awakening.gd")
 const ComboName = preload("res://scripts/core/combo_name.gd")
 const SoundToggles = preload("res://scenes/common/sound_toggles.gd")
@@ -87,6 +89,9 @@ const FINISH_ZOOM := 1.1
 const FINISH_DARK := 0.66
 ## 共鳴の何人目かで変わる、当たりの音の高さ（ド・ミ・ソ）
 const LINK_PITCH := [1.0, 1.0, 1.26, 1.5]
+## 火の嵐の色と、竜巻が左から右へ通り抜ける時間（秒）
+const STORM_COLOR := Color(1.0, 0.6, 0.25)
+const STORM_SWEEP := 0.8
 const ELEMENT_COLORS := {
 	"fire": Color(1.0, 0.55, 0.22), "water": Color(0.45, 0.8, 1.0), "earth": Color(0.86, 0.68, 0.42), "wind": Color(0.7, 1.0, 0.82),
 }
@@ -152,6 +157,8 @@ var _chain_badges: Dictionary = {}
 var _combo_name := ""
 ## いまの共鳴の色（属性を帯びたらその色）
 var _chain_color := RESONANCE_COLOR
+## いまの共鳴に加わっている人
+var _chain_members: Array = []
 var _actor_view = null
 ## 共鳴の当たりの動き（次の当たりが来たら止めて、動きが重ならないようにする）
 var _react_tween: Tween
@@ -167,6 +174,9 @@ var _growth_items: Array = []
 ## 空なら、ダンジョンの外の1戦として満タンのHPで始める
 func start(encounter_id: String, lap: int = 0, context: Dictionary = {}) -> void:
 	_context = context
+	if context.get("trial", false):
+		_start_trial()
+		return
 	battle = BattleState.new(GameData.data, RunState.rng, RunState.progress)
 	battle.dungeon_id = str(context.get("dungeon_id", ""))
 	battle.setup(encounter_id, lap, not context.is_empty(), float(context.get("rest_heal", -1.0)))
@@ -209,6 +219,17 @@ func start(encounter_id: String, lap: int = 0, context: Dictionary = {}) -> void
 			_log_line("[color=#%s]▲ 天井が崩れやすい。天井が揺れたら、次のターンに落盤が全員に来る[/color]" % WARN_COLOR.to_html(false))
 		"blizzard":
 			_log_line("[color=#%s]▲ ときどき吹雪く。吹雪のターンは気力がたまらない[/color]" % WARN_COLOR.to_html(false))
+	_begin_command_input()
+
+
+## お試し戦。乱数も成長も使い捨てで、RunState（進み具合とセーブ）には触らない
+func _start_trial() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.randomize()
+	battle = BattleState.new(GameData.data, rng, Trial.make_progress())
+	Trial.prepare(battle, GameData.data)
+	_build_ui()
+	_log_line("%s が現れた" % battle.encounter_name)
 	_begin_command_input()
 
 
@@ -382,7 +403,7 @@ func _build_ui() -> void:
 	# 上の真ん中に、ダンジョンの何戦目かを出す（●済み ◎いま ○まだ ★ボス）
 	if not _context.is_empty():
 		var progress_label := Label.new()
-		progress_label.text = "%s　%s" % [_context["dungeon_name"], _floor_text()]
+		progress_label.text = Trial.NAME if battle.practice else "%s　%s" % [_context["dungeon_name"], _floor_text()]
 		progress_label.add_theme_font_size_override("font_size", 13)
 		progress_label.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
 		progress_label.offset_left = -130
@@ -888,6 +909,108 @@ func _play_finish(view, link: int) -> void:
 			actor.z_index = 0)
 
 
+## 火の嵐: 静まって暗くなり、炎の竜巻が左から右へ通り抜けて敵を巻き上げ、いっせいに落として合計を出す。
+## 見せる主役は竜巻1つ。数字は、最後に合計だけ
+func _play_storm(ev: Dictionary, hits: Array) -> void:
+	_drop_link_number()
+	_hide_chain_marks()
+	_clear_targets()
+	if _views.has(ev["actor"]):
+		_views[ev["actor"]].set_ki(ev["ki"])
+	_log_line("%s の %s" % [ev["actor_name"], ev["skill_name"]])
+	var damages: Array = hits.filter(func(h): return h["type"] == "damage")
+	var size_k := 0.0
+	if not damages.is_empty():
+		size_k = clampf((float(damages[0]["power"]) - 25.0) / 35.0, 0.0, 1.0)
+
+	# 静まる: 加わった人と、巻き込まれる敵だけを明るく残す
+	var casters: Array = _chain_members.filter(func(uid): return _views.has(uid)).map(func(uid): return _views[uid])
+	var foes: Array = damages.map(func(h): return _views[h["target"]])
+	var lit: Array = casters + foes
+	_flash_rect.color = Color(0, 0, 0, 0)
+	_flash_rect.z_index = 1
+	for view in lit:
+		view.z_index = 2
+	pivot_offset = Vector2(size.x / 2.0, _between_rows_y())
+	var hush := create_tween().set_parallel()
+	hush.tween_property(_flash_rect, "color:a", FINISH_DARK, 0.1)
+	hush.tween_property(self, "scale", Vector2.ONE * 1.06, FINISH_HOLD + STORM_SWEEP).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	for view in casters:
+		view.glow_color = STORM_COLOR
+		hush.tween_property(view, "glow", 0.7, FINISH_HOLD)
+	await get_tree().create_timer(FINISH_HOLD).timeout
+
+	# 竜巻が通り抜ける。まんなかで少しゆっくりになり、通った敵は巻き上がったまま回る
+	var storm := StormFx.new()
+	storm.strength = size_k
+	storm.z_index = 3
+	add_child(storm)
+	Sfx.play("storm", 1.06 - 0.14 * size_k, 1.0)
+	var ground := _between_rows_y() + 6.0
+	var lifted: Dictionary = {}
+	var sweep := create_tween()
+	sweep.tween_method(func(p: float):
+		storm.progress = p
+		var x := lerpf(p, 0.5 + 4.0 * pow(p - 0.5, 3.0), 0.55)
+		storm.position = Vector2(lerpf(-30.0, size.x + 30.0, x), ground)
+		_margin.position = Vector2(randf_range(-1, 1), randf_range(-1, 1)) * (1.5 + 2.5 * size_k)
+		for view in foes:
+			if not lifted.has(view) and storm.position.x > _spot(view).x - 34.0:
+				lifted[view] = true
+				view.flash = 0.7
+				view.shake_scale = 1.6
+				var up := create_tween().set_parallel()
+				up.tween_property(view, "knock", 30.0 + 10.0 * size_k, 0.16).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+				up.tween_property(view, "shake", 0.55, STORM_SWEEP).from(1.0)
+				up.tween_property(view, "flash", 0.0, 0.3),
+		0.0, 1.0, STORM_SWEEP)
+	await sweep.finished
+	storm.queue_free()
+
+	# いっせいに落ちる: ここで初めてHPが減り、明るさが戻る
+	var fall := create_tween().set_parallel()
+	for view in foes:
+		view.shake = 0.0
+		fall.tween_property(view, "knock", 0.0, 0.07).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	await fall.finished
+	Sfx.play("finish", 0.94 - 0.08 * size_k, 1.0)
+	Sfx.play("thud", 0.8, -2.0)
+	_screen_shake(14.0 + 8.0 * size_k, 0.26)
+	var lost := 0
+	var fallen: Array[String] = []
+	for h in hits:
+		match h["type"]:
+			"damage":
+				lost += int(h["amount"])
+				_views[h["target"]].set_hp(h["hp"])
+				_views[h["target"]].flash = 1.0
+				_last_hit_amount = int(h["amount"])
+			"down":
+				fallen.append(str(h["target_name"]))
+	_combo_total += lost
+	_log_line("[color=#%s]　火の嵐が敵全体に 合計%d のダメージ[/color]" % [STORM_COLOR.to_html(false), lost])
+	if not fallen.is_empty():
+		_log_line("　%s は倒れた" % "、".join(PackedStringArray(fallen)))
+	var clear := create_tween().set_parallel()
+	clear.tween_property(_flash_rect, "color:a", 0.0, 0.1)
+	clear.tween_property(self, "scale", Vector2.ONE, 0.16).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	for view in foes:
+		clear.tween_property(view, "flash", 0.0, 0.2)
+	for view in casters:
+		clear.tween_property(view, "glow", 0.0, 0.15)
+	clear.tween_callback(_show_total).set_delay(0.1)
+	await get_tree().create_timer(0.8).timeout
+	_flash_rect.z_index = 0
+	for view in lit:
+		view.z_index = 0
+	_clear_combo()
+	# 当たりと倒れた以外の出来事（外れた、目つきが変わったなど）は、いつもの見せ方で続ける
+	for h in hits:
+		if h["type"] not in ["damage", "down"]:
+			_show_event(h)
+			await get_tree().create_timer(_delay_for(h)).timeout
+
+
 ## 共鳴の合計。敵の列と味方の列のあいだのまん中に、1つだけ大きく出す
 func _show_total() -> void:
 	var gap := _party_row_y() - _between_rows_y()
@@ -1262,9 +1385,16 @@ func _show_member_menu() -> void:
 	elif not _commands.is_empty():
 		repeat_sub = "1人目を選ぶときだけ"
 	_add_menu_button("前回と同じ", repeat_sub, _repeat_last, can_repeat, TOOL_BUTTON_SIZE, INFO_COLOR if can_repeat else null)
-	_add_menu_button("戻る", "", _back, not _commands.is_empty(), TOOL_BUTTON_SIZE)
+	if battle.practice and _commands.is_empty():
+		_add_menu_button("やめる", "", func(): battle_finished.emit(false, "quit"), true, TOOL_BUTTON_SIZE)
+	else:
+		_add_menu_button("戻る", "", _back, not _commands.is_empty(), TOOL_BUTTON_SIZE)
 
 	var item_ids: Array = data.items.keys()
+	# お試し戦では、試したい火と風の術をいちばん上に出す（低い画面でもなぞらずに押せる）
+	var first: Array = member.skills.filter(func(id): return battle.storm_on and BattleState.STORM_PAIR.has(data.skills[id].element))
+	for skill_id in first:
+		_add_skill_button(member, skill_id, last_choice)
 	_add_skill_button(member, "attack", last_choice)
 	if not item_ids.is_empty():
 		_add_item_button(item_ids[0], last_choice)
@@ -1274,7 +1404,7 @@ func _show_member_menu() -> void:
 	for skill_id in defenses:
 		_add_skill_button(member, skill_id, last_choice)
 	for skill_id in member.skills:
-		if skill_id != "attack" and not defenses.has(skill_id):
+		if skill_id != "attack" and not defenses.has(skill_id) and not first.has(skill_id):
 			_add_skill_button(member, skill_id, last_choice)
 	for k in range(1, item_ids.size()):
 		_add_item_button(item_ids[k], last_choice)
@@ -1305,11 +1435,27 @@ func _add_skill_button(member, skill_id: String, last_choice: String) -> void:
 		sub = "威力%d　気力+%d　%s" % [skill.power, int(GameData.data.rules.get("ki_gain_on_attack", 1)), CHAIN_SHORT.get(skill.chain, "")]
 	else:
 		sub = "%s威力%d　気力%d　%s" % [_element_prefix(skill), skill.power, skill.cost, CHAIN_SHORT.get(skill.chain, "")]
+	var storm := _completes_storm(skill)
+	if storm:
+		sub = "火の嵐になる　気力%d" % skill.cost
+	elif battle.storm_on and BattleState.STORM_PAIR.has(skill.element):
+		# 火の嵐は技の型に関係なくつながるので、型は出さない
+		sub = "%s威力%d　気力%d" % [_element_prefix(skill), skill.power * skill.hits, skill.cost]
 	if not usable:
 		sub = "気力が足りない（%d）" % skill.cost
 	var title: String = battle.skill_name(member, skill) + (" ★" if _can_awaken_from(member, skill_id) else "")
 	var accent: Variant = AWAKEN_COLOR if skill_id == last_choice else null
+	if storm and usable:
+		accent = STORM_COLOR
 	_add_menu_button(title, sub, _on_skill_chosen.bind(skill_id), usable, SKILL_BUTTON_SIZE, accent)
+
+
+## この技を選ぶと火の嵐になるか（先に選んだ味方が、火と風のもう片方を使う）
+func _completes_storm(skill) -> bool:
+	if not battle.storm_on or skill.target != "single" or not BattleState.STORM_PAIR.has(skill.element):
+		return false
+	return _commands.any(func(c):
+		return c.has("skill") and GameData.data.skills[c["skill"]].element == BattleState.STORM_PAIR[skill.element])
 
 
 ## 術の属性を「火 」のように前に付ける（属性なしは空）
@@ -1321,6 +1467,8 @@ func _element_prefix(skill) -> String:
 
 ## 敵の弱点・耐性の短い文（例: 弱点 火・耐性 水）
 func _element_note(unit) -> String:
+	if battle.practice:
+		return ""
 	# 弱点・耐性は、その属性で一度突くまで「？」で隠す（見つけたら、その敵の種類ではずっと出す）
 	var names: Dictionary = GameData.data.rules.get("element_names", {})
 	var parts: Array[String] = []
@@ -1359,6 +1507,8 @@ func _add_item_button(item_id: String, last_choice: String) -> void:
 
 ## この技を使い続けると、まだ覚えていない技を閃くことがあるか
 func _can_awaken_from(member, skill_id: String) -> bool:
+	if battle.practice:
+		return false
 	for v in GameData.data.derivations:
 		if v.from == skill_id and (v.family == "" or v.family == member.weapon_family) and not member.skills.has(v.to) \
 				and Awakening.available_here(v, battle.dungeon_id):
@@ -1477,6 +1627,16 @@ func _repeat_last() -> void:
 			elif battle.can_use(member, c["skill"]):
 				var ally_skill: bool = GameData.data.skills[c["skill"]].target == "ally"
 				command = {"actor": member, "skill": c["skill"], "target": c["target"] if ally_skill else _target_of(member)}
+			elif battle.storm_on:
+				# お試し戦: 気力が足りなければ、同じ属性の使える術のうち、いちばん強いものにする（火の嵐が途切れない）
+				var best := ""
+				for id in member.skills:
+					var sk = GameData.data.skills[id]
+					if sk.element != "" and sk.element == GameData.data.skills[c["skill"]].element and battle.can_use(member, id) \
+							and (best == "" or sk.power * sk.hits > GameData.data.skills[best].power * GameData.data.skills[best].hits):
+						best = id
+				if best != "":
+					command["skill"] = best
 		_commands.append(command)
 	_finish_input()
 
@@ -1500,6 +1660,8 @@ func _refresh_info() -> void:
 	var data = GameData.data
 	var target = _target_of(member)
 	var lines: Array[String] = []
+	if battle.storm_on:
+		lines.append("[color=#%s]同じターンに火の術と風の術で「火の嵐」[/color]" % STORM_COLOR.to_html(false))
 	# 大技の予告や霧が出ているときは、いちばん上に
 	for note in battle.telegraph_notes():
 		var sk = note["skill"]
@@ -1540,8 +1702,18 @@ func _run_turn() -> void:
 	_prompt.text = ""
 	_last_commands = _commands.duplicate()
 	var events: Array = _arrange_chains(battle.resolve_turn(_commands))
-	for i in events.size():
+	var i := -1
+	while i + 1 < events.size():
+		i += 1
 		var ev: Dictionary = events[i]
+		if ev["type"] == "action" and ev.get("storm", false):
+			# 火の嵐: 敵全員への当たりをまとめて、1つの出来事として見せる
+			var hits: Array = []
+			while i + 1 < events.size() and events[i + 1].get("storm", false):
+				i += 1
+				hits.append(events[i])
+			await _play_storm(ev, hits)
+			continue
 		# 連携に加わる一撃か（加わるなら、構えの間を置かずに飛びこむ）
 		_link_next = ev.get("chain_action", false)
 		# 連携の途中の当たりか（途中なら間を詰めて、次の人へつなぐ）
@@ -1613,7 +1785,7 @@ func _arrange_chains(events: Array) -> Array:
 					"type": "chain_start", "count": last["count"],
 					"actor_uids": last["actor_uids"], "actor_names": last["actor_names"],
 					"skill_names": last["skill_names"], "target": last["target"],
-					"elements": last.get("elements", []),
+					"elements": last.get("elements", []), "storm": last.get("storm", false),
 				})
 				k += 1
 		k += 1
@@ -1651,6 +1823,9 @@ func _arrange_chains(events: Array) -> Array:
 					links += 1
 					ev["chain_action"] = true
 				pending = false
+				if ev.get("storm", false):
+					# 火の嵐がこの共鳴の締め。片づけも _play_storm がする
+					last_event = -1
 			"damage", "miss":
 				# 毒や落盤など、連携の相手でない当たりは数えない
 				if not action.is_empty() and ev["target"] == action["target"] and not ev.get("poison", false):
@@ -1959,14 +2134,24 @@ func _show_event(ev: Dictionary) -> void:
 			for n in uids.size():
 				_mark_chain(uids[n], n + 1)
 			_dim_outside_chain(uids)
+			_chain_members = uids
 			# 加わる技の名前を組み合わせた共鳴の技名（例: 拳打ち＋踏み込み斬り → 拳斬り）
 			_combo_name = ComboName.make(ev["skill_names"], GameData.data.rules.get("combo_parts", {}))
 			var elements: Array = ev.get("elements", [])
 			_chain_color = ELEMENT_COLORS.get(elements[-1], RESONANCE_COLOR) if not elements.is_empty() else RESONANCE_COLOR
 			# 属性の術が加わった共鳴は「火の共鳴」のように属性を付けて出す
 			var kind := _resonance_kind(ev.get("elements", []))
-			_cut_in(kind + "！ " + _combo_name, "→".join(PackedStringArray(ev["actor_names"])), RESONANCE_COLOR, 0.42)
-			_flash(RESONANCE_COLOR, 0.35, 0.25)
+			var title := kind + "！ " + _combo_name
+			var band_color := RESONANCE_COLOR
+			if ev.get("storm", false):
+				# 組み合わせの技名の代わりに、決まった名前を出す
+				kind = "火と風の共鳴"
+				_combo_name = "火の嵐"
+				title = "火の嵐！"
+				band_color = STORM_COLOR
+				_chain_color = STORM_COLOR
+			_cut_in(title, "→".join(PackedStringArray(ev["actor_names"])), band_color, 0.42)
+			_flash(band_color, 0.35, 0.25)
 			Sfx.play("chime")
 			_log_line("[color=#%s]◆ %s「%s」: %s[/color]" % [
 				RESONANCE_COLOR.to_html(false), kind, _combo_name, " → ".join(PackedStringArray(ev["skill_names"]))])
@@ -2000,7 +2185,7 @@ func _show_event(ev: Dictionary) -> void:
 			elif ev.get("exposed", false):
 				note = "（無防備）"
 			var found_line := ""
-			if ev.has("target_def") and RunState.learn_element(str(ev["target_def"]), str(ev.get("element", ""))):
+			if not battle.practice and ev.has("target_def") and RunState.learn_element(str(ev["target_def"]), str(ev.get("element", ""))):
 				# 初めて突いた弱点・耐性は覚えておき、以後は狙いの欄にも出す（セーブは戦闘の区切りで書く）
 				var en: String = str(GameData.data.rules.get("element_names", {}).get(ev["element"], ev["element"]))
 				found_line = "[color=#%s]★ %s の%sは %s だと分かった[/color]" % [AWAKEN_COLOR.to_html(false),
@@ -2082,6 +2267,11 @@ func _show_result() -> void:
 	if _context.is_empty():
 		_set_info(_growth_summary())
 		_add_button("次の戦闘へ", func(): battle_finished.emit(won, "next"))
+		return
+	if battle.practice:
+		_set_info("")
+		_add_menu_button("もう一度", "", func(): battle_finished.emit(won, "again"), true, SKILL_BUTTON_SIZE, STORM_COLOR)
+		_add_menu_button("島の地図へ", "", func(): battle_finished.emit(won, "quit"), true, SKILL_BUTTON_SIZE)
 		return
 	var floors: int = int(_context["floors"])
 	var floor_no: int = int(_context["floor"]) + 1

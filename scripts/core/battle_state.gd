@@ -68,6 +68,16 @@ var encounter_name: String = ""
 var lap: int = 0
 ## いま入っているダンジョンのID（閃ける技が変わる）。空ならダンジョンの外
 var dungeon_id: String = ""
+## 火の嵐が起きるか（お試し戦だけ。本編では切ってある）。
+## 火の術と風の術を同じターンに使うと、順番や狙い・技の型に関係なく必ずつながり、敵全体に当たる
+var storm_on := false
+## お試し戦か。成長・閃き・道具の入手をなくし、技の型がつながれば共鳴は必ず起きる
+var practice := false
+## このターンに使った術の属性 -> 威力（連撃は合計）。火の嵐の強さに使う
+var _spell_power: Dictionary = {}
+## 火の嵐を当てている最中か（火と風の、敵が弱いほうの属性で当たる）
+var _storming := false
+const STORM_PAIR := {"fire": "wind", "wind": "fire"}
 ## 共鳴を先に判定した味方（uid -> つながったか）。_pull_resonance_partner が置く
 var _preroll: Dictionary = {}
 
@@ -172,6 +182,9 @@ func setup(encounter_id: String, lap: int = 0, carry_hp: bool = false, rest_heal
 		party.append(member)
 		i += 1
 
+	if encounter_id == "":
+		# 敵は呼んだ側が足す（お試し戦）
+		return
 	var enc = _data.find_encounter(encounter_id)
 	if enc == null:
 		return
@@ -230,6 +243,7 @@ func resolve_turn(party_commands: Array) -> Array:
 	turn += 1
 	events.append({"type": "turn_start", "turn": turn})
 	_chain.reset()
+	_spell_power.clear()
 	_defending.clear()
 	_charging.clear()
 
@@ -304,14 +318,14 @@ func resolve_turn(party_commands: Array) -> Array:
 		for m in party:
 			progress.carry_hp[m.def_id] = m.hp
 		if outcome == Outcome.WIN:
-			var gains: Dictionary = _data.rules.get("item_gain_on_win", {})
+			var gains: Dictionary = {} if practice else _data.rules.get("item_gain_on_win", {})
 			for item_id in gains:
 				var got: int = progress.add_item(item_id, int(gains[item_id]), int(_data.rules.get("item_max", 5)))
 				if got > 0 and _data.items.has(item_id):
 					events.append({"type": "item_gain", "item_name": _data.items[item_id].name,
 						"amount": got, "total": progress.item_count(item_id)})
 		# 負けても経験は残る（伸びる確率は growth_lose_scale 倍）
-		var items: Array = Growth.apply(self, _data.rules, outcome == Outcome.WIN)
+		var items: Array = [] if practice else Growth.apply(self, _data.rules, outcome == Outcome.WIN)
 		if not items.is_empty():
 			events.append({"type": "growth", "items": items})
 	else:
@@ -581,7 +595,7 @@ func _execute(cmd: Dictionary, events: Array) -> void:
 			target = cover
 
 	# 開眼: 味方が技を使うとき、派生した新しい技を閃くことがある
-	if actor.side == Battler.SIDE_PARTY and not _awakened.has(actor.uid):
+	if actor.side == Battler.SIDE_PARTY and not practice and not _awakened.has(actor.uid):
 		var new_id: String = Awakening.try_awaken(actor, skill.id, target, _data.derivations, progress, _rng, _data.rules, dungeon_id)
 		var new_skill = _data.skills.get(new_id) if new_id != "" else null
 		if new_skill != null:
@@ -599,6 +613,13 @@ func _execute(cmd: Dictionary, events: Array) -> void:
 	if actor.side == Battler.SIDE_PARTY:
 		progress.add_use(actor.def_id, skill.id)
 		_actions_used[actor.uid] = int(_actions_used.get(actor.uid, 0)) + 1
+
+	if storm_on and actor.side == Battler.SIDE_PARTY and skill.target == "single":
+		if skill.element != "":
+			_spell_power[skill.element] = skill.power * skill.hits
+		if _makes_storm(skill):
+			_fire_storm(actor, skill, events)
+			return
 
 	# 全体に当たる技
 	if skill.target == "all":
@@ -643,6 +664,36 @@ func _execute(cmd: Dictionary, events: Array) -> void:
 					events[k]["hit_total"] = skill.hits
 					break
 	_chain_element = ""
+
+
+## この技で火の嵐になるか: いま続いている共鳴に、火と風のもう片方が入っている
+func _makes_storm(skill) -> bool:
+	return storm_on and skill.target == "single" and _chain.count > 0 \
+		and STORM_PAIR.has(skill.element) and _chain.elements.has(STORM_PAIR[skill.element])
+
+
+## 火の嵐: 火と風を合わせた威力で、敵全員に当たる。共鳴はここで締めくくる
+func _fire_storm(actor, skill, events: Array) -> void:
+	var targets: Array = alive(enemies).filter(func(t): return _cover_of(t) == null)
+	events.append({
+		"type": "action", "storm": true,
+		"actor": actor.uid, "actor_name": actor.name,
+		"skill": skill.id, "skill_name": skill_name(actor, skill),
+		"target": "all", "target_name": "敵全員",
+		"ki": actor.ki,
+	})
+	_add_link(actor, skill, "all", events)
+	events[-1]["storm"] = true
+	var both: float = float(_spell_power.get("fire", 0)) + float(_spell_power.get("wind", 0))
+	var power := roundi(both * float(_data.rules.get("storm_power", 0.7)))
+	_storming = true
+	for t in targets:
+		var before := events.size()
+		_hit(actor, skill, t, power, true, events)
+		for k in range(before, events.size()):
+			events[k]["storm"] = true
+	_storming = false
+	_chain.reset()
 
 
 ## 回復の技。狙った味方が倒れていたら、HPの割合が一番低い味方を回復する
@@ -739,6 +790,10 @@ func _hit(actor, skill, target, power: int, linked: bool, events: Array) -> void
 		if element == "" and linked:
 			element = _chain_element
 			carried = element
+		if _storming:
+			for e in STORM_PAIR:
+				if target.weak.has(e):
+					element = e
 		hit_element = element
 		if element != "" and target.weak.has(element):
 			amount = roundi(amount * float(_data.rules.get("element_weak", 1.5)))
@@ -841,6 +896,7 @@ func hits_taken_by(member) -> int:
 func _pull_resonance_partner(order: Array, commands: Dictionary) -> void:
 	if _chain.count <= 0:
 		return
+	var storm_at := -1
 	for i in order.size():
 		var cand = order[i]
 		if cand.side != Battler.SIDE_PARTY or not cand.is_alive() or not commands.has(cand.uid):
@@ -855,18 +911,25 @@ func _pull_resonance_partner(order: Array, commands: Dictionary) -> void:
 			continue
 		if cand.ki < skill.cost:
 			skill = _data.skills.get("attack")
+		if _makes_storm(skill):
+			# 火の嵐は締めなので、先につながる味方がいればそちらを先に動かす
+			if storm_at < 0:
+				storm_at = i
+			continue
 		var target = cmd.get("target")
 		if target == null or not target.is_alive() or target.uid != _chain.target_uid:
 			continue
 		if not Resonance.can_link(_chain, cand, skill, target):
 			continue
 		var breath: int = progress.get_breath(_chain.last_def_id, cand.def_id)
-		var linked: bool = _rng.randf() < Resonance.rate(breath, _data.rules)
+		var linked: bool = _rng.randf() < Resonance.rate(breath, _data.rules) or practice
 		_preroll[cand.uid] = linked
 		if linked:
 			order.remove_at(i)
 			order.push_front(cand)
 		return
+	if storm_at >= 0:
+		order.push_front(order.pop_at(storm_at))
 
 
 ## 共鳴の判定。この行動が直前の味方の技につながったら true を返す
@@ -883,31 +946,36 @@ func _update_chain(actor, skill, target, events: Array) -> bool:
 	_preroll.erase(actor.uid)
 	if Resonance.can_link(_chain, actor, skill, target):
 		var breath: int = progress.get_breath(_chain.last_def_id, actor.def_id)
-		var linked: bool = rolled if rolled != null else _rng.randf() < Resonance.rate(breath, _data.rules)
+		var linked: bool = rolled if rolled != null else _rng.randf() < Resonance.rate(breath, _data.rules) or practice
 		if linked:
-			progress.add_breath(_chain.last_def_id, actor.def_id)
-			_chain.count += 1
-			_chain.last_type = skill.chain
-			_chain.last_def_id = actor.def_id
-			_chain.actor_uids.append(actor.uid)
-			_chain.actor_names.append(actor.name)
-			_chain.skill_names.append(skill_name(actor, skill))
-			_chain.take_element(skill)
-			events.append({
-				"type": "resonance",
-				"count": _chain.count,
-				"actor_uids": _chain.actor_uids.duplicate(),
-				"actor_names": _chain.actor_names.duplicate(),
-				"skill_names": _chain.skill_names.duplicate(),
-				"elements": _chain.elements.duplicate(),
-				"element": _chain.element,
-				"target": target.uid,
-			})
+			_add_link(actor, skill, target.uid, events)
 			return true
 
 	# つながらなかったら、この行動から新しく始める
 	_chain.start(actor, skill, target, skill_name(actor, skill))
 	return false
+
+
+## 続いている共鳴に、この行動を加える
+func _add_link(actor, skill, target_uid: String, events: Array) -> void:
+	progress.add_breath(_chain.last_def_id, actor.def_id)
+	_chain.count += 1
+	_chain.last_type = skill.chain
+	_chain.last_def_id = actor.def_id
+	_chain.actor_uids.append(actor.uid)
+	_chain.actor_names.append(actor.name)
+	_chain.skill_names.append(skill_name(actor, skill))
+	_chain.take_element(skill)
+	events.append({
+		"type": "resonance",
+		"count": _chain.count,
+		"actor_uids": _chain.actor_uids.duplicate(),
+		"actor_names": _chain.actor_names.duplicate(),
+		"skill_names": _chain.skill_names.duplicate(),
+		"elements": _chain.elements.duplicate(),
+		"element": _chain.element,
+		"target": target_uid,
+	})
 
 
 ## 敵の行動を重み付きの乱数で選ぶ

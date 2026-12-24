@@ -218,6 +218,7 @@ func _ready() -> void:
 	_streams["charge"] = _make(0.35, _charge)
 	_streams["link"] = _make(0.32, _link)
 	_streams["finish"] = _make(0.75, _finish)
+	_streams["storm"] = _make(1.0, _storm)
 	if _web != null:
 		for sound in _streams:
 			_web.add(sound, Marshalls.raw_to_base64(_streams[sound].data), RATE)
@@ -303,6 +304,23 @@ func _finish(t: float, length: float) -> float:
 	var ring := (sin(TAU * 1046.5 * t) + 0.6 * sin(TAU * 1568.0 * t)) * exp(-t * 5.5)
 	# スマホの小さなスピーカーでも重さが分かるよう、低音をひずませて倍音を足す
 	return clampf(sub * 0.6 + tanh(body * 2.4) * 0.6 + crack * 0.55 + ring * 0.09, -0.97, 0.97) * minf((length - t) * 12.0, 1.0)
+
+
+## 火の嵐が通り抜ける音（低いうなりの風と、はぜる炎。まんなかでいちばん強くなる）
+var _storm_low := 0.0
+var _storm_mid := 0.0
+func _storm(t: float, length: float) -> float:
+	if t <= 0.0:
+		_storm_low = 0.0
+		_storm_mid = 0.0
+	var k := t / length
+	var swell := pow(sin(PI * clampf(k * 0.92 + 0.04, 0.0, 1.0)), 1.3)
+	_storm_mid += (_rand() - _storm_mid) * (0.10 + 0.22 * swell)
+	_storm_low += (_storm_mid - _storm_low) * 0.12
+	var gust := 0.75 + 0.25 * sin(TAU * 11.0 * t)
+	var growl := sin(TAU * (58.0 + 26.0 * swell) * t) * 0.25
+	var crackle := _rand() * (0.35 if fposmod(t * 23.0, 1.0) < 0.06 else 0.0)
+	return clampf((_storm_low * 2.2 + _storm_mid * 0.9) * gust * swell + (growl + crackle) * swell, -0.95, 0.95) * minf((length - t) * 10.0, 1.0)
 
 
 ## 閃きの音（上がっていく音ときらめき）

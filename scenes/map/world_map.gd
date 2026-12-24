@@ -10,6 +10,8 @@ extends Control
 
 signal enter_town(place_id: String)
 signal show_status
+## お試し戦「火の嵐」を始める
+signal start_trial
 
 const SEA := Color(0.09, 0.17, 0.27)
 const OPEN_COLOR := Color(0.4, 0.95, 1.0)
@@ -194,6 +196,19 @@ func _ready() -> void:
 	status.offset_bottom = 40
 	status.pressed.connect(func(): show_status.emit())
 	add_child(status)
+
+	# ステータスの左: お試し戦（進み具合に関係なく、いつでも始められる）
+	var trial := Button.new()
+	trial.text = "火の嵐を試す"
+	trial.add_theme_font_size_override("font_size", 14)
+	trial.add_theme_color_override("font_color", Color(1.0, 0.7, 0.4))
+	trial.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	trial.offset_left = -218
+	trial.offset_right = -110
+	trial.offset_top = 4
+	trial.offset_bottom = 40
+	trial.pressed.connect(func(): start_trial.emit())
+	add_child(trial)
 
 	if _cloud_tex == null:
 		_cloud_tex = _make_cloud()

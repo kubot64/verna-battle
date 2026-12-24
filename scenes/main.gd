@@ -32,6 +32,10 @@ func _ready() -> void:
 	if _url_has("credits"):
 		_show_credits()
 		return
+	# お試し戦をすぐ始める: Web版のアドレスに ?trial を付ける
+	if _url_has("trial"):
+		_start_trial()
+		return
 	_show_map()
 
 
@@ -95,7 +99,22 @@ func _show_map() -> void:
 		_town = id
 		_show_select())
 	world.show_status.connect(_show_status.bind(_show_map))
+	world.start_trial.connect(_start_trial)
 	Bgm.play("select")
+
+
+## お試し戦「火の嵐」。進み具合にも記録にもセーブにも触らない。終わったらすぐもう一度遊べる
+func _start_trial() -> void:
+	_clear()
+	var scene = BattleScene.instantiate()
+	add_child(scene)
+	scene.battle_finished.connect(func(_won, choice):
+		if choice == "again":
+			_start_trial()
+		else:
+			_show_map())
+	Bgm.play("battle")
+	scene.start("", 0, {"trial": true, "bg": Color("#26262e")})
 
 
 func _show_select() -> void:
