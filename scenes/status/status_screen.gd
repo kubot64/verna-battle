@@ -1,6 +1,6 @@
 extends Control
 ## 仲間のステータス画面（出撃の3人と、酒場の控え）。行き先を選ぶ画面から開く。
-## 能力値（初めの値＋戦闘後の成長）、気力、覚えた技と熟練（使った回数）、2人ずつの息を出す。
+## 能力値（初めの値＋戦闘後の成長）、気力、覚えた技と熟練（使った回数）、得意な連携を出す。
 
 signal closed
 
@@ -9,6 +9,9 @@ const CHAIN_NAMES := {"starter": "始動", "relay": "中継", "finisher": "締�
 const ACCENT := Color(0.55, 0.85, 1.0)
 const GROW := Color(0.55, 1.0, 0.55)
 const KEY_STEP := 80.0
+## 連携を出す数（多いと長くなりすぎる）
+const COMBO_ROWS := 8
+const Resonance = preload("res://scripts/core/resonance.gd")
 
 var _scroll: ScrollContainer
 
@@ -62,7 +65,7 @@ func _ready() -> void:
 				lineup.append(d)
 	for m in lineup:
 		list.add_child(_member_panel(m))
-	list.add_child(_breath_panel())
+	list.add_child(_combo_panel())
 	var reserves: Array = roster.filter(func(d): return not lineup.has(d))
 	if not reserves.is_empty():
 		list.add_child(_label("酒場の控え（戦闘に出ないと育たない）", 15, Color(0.93, 0.86, 0.68)))
@@ -172,26 +175,40 @@ func _member_panel(m) -> PanelContainer:
 	return panel
 
 
-## 2人ずつの息（共鳴が起きやすくなる）
-func _breath_panel() -> PanelContainer:
+## 得意な連携。決めた回数の多い順に、出撃の3人が使える技の組み合わせだけ出す。確率や回数は出さない
+func _combo_panel() -> PanelContainer:
 	var panel := _panel(ACCENT)
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 3)
 	panel.add_child(box)
-	var head := _label("息（2人で共鳴するほど上がり、共鳴しやすくなる）", 13, ACCENT)
+	var head := _label("連携（同じ組み合わせで決めるほど出やすい）", 13, ACCENT)
 	head.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(head)
-	# 出撃している3人の組み合わせだけ出す
-	var party: Array = []
-	for member_id in RunState.progress.lineup:
-		for d in GameData.data.party:
-			if d.id == member_id:
-				party.append(d)
-	for i in party.size():
-		for j in range(i + 1, party.size()):
-			var a = party[i]
-			var b = party[j]
-			box.add_child(_label("%s と %s　%d / 10" % [a.name, b.name, RunState.progress.get_breath(a.id, b.id)], 14, Color.WHITE))
+	var progress = RunState.progress
+	var skills: Dictionary = GameData.data.skills
+	var known: Array = []
+	for d in GameData.data.party:
+		if progress.lineup.has(d.id):
+			known.append_array(progress.skills_for(d.id, d.skills))
+	var groups := {"best": [], "used": []}
+	for key in progress.combos:
+		var ids: PackedStringArray = str(key).split(">")
+		var stage := Resonance.combo_stage(progress.combos[key], GameData.data.rules)
+		if stage != "" and known.has(ids[0]) and known.has(ids[1]):
+			groups[stage].append({"text": "%s → %s" % [skills[ids[0]].name, skills[ids[1]].name], "n": progress.combos[key]})
+	var left := COMBO_ROWS
+	for spec in [["best", "得意な連携", Color.WHITE], ["used", "なじんできた連携", Color(1, 1, 1, 0.7)]]:
+		var list: Array = groups[spec[0]]
+		list.sort_custom(func(a, b): return a["n"] > b["n"])
+		list = list.slice(0, left)
+		left -= list.size()
+		if list.is_empty():
+			continue
+		box.add_child(_label(spec[1], 12, Color(1, 1, 1, 0.55)))
+		for item in list:
+			box.add_child(_label("　" + item["text"], 14, spec[2]))
+	if left == COMBO_ROWS:
+		box.add_child(_label("まだない", 14, Color(1, 1, 1, 0.7)))
 	return panel
 
 

@@ -9,6 +9,7 @@ extends RefCounted
 ##   {"type": "action", "actor": uid, "actor_name", "skill": id, "skill_name", "target": uid, "target_name", "ki": 残りの気力}
 ##   {"type": "ki_regen"}（ターンの終わりに味方の気力が戻った）
 ##   {"type": "resonance", "count": つながった数, "actor_uids": [...], "actor_names": [...], "skill_names": [...], "elements": [...], "element": "fire", "target": uid}
+##   {"type": "combo_up", "stage": "used"（なじんできた）か "best"（得意な連携になった）, "skill_names": [前の技, 次の技]}（ターンの終わりに出る）
 ##   {"type": "damage", "target": uid, "target_name", "amount": 数, "hp": 残りHP, "max_hp", "power": 威力, "linked": 共鳴の2つ目以降か}
 ##   {"type": "down", "target": uid, "target_name"}
 ##   {"type": "battle_end", "outcome": "win" または "lose"}
@@ -82,6 +83,8 @@ var _storming := false
 const STORM_PAIR := {"fire": "wind", "wind": "fire"}
 ## このターンに済ませた共鳴の判定（"前の人のuid>次の人のuid" -> つながったか）。_roll_link が置く
 var _rolls: Dictionary = {}
+## このターンに節目に来た技の組み合わせ（combo_up の出来事）
+var _combo_news: Array = []
 
 ## 連戦を通して残る味方の成長（覚えた技と熟練）
 var progress: PartyProgress
@@ -323,6 +326,8 @@ func resolve_turn(party_commands: Array) -> Array:
 		if actor.side == Battler.SIDE_PARTY:
 			pulled = _pull_resonance_partner(order, commands)
 
+	events.append_array(_combo_news)
+	_combo_news.clear()
 	if outcome != Outcome.ONGOING:
 		events.append({"type": "battle_end", "outcome": "win" if outcome == Outcome.WIN else "lose"})
 		# 次の戦闘へ持ち越すHP（ダンジョンで使う）
@@ -938,11 +943,10 @@ func _longest_line(first: Dictionary, pool: Array) -> Array:
 
 
 ## 2人の技がつながるかの判定。同じ2人の判定は1ターンに1回だけで、結果を覚えておく
-func _roll_link(from_uid: String, from_def: String, unit) -> bool:
+func _roll_link(from_uid: String, from_skill: String, unit, skill_id: String) -> bool:
 	var key: String = from_uid + ">" + unit.uid
 	if not _rolls.has(key):
-		var breath: int = progress.get_breath(from_def, unit.def_id)
-		_rolls[key] = _rng.randf() < Resonance.rate(breath, _data.rules) or sure_link
+		_rolls[key] = _rng.randf() < Resonance.rate(progress.get_combo(from_skill, skill_id), _data.rules) or sure_link
 	return _rolls[key]
 
 
@@ -981,7 +985,7 @@ func _pick_opener(actor, order: Array, commands: Dictionary):
 		if best.is_empty() or best[0] == me:
 			return actor
 		var opener = best[0]["unit"]
-		if _roll_link(opener.uid, opener.def_id, best[1]["unit"]):
+		if _roll_link(opener.uid, best[0]["skill"].id, best[1]["unit"], best[1]["skill"].id):
 			return opener
 	return actor
 
@@ -1015,7 +1019,7 @@ func _pull_resonance_partner(order: Array, commands: Dictionary) -> bool:
 		var line := _longest_line(entry, pool.filter(func(x): return x != entry))
 		if line.size() > best.size():
 			best = line
-	if not best.is_empty() and _roll_link(_chain.actor_uids[-1], _chain.last_def_id, best[0]["unit"]):
+	if not best.is_empty() and _roll_link(_chain.actor_uids[-1], _chain.last_skill_id, best[0]["unit"], best[0]["skill"].id):
 		order.erase(best[0]["unit"])
 		order.push_front(best[0]["unit"])
 		return true
@@ -1040,7 +1044,7 @@ func _update_chain(actor, skill, target, events: Array) -> bool:
 		# 通常攻撃は共鳴に加わらない。間に入っても、技どうしのつながりは切らない
 		return false
 	if Resonance.can_link(_chain, actor, skill, target):
-		if _roll_link(_chain.actor_uids[-1], _chain.last_def_id, actor):
+		if _roll_link(_chain.actor_uids[-1], _chain.last_skill_id, actor, skill.id):
 			_add_link(actor, skill, target.uid, events)
 			return true
 
@@ -1051,10 +1055,15 @@ func _update_chain(actor, skill, target, events: Array) -> bool:
 
 ## 続いている共鳴に、この行動を加える
 func _add_link(actor, skill, target_uid: String, events: Array) -> void:
-	progress.add_breath(_chain.last_def_id, actor.def_id)
+	# 決めた組み合わせが育つ（3人なら隣どうしの2つ）。節目に来たら、ターンの終わりに知らせる
+	var before: int = progress.get_combo(_chain.last_skill_id, skill.id)
+	var stage := Resonance.combo_stage(progress.add_combo(_chain.last_skill_id, skill.id), _data.rules)
+	if stage != Resonance.combo_stage(before, _data.rules) and not sure_link:
+		_combo_news.append({"type": "combo_up", "stage": stage, "skill_names": [_chain.skill_names[-1], skill_name(actor, skill)]})
 	_chain.count += 1
 	_chain.last_type = skill.chain
 	_chain.last_def_id = actor.def_id
+	_chain.last_skill_id = skill.id
 	_chain.actor_uids.append(actor.uid)
 	_chain.actor_names.append(actor.name)
 	_chain.skill_names.append(skill_name(actor, skill))

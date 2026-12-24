@@ -26,6 +26,7 @@ const DELAYS := {
 	"down": 0.35,
 	"awaken": 1.85,
 	"resonance": 1.0,
+	"combo_up": 1.1,
 	"battle_end": 0.4,
 	"ki_regen": 0.0,
 	"growth": 1.8,
@@ -168,6 +169,8 @@ var _link_number: Label
 var _multi_total := 0
 ## この戦闘のあとで伸びた能力（結果の画面で見せる）
 var _growth_items: Array = []
+## この戦闘で得意になった連携（結果の画面で見せる）
+var _best_combos: Array[String] = []
 
 
 ## context はダンジョンの中での位置（dungeon_name, floor, floors, boss, attempt, clears）。
@@ -1244,8 +1247,11 @@ func _pop_growth(view, text: String, delay: float) -> void:
 
 ## 結果の画面に出す、この戦闘で伸びた能力と今の値
 func _growth_summary() -> String:
-	# 手に入れた道具は記録に出るので、ここでは伸びた能力だけ
-	return _growth_text()
+	# 手に入れた道具は記録に出るので、ここでは得意になった連携と、伸びた能力だけ
+	var parts: Array[String] = [_growth_text()]
+	if not _best_combos.is_empty():
+		parts.push_front("[color=#%s]得意な連携:[/color] %s" % [RESONANCE_COLOR.to_html(false), "、".join(PackedStringArray(_best_combos))])
+	return "\n".join(PackedStringArray(parts.filter(func(t): return t != "")))
 
 
 func _growth_text() -> String:
@@ -2241,6 +2247,14 @@ func _show_event(ev: Dictionary) -> void:
 			_pop_heal(heal_view, ev["amount"])
 			Sfx.play("heal")
 			_log_line("[color=#%s]　%s の HP が %d 回復した[/color]" % [HEAL_COLOR.to_html(false), ev["target_name"], ev["amount"]])
+		"combo_up":
+			# 出やすくなった節目。共鳴の演出が片づいたターンの終わりに、まん中の文字だけで知らせる
+			var combo := "→".join(PackedStringArray(ev["skill_names"]))
+			var news := combo + (" が得意な連携になった" if ev["stage"] == "best" else " がなじんできた")
+			if ev["stage"] == "best":
+				_best_combos.append(combo)
+			_prompt.text = news
+			_log_line("[color=#%s]▲ %s[/color]" % [RESONANCE_COLOR.to_html(false), news])
 		"item_gain":
 			_log_line("%s を%dつ手に入れた（持っているのは%dつ）" % [ev["item_name"], ev["amount"], ev["total"]])
 		"growth":
@@ -2276,7 +2290,7 @@ func _show_result() -> void:
 		_add_button("次の戦闘へ", func(): battle_finished.emit(won, "next"))
 		return
 	if battle.practice:
-		_set_info("")
+		_set_info(_growth_summary())
 		_add_menu_button("もう一度", "", func(): battle_finished.emit(won, "again"), true, SKILL_BUTTON_SIZE, STORM_COLOR if battle.storm_on else INFO_COLOR)
 		_add_menu_button("島の地図へ", "", func(): battle_finished.emit(won, "quit"), true, SKILL_BUTTON_SIZE)
 		return

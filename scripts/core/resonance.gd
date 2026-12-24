@@ -3,7 +3,8 @@ extends RefCounted
 ##
 ## 型のつながり: 始動(starter)・中継(relay)のあとに、中継・締め(finisher)が続ける。
 ##              締めのあとは続かない。敵の技（none）はつながらない。
-## 発生率 = resonance_base_rate + 2人の息 × resonance_per_breath（上限 resonance_max_rate）
+## 発生率 = resonance_base_rate + その技の組み合わせを決めた回数 × resonance_per_combo（上限 resonance_max_rate）
+## 組み合わせは「掌底→狙い撃ち」のように技と順番で数え、だれが使ったかは問わない（PartyProgress.combos）。確率は画面に出さない
 ## 2つ目以降の技は 威力 × resonance_power で、敵の防御を無視する。
 ## 属性の術が加わると、その共鳴は属性を帯びる（element）。そのあとにつながる属性のない技にも
 ## その属性が乗り、敵の弱点・耐性が効く。違う属性の術が加わったら、新しいほうの属性になる。
@@ -17,6 +18,7 @@ class Chain:
 	var target_uid: String = ""
 	var last_type: String = ""
 	var last_def_id: String = ""
+	var last_skill_id: String = ""
 	var count: int = 0
 	var actor_uids: Array[String] = []
 	var actor_names: Array[String] = []
@@ -29,6 +31,7 @@ class Chain:
 		target_uid = ""
 		last_type = ""
 		last_def_id = ""
+		last_skill_id = ""
 		count = 0
 		actor_uids.clear()
 		actor_names.clear()
@@ -51,11 +54,17 @@ class Chain:
 		target_uid = target.uid
 		last_type = skill.chain
 		last_def_id = actor.def_id
+		last_skill_id = skill.id
 		count = 1
 		actor_uids.append(actor.uid)
 		actor_names.append(actor.name)
 		skill_names.append(display_name if display_name != "" else skill.name)
 		take_element(skill)
+
+
+## 技 a のすぐあとに技 b がつながる型か（どちらも敵1体に当てる技）
+static func types_link(a, b) -> bool:
+	return a.target == "single" and b.target == "single" and OPENS.has(a.chain) and FOLLOWS.has(b.chain)
 
 
 ## この行動が、続いている共鳴につながる形かどうか
@@ -67,6 +76,20 @@ static func can_link(chain: Chain, actor, skill, target) -> bool:
 		and FOLLOWS.has(skill.chain))
 
 
-static func rate(breath: int, rules: Dictionary) -> float:
-	var value := float(rules.get("resonance_base_rate", 0.3)) + breath * float(rules.get("resonance_per_breath", 0.05))
+static func rate(combo: int, rules: Dictionary) -> float:
+	var value := float(rules.get("resonance_base_rate", 0.3)) + combo * float(rules.get("resonance_per_combo", 0.1))
 	return minf(value, float(rules.get("resonance_max_rate", 0.8)))
+
+
+## 上限の確率に届く回数。ここまで決めた組み合わせを「得意な連携」と呼ぶ
+static func combo_full(rules: Dictionary) -> int:
+	var room := float(rules.get("resonance_max_rate", 0.8)) - float(rules.get("resonance_base_rate", 0.3))
+	return maxi(1, ceili(room / maxf(float(rules.get("resonance_per_combo", 0.1)), 0.001) - 0.001))
+
+
+## 決めた回数の節目: "best"（上限に届いた）、"used"（半分まで来た）、""（まだ）
+static func combo_stage(combo: int, rules: Dictionary) -> String:
+	var full := combo_full(rules)
+	if combo >= full:
+		return "best"
+	return "used" if combo * 2 >= full else ""
