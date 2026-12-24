@@ -12,7 +12,7 @@ const TITLES := {"boss": "黒帆の頭目", "storm": "火の嵐"}
 const BOSS_LINEUP := ["courier", "brawler", "gunner"]
 const BOSS_ENCOUNTER := "black_sail_den"
 ## 地下倉庫を初めから進んで、ボスに着いたときの伸びの平均（自動対戦1500人）と、いちばんよく閃いている技を1つずつ。
-## 伸びも閃きもない3人では本編よりずっときつく（自動対戦の勝率1%）、難しさを確かめられない。これなら47%で、本編のボス戦の52%に近い
+## 伸びも閃きもない3人では本編よりずっときつく（自動対戦の勝率1%）、難しさを確かめられない。これなら55%で、本編のボス戦の59%に近い
 const BOSS_GROWTH := {
 	"courier": {"max_hp": 6, "strength": 3, "agility": 2, "defense": 1},
 	"brawler": {"max_hp": 6, "strength": 3, "agility": 2, "defense": 1},

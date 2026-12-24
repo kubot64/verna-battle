@@ -77,17 +77,17 @@ static func can_link(chain: Chain, actor, skill, target) -> bool:
 
 
 static func rate(combo: int, rules: Dictionary) -> float:
-	var value := float(rules.get("resonance_base_rate", 0.3)) + combo * float(rules.get("resonance_per_combo", 0.1))
+	var value := float(rules.get("resonance_base_rate", 0.3)) + combo * float(rules.get("resonance_per_combo", 0.01))
 	return minf(value, float(rules.get("resonance_max_rate", 0.8)))
 
 
 ## 上限の確率に届く回数。ここまで決めた組み合わせを「得意な連携」と呼ぶ
 static func combo_full(rules: Dictionary) -> int:
 	var room := float(rules.get("resonance_max_rate", 0.8)) - float(rules.get("resonance_base_rate", 0.3))
-	return maxi(1, ceili(room / maxf(float(rules.get("resonance_per_combo", 0.1)), 0.001) - 0.001))
+	return maxi(1, ceili(room / maxf(float(rules.get("resonance_per_combo", 0.01)), 0.001) - 0.001))
 
 
-## 決めた回数の節目: "best"（上限に届いた）、"used"（半分まで来た）、""（まだ）
+## 決めた回数の節目: "best"（上限に届いた。今は40回）、"used"（半分まで来た。今は20回）、""（まだ）
 static func combo_stage(combo: int, rules: Dictionary) -> String:
 	var full := combo_full(rules)
 	if combo >= full:

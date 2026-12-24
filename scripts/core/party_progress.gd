@@ -17,6 +17,11 @@ var items_ready := false
 var carry_hp: Dictionary = {}
 ## 技の組み合わせ（"前の技のID>次の技のID"）-> 共鳴を決めた回数。決めるほど、その組み合わせは共鳴しやすくなる
 var combos: Dictionary = {}
+## セーブに書く、1回で上がる割合（%）。battle_rules.json の resonance_per_combo を変えるときは、ここもそろえる。
+## 違う割合で遊んだセーブは、読むときに回数を直して、同じ起きやすさのまま引き継ぐ
+const COMBO_PACE := 1
+## この値をまだ書いていなかった版（2c2f38f）の割合
+const COMBO_PACE_OLD := 10
 ## 出撃する3人（味方のID）。酒場で入れ替える。戦闘に出た仲間だけが育つ
 const DEFAULT_LINEUP := ["courier", "brawler", "gunner"]
 var lineup: Array = DEFAULT_LINEUP.duplicate()
@@ -123,6 +128,7 @@ func to_dict() -> Dictionary:
 		"items_ready": items_ready,
 		"carry_hp": carry_hp.duplicate(true),
 		"combos": combos.duplicate(true),
+		"combo_pace": COMBO_PACE,
 		"lineup": lineup.duplicate(),
 		"recruited": recruited.duplicate(),
 	}
@@ -144,10 +150,11 @@ func load_dict(d: Dictionary, known_skills: Dictionary) -> void:
 	carry_hp = _int_flat(d.get("carry_hp", {}))
 	combos = {}
 	var saved_combos := _int_flat(d.get("combos", {}))
+	var pace := int(d.get("combo_pace", COMBO_PACE_OLD))
 	for key in saved_combos:
 		var ids: PackedStringArray = str(key).split(">")
 		if ids.size() == 2 and known_skills.has(ids[0]) and known_skills.has(ids[1]):
-			combos[key] = saved_combos[key]
+			combos[key] = ceili(float(saved_combos[key] * pace) / COMBO_PACE)
 	if not d.has("combos"):
 		_combos_from_breath(_int_flat(d.get("breath", {})), known_skills)
 	recruited = DEFAULT_LINEUP.duplicate()
@@ -161,20 +168,20 @@ func load_dict(d: Dictionary, known_skills: Dictionary) -> void:
 
 
 ## 前の版のセーブは、起きやすさを「2人の息」（0〜10、1つで5%）で持っていた。
-## よく使ってきた技どうし（どちらも12回以上）は、息のぶんをそのまま技の組み合わせの回数（1つで10%）に置きかえる。
+## よく使ってきた技どうし（どちらも12回以上）は、息のぶんをそのまま技の組み合わせの回数（1つで1%）に置きかえる。
 ## あまり使っていない技の組は、使った回数に合わせて少なめにする
 func _combos_from_breath(breath: Dictionary, known_skills: Dictionary) -> void:
 	for pair in breath:
 		var who: PackedStringArray = str(pair).split("+")
 		if who.size() != 2:
 			continue
-		var level := ceili(breath[pair] / 2.0)
+		var level: int = breath[pair] * 5
 		for way in [[who[0], who[1]], [who[1], who[0]]]:
 			for a in mastery.get(way[0], {}):
 				for b in mastery.get(way[1], {}):
 					if not known_skills.has(a) or not known_skills.has(b) or not Resonance.types_link(known_skills[a], known_skills[b]):
 						continue
-					var n := mini(level, mini(get_mastery(way[0], a), get_mastery(way[1], b)) / 3)
+					var n := mini(level, mini(get_mastery(way[0], a), get_mastery(way[1], b)) * 10 / 3)
 					if n > get_combo(a, b):
 						combos[a + ">" + b] = n
 
