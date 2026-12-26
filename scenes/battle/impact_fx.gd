@@ -3,6 +3,7 @@ extends Control
 ## style で形が変わる（武器や技ごとの違い）:
 ##   slash : 斜めの斬り跡（count 本）と細かい火花      … 刀
 ##   strike: 太い衝撃の輪と放射状の線                  … 拳・蹴り
+##   thrust: 使った人の側（from_dir）から突き抜ける、まっすぐな穂先  … 槍
 ##   shot  : 小さな十字の閃光（count 個）と細く長い火花 … 銃
 ##   bite  : 三本の牙の跡                              … 獣
 ##   blunt : 横に広がる土ぼこりの輪と破片              … 鈍器
@@ -34,6 +35,8 @@ var count := 1
 var tier := 2
 ## 左右を反転する（連撃の2回目などで、斬り跡の向きを変える）
 var mirror := false
+## thrust のときの、使った人の向き（単位ベクトル）
+var from_dir := Vector2(0, 1)
 ## beam のときの終点（この Control からの相対位置）
 var to := Vector2.ZERO
 var progress := 0.0:
@@ -82,6 +85,8 @@ func _draw() -> void:
 	match style:
 		"slash":
 			_draw_slash()
+		"thrust":
+			_draw_thrust()
 		"shot":
 			_draw_shot()
 		"bite":
@@ -169,6 +174,35 @@ func _sparks(scale_len: float, width: float) -> void:
 		var start := (10.0 + (34.0 + 46.0 * strength) * e) * _lengths[i]
 		var length := (14.0 + 22.0 * strength) * a * _lengths[i] * scale_len
 		draw_line(dir * start, dir * (start + length), _c(a), width)
+
+
+## 槍の突き: 手前から相手を突き抜ける、先のとがった1本の筋。段階が上がると、穂先の光と両わきの筋が付く
+func _draw_thrust() -> void:
+	var d := -from_dir
+	var n := d.orthogonal()
+	var a := 1.0 - progress
+	var reach := minf(progress / 0.18, 1.0)
+	for i in count:
+		var o: Vector2 = _offsets[i] + n * (i - (count - 1) / 2.0) * 16.0
+		var tip := o + d * (12.0 + (22.0 + 34.0 * strength) * reach)
+		var tail := o - d * (46.0 + 60.0 * strength) * (1.0 - 0.55 * progress)
+		var w := (2.6 + 6.0 * strength) * a
+		var head := 13.0 + 12.0 * strength
+		if w > 0.3:
+			draw_colored_polygon(PackedVector2Array([tail, tip - d * head + n * w, tip, tip - d * head - n * w]), _c(a))
+			draw_line(tail.lerp(tip, 0.3), tip, Color(1, 1, 1, a), 1.5)
+		if tier >= 1:
+			# 穂先のひし形のきらめき
+			var s := (9.0 + 11.0 * strength) * a
+			if s > 0.5:
+				draw_colored_polygon(PackedVector2Array([tip + d * s * 1.5, tip + n * s * 0.5, tip - d * s * 0.8, tip - n * s * 0.5]), Color(1, 1, 1, 0.9 * a))
+	if tier >= 2:
+		for side: float in [-1.0, 1.0]:
+			var q := n * side * (16.0 + 26.0 * _ease())
+			draw_line(q - d * 40.0 * a, q + d * (14.0 + 20.0 * _ease()), _c(a * 0.7), 2.0)
+	if tier >= 3:
+		_ground_wave()
+	_sparks(0.8, 1.2 + 0.5 * tier)
 
 
 func _draw_strike() -> void:

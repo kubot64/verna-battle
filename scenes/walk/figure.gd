@@ -137,6 +137,31 @@ func _human(id: String, c: Color) -> void:
 			g.cyl(Geo.at(0, head.y + 0.12, head.z), 0.33, 0.31, 0.03, 10, cap)
 			g.cyl(Geo.at(0, head.y + 0.14, head.z), 0.2, 0.16, 0.16, 9, cap)
 			g.lathe(Geo.at(0, 0, 0), [Vector2(0.26, 0.16), Vector2(0.215, 0.48)], 8, Geo.dim(c, 0.8), null, 0.82)
+		"lancer":
+			# 城門を守る騎士: 鉄の兜と青い房、肩当て、背の丸盾
+			var plume := Color(0.10, 0.20, 0.52, 0)
+			g.lathe(Geo.at(head.x, head.y, head.z - 0.02, 0, -0.15), [Vector2(0.245, -0.06), Vector2(0.245, 0.09), Vector2(0.17, 0.2), Vector2(0, 0.26)], 10, STEEL)
+			g.lathe(Geo.at(head.x, head.y, head.z - 0.02, 0, -0.15), [Vector2(0.252, 0.04), Vector2(0.252, 0.075)], 10, Color(0.6, 0.45, 0.16, 0))
+			for k in 4:
+				g.box(Geo.at(0, head.y + 0.29 - k * k * 0.022, head.z + 0.06 - k * 0.11, 0, -0.25 - k * 0.3), Vector3(0.07, 0.12, 0.14), Geo.dim(plume, 1.0 - k * 0.08))
+			for d in [-1, 1]:
+				g.ball(Geo.at(d * 0.27, 0.84, 0), Vector3(0.12, 0.09, 0.13), 7, STEEL)
+			g.lathe(Geo.at(0, 0, 0), [Vector2(0.27, 0.22), Vector2(0.23, 0.5)], 8, plume, null, 0.82)
+			g.cyl(Geo.at(0, 0.7, -0.2, 0, -PI / 2), 0.24, 0.2, 0.05, 10, Geo.dim(STEEL, 0.85))
+			g.ball(Geo.at(0, 0.7, -0.26), Vector3(0.07, 0.07, 0.04), 6, Color(0.6, 0.45, 0.16, 0))
+			sleeve = Geo.dim(STEEL, 0.8)
+		"shadow":
+			# 夜回りの影使い: 濃い紫の頭巾と襟巻き、背で交差した2本の短刀
+			var hood := Color(0.10, 0.07, 0.17, 0)
+			g.lathe(Geo.at(head.x, head.y, head.z - 0.03, 0, -0.22), [Vector2(0.25, -0.17), Vector2(0.255, 0.05), Vector2(0.17, 0.2), Vector2(0, 0.3)], 9, hood)
+			g.box(Geo.at(0, head.y - 0.1, head.z + 0.165), Vector3(0.26, 0.13, 0.08), Geo.dim(c, 0.6))
+			g.lathe(Geo.at(0, 0, 0), [Vector2(0.23, 0.82), Vector2(0.24, 0.89), Vector2(0.17, 0.94)], 9, c, null, 0.9)
+			g.box(Geo.at(0.08, 0.7, -0.25, 0.15, 0.25), Vector3(0.12, 0.42, 0.03), c)
+			g.lathe(Geo.at(0, 0, 0), [Vector2(0.25, 0.26), Vector2(0.215, 0.5)], 8, hood, null, 0.82)
+			for d in [-1, 1]:
+				g.rod(Vector3(d * 0.2, 0.44, -0.2), Vector3(d * -0.12, 0.74, -0.24), 0.026, STEEL)
+				g.rod(Vector3(d * 0.2, 0.44, -0.2), Vector3(d * 0.27, 0.37, -0.19), 0.034, LEATHER)
+			sleeve = hood
 		"thug":
 			# 黒帆の下っぱ: 黒い頭巾と腕の布、棍棒
 			g.lathe(Geo.at(head.x, head.y + 0.03, head.z, 0, -0.15), [Vector2(0.23, 0.0), Vector2(0.225, 0.1), Vector2(0.14, 0.18), Vector2(0, 0.215)], 9, BLACK)
@@ -202,6 +227,11 @@ func _human(id: String, c: Color) -> void:
 		if id == "earth_sage" and d == 1:
 			arm.rod(Vector3(0, -0.78, 0.06), Vector3(0, 0.36, 0.06), 0.03, Shapes.WOOD, 5)
 			arm.ball(Geo.at(0, 0.38, 0.06), Vector3(0.09, 0.09, 0.09), 5, Color(0.35, 0.32, 0.28, 0))
+		if id == "lancer" and d == -1:
+			# 左手に立てて持つ長い槍（右手は、先頭を歩くときにランタンを持つ）
+			arm.rod(Vector3(0, -0.8, 0.06), Vector3(0, 0.74, 0.06), 0.028, Shapes.WOOD, 5)
+			arm.cyl(Geo.at(0, 0.72, 0.06), 0.05, 0.04, 0.05, 6, Color(0.6, 0.45, 0.16, 0))
+			arm.lathe(Geo.at(0, 0.77, 0.06), [Vector2(0.03, 0.0), Vector2(0.055, 0.07), Vector2(0, 0.27)], 4, STEEL)
 		if id == "storm_keeper" and d == 1:
 			# 先に嵐の灯をともした長い竿
 			arm.rod(Vector3(0, -0.8, 0.06), Vector3(0, 0.72, 0.06), 0.032, Shapes.WOOD, 5)

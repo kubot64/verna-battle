@@ -6,7 +6,7 @@ extends Control
 ## 拡大縮小: 2本指でつまむ・広げる、ホイール、地図の左下の＋/−。縮小は島全体が収まるまで、拡大は ZOOM_MAX まで。
 ## パーティの駒: 町を押すと、駒がそこまで道（ネリス島へは船）を通って歩いていく（長くても WALK_MAX 秒。地図を押すとすぐ着く）。
 ## 駒のいる場所はセーブする（RunState.map_place）。町に入れるのは、駒がその町にいるときだけ。
-## 町の説明には、その町の出身の仲間の顔と一言（world.json の native / native_line）、ダンジョンのある町ではその踏破も出す。
+## 町の説明には、その町の出身の仲間の顔と一言（world.json の native / native_line。2人いる町は natives。まだ来ていない仲間は出さない）、ダンジョンのある町ではその踏破も出す。
 
 signal enter_town(place_id: String)
 signal show_status
@@ -59,6 +59,7 @@ var _info: RichTextLabel
 var _title: RichTextLabel
 var _quote: Label
 var _portrait: Control
+var _portrait2: Control
 ## 駒のいる場所と、歩いている途中の道筋（地図の px）。道筋の各点が海の上か（船で渡る）と、始まりからの長さ
 var _piece_place := "verna"
 var _walk_to := ""
@@ -150,6 +151,9 @@ func _ready() -> void:
 	_portrait = Portrait.new()
 	_portrait.custom_minimum_size = Vector2(46, 46)
 	head.add_child(_portrait)
+	_portrait2 = Portrait.new()
+	_portrait2.custom_minimum_size = Vector2(46, 46)
+	head.add_child(_portrait2)
 	var names := VBoxContainer.new()
 	names.add_theme_constant_override("separation", 0)
 	names.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -747,16 +751,21 @@ func _select(id: String) -> void:
 		return
 	_selected = id
 	_title.text = "[b]%s[/b]" % p["name"]
-	var native := str(p.get("native", ""))
-	_portrait.visible = native != ""
-	_portrait.member_id = native
-	_quote.visible = native != ""
-	if native != "":
-		var who := ""
+	var natives: Array = p.get("natives", [])
+	if p.has("native"):
+		natives = [{"id": p["native"], "line": p.get("native_line", "")}]
+	var faces: Array[String] = []
+	var quotes: Array[String] = []
+	for n in natives:
 		for m in GameData.data.party:
-			if m.id == native:
-				who = m.name
-		_quote.text = "%s「%s」" % [who, str(p.get("native_line", ""))]
+			if m.id == str(n["id"]) and RunState.has_joined(m):
+				faces.append(m.id)
+				quotes.append("%s「%s」" % [m.name, str(n["line"])])
+	for pair in [[_portrait, 0], [_portrait2, 1]]:
+		pair[0].visible = faces.size() > pair[1]
+		pair[0].member_id = faces[pair[1]] if faces.size() > pair[1] else ""
+	_quote.visible = not quotes.is_empty()
+	_quote.text = "\n".join(PackedStringArray(quotes))
 	var lines: Array[String] = [str(p.get("desc", ""))]
 	# その町のダンジョンの踏破（★ 踏破した ☆ まだ）
 	var marks: Array[String] = []

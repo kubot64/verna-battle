@@ -1361,12 +1361,12 @@ func telegraph_notes() -> Array:
 		var planned: Dictionary = telegraph[e.uid]
 		var aim = _find_member(str(planned.get("target", "")))
 		notes.append({"actor": e, "skill": _data.skills.get(planned["skill"]), "target": aim,
-			"hint": _telegraph_text(e, "hint", aim) + _counter_hint(planned, aim)})
+			"hint": _with_counters(_telegraph_text(e, "hint", aim), planned, aim)})
 	return notes
 
 
-## 出撃しているリッツとシズが、この大技に打てる手（予告の説明に足す）
-func _counter_hint(planned: Dictionary, aim) -> String:
+## 予告の説明に、出撃している仲間のかばう・影縫いを足す。長くなりすぎないよう、リオとガルドの手の説明（技のボタンにもある）は代わりに省く
+func _with_counters(hint: String, planned: Dictionary, aim) -> String:
 	var text := ""
 	for m in alive(party):
 		for skill_id in m.skills:
@@ -1375,7 +1375,9 @@ func _counter_hint(planned: Dictionary, aim) -> String:
 				text += "。警戒していて%sでは止まらない" % skill.name if planned.get("wary", false) else "。%sの%sで止まる" % [m.name, skill.name]
 			elif skill.defend.get("kind", "") == "cover" and aim != null and aim != m:
 				text += "。%sがかばえる" % m.name
-	return text
+	if text == "":
+		return hint
+	return "。".join(Array(hint.split("。")).filter(func(s): return not s.contains("ガルド"))) + text
 
 
 ## その敵が、そのターンに霧に隠れているか

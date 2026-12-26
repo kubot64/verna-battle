@@ -4,7 +4,7 @@ extends Control
 
 signal closed
 
-const FAMILY_NAMES := {"sword": "剣", "martial": "拳", "gun": "銃", "earth": "地の術", "water": "水の術", "fire": "火の術", "wind": "風の術"}
+const FAMILY_NAMES := {"sword": "剣", "martial": "拳", "gun": "銃", "spear": "槍", "dagger": "短刀", "earth": "地の術", "water": "水の術", "fire": "火の術", "wind": "風の術"}
 const CHAIN_NAMES := {"starter": "始動", "relay": "中継", "finisher": "締め", "none": ""}
 const ACCENT := Color(0.55, 0.85, 1.0)
 const GROW := Color(0.55, 1.0, 0.55)
@@ -159,7 +159,7 @@ func _member_panel(m) -> PanelContainer:
 		elif skill_id == "attack":
 			detail = "威力%d　気力+%d" % [skill.power, int(GameData.data.rules.get("ki_gain_on_attack", 1))]
 		else:
-			detail = "威力%d　気力%d　%s" % [skill.power, skill.cost, CHAIN_NAMES.get(skill.chain, "")]
+			detail = "威力%s　気力%d　%s" % [str(skill.power) + ("×%d" % skill.hits if skill.hits > 1 else ""), skill.cost, CHAIN_NAMES.get(skill.chain, "")]
 		var row := HBoxContainer.new()
 		box.add_child(row)
 		var n := _label(skill_name, 14, Color.WHITE)

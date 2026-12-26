@@ -9,7 +9,7 @@ const Portrait = preload("res://scenes/common/portrait.gd")
 const PAPER := Color(0.93, 0.86, 0.68)
 const ACCENT := Color(0.4, 0.95, 1.0)
 const ELEMENT_COLORS := {"earth": Color(0.85, 0.65, 0.35), "water": Color(0.45, 0.75, 1.0), "fire": Color(1.0, 0.5, 0.35), "wind": Color(0.5, 0.95, 0.6)}
-const FAMILY_NAMES := {"sword": "剣", "martial": "拳", "gun": "銃", "earth": "地の術", "water": "水の術", "fire": "火の術", "wind": "風の術"}
+const FAMILY_NAMES := {"sword": "剣", "martial": "拳", "gun": "銃", "spear": "槍", "dagger": "短刀", "earth": "地の術", "water": "水の術", "fire": "火の術", "wind": "風の術"}
 
 var _lineup: Array = []
 ## 出撃が3人そろっているときに先に押した控えの仲間。次に押した出撃の仲間と入れ替える

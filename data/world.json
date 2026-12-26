@@ -10,7 +10,7 @@
     {"id": "factory_town", "name": "工場町クランツ", "kind": "town", "icon": "factory", "pos": [0.78, 0.55], "open": false, "native": "gunner", "native_line": "煙突の煙を見ると落ち着くんだ。",
      "desc": "東の、煙突と歯車の町。ノアの育った町。"},
     {"id": "capital", "name": "王都アストリア", "kind": "city", "icon": "castle", "pos": [0.47, 0.48], "open": false,
-     "natives": [{"id": "lancer", "line": "城門の前に立つと、背筋が伸びる。"}, {"id": "shadow", "line": "屋根の上なら、今でも目をつぶって歩ける。"}],
+     "natives": [{"id": "lancer", "line": "城門に立つと背筋が伸びる。"}, {"id": "shadow", "line": "屋根の上なら迷わない。"}],
      "desc": "エルダ島のまんなかにある古い都。大きな依頼や争いが始まる所。"},
     {"id": "desert_market", "name": "交易市カルザ", "kind": "town", "icon": "market", "pos": [0.17, 0.58], "open": false,
      "desc": "西の砂漠のふちの交易の市。運び屋の荷の中継地。"},
