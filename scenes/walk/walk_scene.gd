@@ -28,8 +28,13 @@ const BODIES := 14
 ## 指を離したら止まる長押しの長さ（秒）。これより短ければ、押した所まで歩く
 const HOLD := 0.28
 
+## 一度作った道の網と読みこんだ立体を取っておく（戦闘から戻るのを速くする）
+static var _kept: Dictionary = {}
+
 ## 直前に倒した群れ（なければ -1）。消えるところと、門の灯りがともるところを見せる
 var just_won := -1
+## 勝って戻ったときの知らせ。1行ずつ [見出し, 中身]
+var news: Array = []
 
 var _run
 var _layout: Layout
@@ -97,6 +102,7 @@ func _ready() -> void:
 	create_tween().tween_method(func(v): _set_screen("fade", v), 0.0, 1.0, 0.45)
 	if just_won >= 0:
 		_show_beaten()
+		_show_news()
 	elif _run.beaten.is_empty() and _run.walk_pos == null:
 		_say(_run.dungeon.name, 1.8)
 
@@ -355,6 +361,46 @@ func _say(text: String, time: float = 1.6) -> void:
 	_toast_tween.tween_property(_toast, "modulate:a", 1.0, 0.25)
 	_toast_tween.tween_interval(time)
 	_toast_tween.tween_property(_toast, "modulate:a", 0.0, 0.5)
+
+
+## 勝って戻ったときの知らせ（閃いた技・伸びた能力）。画面の下に出て、歩いていてもじゃまをせず、しばらくして消える
+func _show_news() -> void:
+	if news.is_empty():
+		return
+	var panel := PanelContainer.new()
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0, 0, 0, 0.62)
+	style.set_corner_radius_all(8)
+	style.set_content_margin_all(12)
+	panel.add_theme_stylebox_override("panel", style)
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	panel.offset_bottom = -36
+	panel.offset_top = -36
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 14)
+	grid.add_theme_constant_override("v_separation", 4)
+	grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.add_child(grid)
+	for line in news:
+		for i in 2:
+			var l := Label.new()
+			l.text = str(line[i])
+			l.add_theme_font_size_override("font_size", 16)
+			l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			var gold: bool = str(line[0]) in ["閃いた", "得意な連携"]
+			l.add_theme_color_override("font_color", Color(1.0, 0.84, 0.3) if gold else (Color(1, 1, 1, 0.75) if i == 0 else Color(0.55, 0.95, 0.55)))
+			grid.add_child(l)
+	add_child(panel)
+	panel.modulate.a = 0.0
+	var t := create_tween()
+	t.tween_property(panel, "modulate:a", 1.0, 0.3).set_delay(0.3)
+	t.tween_interval(3.2 + 0.5 * news.size())
+	t.tween_property(panel, "modulate:a", 0.0, 0.6)
+	t.tween_callback(panel.queue_free)
 
 
 func _fit() -> void:

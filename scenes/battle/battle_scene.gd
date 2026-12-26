@@ -171,6 +171,8 @@ var _multi_total := 0
 var _growth_items: Array = []
 ## この戦闘で得意になった連携（結果の画面で見せる）
 var _best_combos: Array[String] = []
+## この戦闘で閃いた技: [味方の名前, 技の名前]
+var _learned: Array = []
 
 
 ## context はダンジョンの中での位置（dungeon_name, floor, floors, boss, attempt, clears）。
@@ -1856,6 +1858,10 @@ func _arrange_chains(events: Array) -> Array:
 func _delay_for(ev: Dictionary, link_soon: bool = false) -> float:
 	var base: float = DELAYS.get(ev["type"], 0.3)
 	match ev["type"]:
+		"growth":
+			# 歩くダンジョンでは、戻った先でも伸びた能力を出すので短く
+			if _context.get("walk", false) and not _context.get("boss", false):
+				base = 1.2
 		"action":
 			# 共鳴でつながる一撃と銃は、構えの間を置かずにすぐ当てる
 			if ev.get("chain_finisher", false):
@@ -1899,6 +1905,7 @@ func _show_event(ev: Dictionary) -> void:
 		"turn_start":
 			_log_line("-- ターン %d --" % ev["turn"])
 		"awaken":
+			_learned.append([ev["actor_name"], ev["skill_name"]])
 			var view = _views[ev["actor"]]
 			view.glow_color = AWAKEN_COLOR
 			# 溜め: 画面を暗くして光を集め、弾けたところで技の名前を出す
@@ -2278,6 +2285,37 @@ func _show_event(ev: Dictionary) -> void:
 					"、".join(PackedStringArray(per_member[uid].map(func(it): return "%s +%d" % [it["stat_name"], it["amount"]])))])
 
 
+## 歩くダンジョンで勝ったあと、歩く画面に出す知らせ（閃いた技、得意な連携、伸びた能力）。1行ずつ [見出し, 中身]
+func win_news() -> Array:
+	var out: Array = []
+	for l in _learned:
+		out.append(["閃いた", "%s %s" % l])
+	for c in _best_combos:
+		out.append(["得意な連携", c])
+	for m in battle.party:
+		var parts: Array[String] = []
+		for item in _growth_items:
+			if item["member"] == m.uid:
+				parts.append("%s+%d" % [item["stat_name"], item["amount"]])
+		if not parts.is_empty():
+			out.append([m.name, " ".join(PackedStringArray(parts))])
+	return out
+
+
+## 歩くダンジョンの雑魚に勝った: ボタンを待たず、暗くなってそのままダンジョンへ戻る
+func _walk_back() -> void:
+	var shade := ColorRect.new()
+	shade.color = Color.BLACK
+	shade.modulate.a = 0.0
+	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	shade.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(shade)
+	var t := create_tween()
+	t.tween_interval(0.35)
+	t.tween_property(shade, "modulate:a", 1.0, 0.25)
+	t.tween_callback(func(): battle_finished.emit(true, "next"))
+
+
 func _show_result() -> void:
 	var won := battle.outcome == BattleState.Outcome.WIN
 	battle_resolved.emit(won)
@@ -2285,6 +2323,9 @@ func _show_result() -> void:
 	_set_active("")
 	_lines.visible = false
 	_clear_buttons()
+	if won and _context.get("walk", false) and not _context.get("boss", false):
+		_walk_back()
+		return
 	if _context.is_empty():
 		_set_info(_growth_summary())
 		_add_button("次の戦闘へ", func(): battle_finished.emit(won, "next"))
@@ -2305,8 +2346,6 @@ func _show_result() -> void:
 		var label := "次へ（%d / %d 戦目）" % [floor_no + 1, floors]
 		if floor_no + 1 == floors:
 			label = "ボスに挑む"
-		if _context.get("walk", false):
-			label = "先へ進む"
 		_add_button(label, func(): battle_finished.emit(won, "next"))
 	else:
 		_prompt.text = "%d戦目で力尽きた" % floor_no

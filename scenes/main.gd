@@ -20,6 +20,8 @@ const STORY_AFTER := {"sealed_quarry": "garud_home"}
 var _just_cleared := false
 ## いま行き先を選んでいる町（港町ヴェルナ / 鉱山村ドルム）
 var _town := "verna"
+## 直前の戦闘の知らせ（伸びた能力など）。歩く画面に戻ったときに出す
+var _news: Array = []
 
 
 func _ready() -> void:
@@ -160,6 +162,7 @@ func _go_on(just_won: int = -1) -> void:
 	RunState.save_game()
 	var walk := WalkScene.new()
 	walk.just_won = just_won
+	walk.news = _news if just_won >= 0 else []
 	walk.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(walk)
 	walk.met.connect(func(index):
@@ -182,7 +185,9 @@ func _start_battle() -> void:
 	var scene = BattleScene.instantiate()
 	add_child(scene)
 	scene.battle_resolved.connect(_on_battle_resolved)
-	scene.battle_finished.connect(_on_battle_finished)
+	scene.battle_finished.connect(func(won, choice):
+		_news = scene.win_news()
+		_on_battle_finished(won, choice))
 	Bgm.play("boss" if run.is_boss() else "battle")
 	scene.start(run.current_encounter(), run.level, {
 		"dungeon_id": run.dungeon.id,
