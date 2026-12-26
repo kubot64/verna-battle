@@ -23,6 +23,7 @@ var max_turns := 100
 var links: Dictionary = {}
 var lineup_verna: Array = ["courier", "brawler", "gunner"]
 var lineup_dorum: Array = ["courier", "brawler", "gunner"]
+var swap_from := 0
 
 
 func _initialize() -> void:
@@ -37,6 +38,9 @@ func _initialize() -> void:
 		lineup_dorum = lineup_verna
 	if args.size() > 5:
 		lineup_dorum = Array(args[5].split(","))
+	# 7つ目: 6つ目の3人に替えるのを、並び順の何番目のダンジョンからにするか（1から。無ければドルムから）
+	if args.size() > 6:
+		swap_from = int(args[6])
 
 	data = DataLoader.new()
 	data.load_all()
@@ -138,7 +142,7 @@ func _campaign(players: int, tries: int) -> void:
 	for _p in players:
 		var progress := PartyProgress.new()
 		for g in order:
-			var want: Array = lineup_verna if g.town == "verna" else lineup_dorum
+			var want: Array = lineup_verna if (g.town == "verna" if swap_from <= 0 else order.find(g) + 1 < swap_from) else lineup_dorum
 			# 新しく出す仲間は、いまの出撃メンバーの成長に合わせて加える（ゲームの酒場と同じ）
 			for member_id in want:
 				progress.recruit(str(member_id), float(data.rules.get("recruit_growth_ratio", 0.8)))
