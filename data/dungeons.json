@@ -1,5 +1,5 @@
 [
-  {"id": "harbor_cellar", "town": "verna", "name": "港の地下倉庫", "stars": 1, "bg": "#2e2a26",
+  {"id": "harbor_cellar", "town": "verna", "name": "港の地下倉庫", "stars": 1, "bg": "#2e2a26", "walk": true,
    "desc": "密輸団がねぐらにする薄暗い倉庫。ネズミとごろつきがうろつく。最初に挑むのに向く。",
    "floors": [
     ["rat_trio", "thug_and_rat"],

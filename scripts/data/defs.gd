@@ -143,12 +143,15 @@ class DungeonDef:
 	var town: String = "verna"
 	## ダンジョン全体の仕掛け（どの戦闘でも起きる）。kind: rockfall（予告の次のターンに全員へ落盤）/ blizzard（そのターンは気力がたまらない）
 	var hazard: Dictionary = {}
+	## 3Dで歩いて、敵に触れると戦闘になるダンジョンか（scenes/walk/）
+	var walk: bool = false
 
 	static func from_dict(d: Dictionary) -> DungeonDef:
 		var g := DungeonDef.new()
 		g.id = str(d["id"])
 		g.town = str(d.get("town", "verna"))
 		g.hazard = d.get("hazard", {})
+		g.walk = bool(d.get("walk", false))
 		g.name = str(d.get("name", g.id))
 		g.stars = int(d.get("stars", 1))
 		g.desc = str(d.get("desc", ""))

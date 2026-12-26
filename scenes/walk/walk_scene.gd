@@ -1,0 +1,762 @@
+extends Control
+## 歩くダンジョン（港の地下倉庫）。斜め見下ろしの3Dの倉庫を3人で歩き、見えている敵に触れると戦闘になる。
+##
+## - 画面を押した所へ歩く。押したまま動かすと、指のほうへ歩き続ける。矢印キーと WASD でも歩ける。
+## - 敵の群れはダンジョンの階ごとに1つ（雑魚4つとボス）。倒した群れは消え、4つ倒すとボスの部屋の門が開く。
+## - 立体と灯りは tools/bake_warehouse.gd で作ったもの（assets/warehouse/）。重い計算は遊ぶときにはしない。
+## - 3Dは画面の点より粗く描いて引きのばす（見た目の味と、スマホでの軽さのため）。
+
+## 敵の群れに触れた。index は DungeonRun.picks の番号
+signal met(index: int)
+## 途中で出る（つづきから戻れる）
+signal left
+
+const Layout = preload("res://scenes/walk/warehouse_layout.gd")
+const FoeGroup = preload("res://scenes/walk/foe_group.gd")
+const Figure = preload("res://scenes/walk/figure.gd")
+const Shapes = preload("res://scenes/walk/shapes.gd")
+const Geo = preload("res://scenes/walk/geo.gd")
+const DIR := "res://assets/warehouse/"
+
+const ELEV := 0.74
+## 画面の横に入る広さ（マス）と、縦の下限
+const VIEW_W := 11.0
+const VIEW_H_MIN := 14.0
+const SPEED := 5.3
+const LAMPS := 10
+const BODIES := 14
+## 指を離したら止まる長押しの長さ（秒）。これより短ければ、押した所まで歩く
+const HOLD := 0.28
+
+## 直前に倒した群れ（なければ -1）。消えるところと、門の灯りがともるところを見せる
+var just_won := -1
+
+var _run
+var _layout: Layout
+var _nav: AStarGrid2D
+var _view: SubViewport
+var _cam: Camera3D
+var _screen: TextureRect
+var _mats: Dictionary = {}
+var _f := Vector3.ZERO
+var _r := Vector3.ZERO
+var _u := Vector3.ZERO
+var _view_h := 24.0
+var _focus := Vector3.ZERO
+var _zoom := 1.0
+
+var _party: Array = []
+var _pos := Vector2.ZERO
+var _facing := Vector2(0, -1)
+var _trail: PackedVector2Array = []
+var _hand := Vector3.ZERO
+var _lantern: Node3D
+var _groups: Array = []
+var _gate: Node3D
+var _gate_open := false
+var _gate_said := 0.0
+
+var _pressing := false
+var _press_time := 0.0
+var _press_at := Vector2.ZERO
+var _goal = null
+var _path: PackedVector2Array = []
+var _repath := 0.0
+var _ring: MeshInstance3D
+var _ring_t := 1.0
+
+var _calm := 1.2
+var _busy := false
+var _lamp_t := 0.0
+var _toast: Label
+var _toast_tween: Tween
+var _debug_speed := 0.0
+
+
+func _ready() -> void:
+	_run = RunState.dungeon
+	if just_won >= 0:
+		_facing = _run.met_dir
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	_layout = Layout.new()
+	_nav = _layout.nav()
+	_f = Vector3(-sin(PI / 4) * cos(ELEV), -sin(ELEV), -cos(PI / 4) * cos(ELEV))
+	_r = Vector3(cos(PI / 4), 0, -sin(PI / 4))
+	_u = _r.cross(_f)
+	_build_view()
+	_build_party()
+	_build_foes()
+	_build_gate()
+	_build_ui()
+	resized.connect(_fit)
+	_fit()
+	_focus = _focus_goal()
+	_lamps()
+	_step_view(0.0)
+	_set_screen("fade", 0.0)
+	create_tween().tween_method(func(v): _set_screen("fade", v), 0.0, 1.0, 0.45)
+	if just_won >= 0:
+		_show_beaten()
+	elif _run.beaten.is_empty() and _run.walk_pos == null:
+		_say(_run.dungeon.name, 1.8)
+
+
+# --- 組み立て --------------------------------------------------------------
+
+func _build_view() -> void:
+	_view = SubViewport.new()
+	_view.own_world_3d = true
+	_view.msaa_3d = Viewport.MSAA_DISABLED
+	_view.positional_shadow_atlas_size = 0
+	_view.gui_disable_input = true
+	_view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	add_child(_view)
+	var env := WorldEnvironment.new()
+	env.environment = Environment.new()
+	env.environment.background_mode = Environment.BG_COLOR
+	env.environment.background_color = Color.BLACK
+	_view.add_child(env)
+	_cam = Camera3D.new()
+	_cam.projection = Camera3D.PROJECTION_ORTHOGONAL
+	_cam.near = 1.0
+	_cam.far = 80.0
+	_cam.basis = Basis(_r, _u, -_f)
+	_view.add_child(_cam)
+	_cam.make_current()
+	for k in ["solid", "floor", "water", "body"]:
+		var m := ShaderMaterial.new()
+		m.shader = load("res://scenes/walk/%s.gdshader" % k)
+		m.set_shader_parameter("light_map", load(DIR + "light.res"))
+		m.set_shader_parameter("light_dir", load(DIR + "dir.res"))
+		m.set_shader_parameter("height_map", load(DIR + "height.res"))
+		m.set_shader_parameter("grain", load(DIR + "grain.res"))
+		m.set_shader_parameter("paving", load(DIR + "paving.res"))
+		m.set_shader_parameter("map_size", Vector2(Layout.W, Layout.H))
+		m.set_shader_parameter("look", _f)
+		_mats[k] = m
+	var house: Node3D = load(DIR + "warehouse.scn").instantiate()
+	for m in house.get_node("Solid").get_children():
+		m.material_override = _mats["solid"]
+	for m in house.get_node("Floor").get_children():
+		m.material_override = _mats["floor"]
+	_view.add_child(house)
+	var water := Geo.new()
+	for z in Layout.H:
+		for x in Layout.W:
+			var k := _layout.at(x, z)
+			if k == Layout.WATER or k == Layout.BRIDGE:
+				var y := Layout.WATER_Y
+				water.quad(Vector3(x - 0.5, y, z + 0.5), Vector3(x + 0.5, y, z + 0.5), Vector3(x + 0.5, y, z - 0.5), Vector3(x - 0.5, y, z - 0.5), Color.WHITE)
+	var wm := MeshInstance3D.new()
+	wm.mesh = water.mesh()
+	wm.material_override = _mats["water"]
+	_view.add_child(wm)
+	for l in _layout.lamps:
+		if l.has("hidden"):
+			continue
+		var g := _glow(3.4 if not l.has("table") else 1.6)
+		g.position = Vector3(l["x"], l["y"] - 0.02, l["z"])
+		_view.add_child(g)
+	_ring = MeshInstance3D.new()
+	var rg := Geo.new()
+	for k in 24:
+		var a := TAU * k / 24.0
+		var b := TAU * (k + 1) / 24.0
+		rg.quad(Vector3(sin(a), 0, cos(a)), Vector3(sin(b), 0, cos(b)), Vector3(sin(b), 0, cos(b)) * 0.8, Vector3(sin(a), 0, cos(a)) * 0.8, Color(1.0, 0.8, 0.5, 0.5))
+	_ring.mesh = rg.mesh()
+	_ring.material_override = _mats["body"]
+	_ring.visible = false
+	_view.add_child(_ring)
+	_screen = TextureRect.new()
+	_screen.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_screen.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_screen.stretch_mode = TextureRect.STRETCH_SCALE
+	_screen.texture = _view.get_texture()
+	_screen.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	_screen.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var sm := ShaderMaterial.new()
+	sm.shader = load("res://scenes/walk/screen.gdshader")
+	_screen.material = sm
+	add_child(_screen)
+
+
+func _glow(size: float) -> MeshInstance3D:
+	if not _mats.has("glow"):
+		var m := ShaderMaterial.new()
+		m.shader = load("res://scenes/walk/glow.gdshader")
+		_mats["glow"] = m
+		_mats["glow_mesh"] = QuadMesh.new()
+	var mi := MeshInstance3D.new()
+	mi.mesh = _mats["glow_mesh"]
+	mi.material_override = _mats["glow"]
+	mi.scale = Vector3.ONE * size
+	return mi
+
+
+func _build_party() -> void:
+	_pos = _run.walk_pos if _run.walk_pos != null else Layout.START
+	if not free_at(_pos):
+		_pos = _near_free(_pos)
+	for i in RunState.progress.lineup.size():
+		var id := str(RunState.progress.lineup[i])
+		var col := Color.WHITE
+		for d in GameData.data.party:
+			if d.id == id:
+				col = d.color
+		var fig := Figure.new()
+		_view.add_child(fig)
+		fig.setup(id, col, _mats["body"])
+		fig.rotation.y = atan2(_facing.x, _facing.y)
+		_party.append(fig)
+	_lantern = _glow(1.5)
+	_party[0].carry_lantern(_lantern)
+	# 後ろの2人が並ぶ足あと。入口では水路の側に並ぶ
+	for back in [-_facing, Vector2(0.2, 1.0), Vector2(1.0, 0.2), Vector2(-1.0, 0.0), Vector2(0.0, -1.0)]:
+		if clear_line(_pos, _pos + back * 1.9):
+			for k in 20:
+				_trail.append(_pos + back * 1.9 * (1.0 - k / 19.0))
+			break
+	if _trail.is_empty():
+		_trail.append(_pos)
+	_place_party(0.0, 0.0)
+	_hand = Vector3(_pos.x, 1.05, _pos.y)
+
+
+func _build_foes() -> void:
+	for i in _run.picks.size():
+		if _run.beaten.has(i):
+			continue
+		_groups.append(_make_group(i))
+
+
+func _make_group(i: int) -> FoeGroup:
+	var g := FoeGroup.new()
+	g.index = i
+	g.home = Layout.HOMES[i]
+	g.roam = Layout.ROAM[i]
+	g.boss = i == _run.picks.size() - 1
+	g.pos = g.home
+	g._goal = g.home
+	var enc = GameData.data.find_encounter(_run.picks[i])
+	var ids: Array = enc.enemies.duplicate()
+	if not g.boss:
+		# 格の高い敵が先頭に立つ
+		ids.sort_custom(func(a, b): return GameData.data.enemies[a].rank > GameData.data.enemies[b].rank)
+	for k in ids.size():
+		var def = GameData.data.enemies[ids[k]]
+		var fig := Figure.new()
+		_view.add_child(fig)
+		fig.setup(ids[k], def.color, _mats["body"])
+		var off := Vector2.ZERO
+		if g.boss:
+			off = Vector2((k - (ids.size() - 1) / 2.0) * 1.5, 0.0 if ids[k] == "black_sail" else 0.55)
+			fig.rotation.y = 0.0 if fig.still else PI / 4
+		elif k > 0:
+			off = Vector2.from_angle(PI * 0.25 + k * TAU / 3.0 + i) * (0.75 if fig.beast else 0.95)
+		else:
+			fig.rotation.y = randf() * TAU
+		if fig.beast and k == 0:
+			g.run_speed = 4.1
+		g.members.append({"node": fig, "off": off, "p": g.home + off})
+		fig.position = Vector3(g.home.x + off.x, 0, g.home.y + off.y)
+	return g
+
+
+## 門の格子と、倒した群れの数だけともる4つの灯り
+func _build_gate() -> void:
+	_gate = Node3D.new()
+	_gate.position = Vector3(Layout.GATE.x, 0, Layout.GATE.y + 0.75)
+	_view.add_child(_gate)
+	var g := Geo.new()
+	for k in 8:
+		g.box(Geo.at(-1.14 + k * 0.326, 1.25, 0), Vector3(0.085, 2.5, 0.085), Shapes.IRON)
+	for y in [0.35, 1.2, 2.05]:
+		g.box(Geo.at(0, y, 0.0), Vector3(2.6, 0.1, 0.11), Geo.dim(Shapes.WOOD, 0.8))
+	var bars := MeshInstance3D.new()
+	bars.name = "Bars"
+	bars.mesh = g.mesh()
+	bars.material_override = _mats["body"]
+	_gate.add_child(bars)
+	var n: int = _run.picks.size() - 1
+	var lit: int = _run.beaten.size() - (1 if just_won >= 0 else 0)
+	for k in n:
+		var lamp := Node3D.new()
+		lamp.name = "Lamp%d" % k
+		lamp.position = Vector3((k - (n - 1) / 2.0) * 0.7, 2.14, 0.3)
+		_gate.add_child(lamp)
+		_light_lamp(k, k < lit)
+	_set_gate(lit >= n)
+
+
+func _light_lamp(k: int, on: bool) -> void:
+	var lamp := _gate.get_node("Lamp%d" % k)
+	for c in lamp.get_children():
+		c.free()
+	var g := Geo.new()
+	Shapes.lantern(g, Transform3D.IDENTITY, on)
+	var mi := MeshInstance3D.new()
+	mi.mesh = g.mesh()
+	mi.material_override = _mats["body"]
+	lamp.add_child(mi)
+	if on:
+		var gl := _glow(1.7)
+		gl.position = Vector3(0, 0.16, 0)
+		lamp.add_child(gl)
+
+
+func _set_gate(open: bool) -> void:
+	_gate_open = open
+	_gate.get_node("Bars").position.y = 2.25 if open else 0.0
+	_gate_nav(open)
+
+
+func _gate_nav(open: bool) -> void:
+	var a := Layout.nav_cell(Layout.GATE + Vector2(-1.4, 0.45))
+	var b := Layout.nav_cell(Layout.GATE + Vector2(1.4, 1.1))
+	for z in range(a.y, b.y + 1):
+		for x in range(a.x, b.x + 1):
+			var p := Layout.nav_pos(Vector2i(x, z))
+			_nav.set_point_solid(Vector2i(x, z), not open or not _layout.walkable(roundi(p.x - 0.27), roundi(p.y)) or not _layout.walkable(roundi(p.x + 0.27), roundi(p.y)))
+
+
+func _build_ui() -> void:
+	var back := Button.new()
+	back.text = "◀ 行き先"
+	back.position = Vector2(8, 8)
+	back.custom_minimum_size = Vector2(88, 40)
+	back.add_theme_font_size_override("font_size", 14)
+	back.flat = true
+	back.modulate = Color(1, 1, 1, 0.75)
+	back.focus_mode = Control.FOCUS_NONE
+	back.pressed.connect(func():
+		if not _busy:
+			_run.walk_pos = _safe_pos()
+			left.emit())
+	add_child(back)
+	_toast = Label.new()
+	_toast.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	_toast.offset_top = 92
+	_toast.offset_bottom = 130
+	_toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_toast.add_theme_font_size_override("font_size", 22)
+	_toast.add_theme_color_override("font_color", Color(1.0, 0.93, 0.8))
+	_toast.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+	_toast.add_theme_constant_override("outline_size", 8)
+	_toast.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_toast.modulate.a = 0.0
+	add_child(_toast)
+
+
+func _say(text: String, time: float = 1.6) -> void:
+	_toast.text = text
+	if _toast_tween != null:
+		_toast_tween.kill()
+	_toast_tween = create_tween()
+	_toast_tween.tween_property(_toast, "modulate:a", 1.0, 0.25)
+	_toast_tween.tween_interval(time)
+	_toast_tween.tween_property(_toast, "modulate:a", 0.0, 0.5)
+
+
+func _fit() -> void:
+	var s := size
+	if s.x < 2 or s.y < 2:
+		return
+	var asp := s.x / s.y
+	_view_h = maxf(VIEW_W / asp, VIEW_H_MIN)
+	# 1つの粒が画面の約1点ぶん。横長の大きな画面では粗くして軽くする
+	var k := minf(1.0, 900.0 / maxf(s.x, s.y))
+	_view.size = Vector2i(int(ceil(s.x * k)), int(ceil(s.y * k)))
+
+
+func _set_screen(key: String, v: Variant) -> void:
+	(_screen.material as ShaderMaterial).set_shader_parameter(key, v)
+
+
+# --- 道 --------------------------------------------------------------------
+
+func free_at(p: Vector2) -> bool:
+	return not _nav.is_point_solid(Layout.nav_cell(p))
+
+
+## a から b まで、まっすぐ歩けるか
+func clear_line(a: Vector2, b: Vector2) -> bool:
+	var d := b - a
+	var n := int(ceil(d.length() / 0.2))
+	for i in range(1, n + 1):
+		if not free_at(a + d * (float(i) / n)):
+			return false
+	return true
+
+
+func _near_free(p: Vector2) -> Vector2:
+	var c := Layout.nav_cell(p)
+	var best := _pos
+	var best_d := 1e9
+	for rad in range(0, 9):
+		for dz in range(-rad, rad + 1):
+			for dx in range(-rad, rad + 1):
+				if maxi(absi(dx), absi(dz)) != rad:
+					continue
+				var q := c + Vector2i(dx, dz)
+				if _nav.is_in_boundsv(q) and not _nav.is_point_solid(q):
+					var at := Layout.nav_pos(q)
+					var d := at.distance_squared_to(p)
+					if d < best_d:
+						best_d = d
+						best = at
+		if best_d < 1e8:
+			return best
+	return best
+
+
+## a から b への道。まっすぐ行ける所は1つにまとめる
+func find_path(a: Vector2, b: Vector2) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	if not free_at(a):
+		a = _near_free(a)
+	if not free_at(b):
+		b = _near_free(b)
+	var raw := _nav.get_id_path(Layout.nav_cell(a), Layout.nav_cell(b), true)
+	if raw.is_empty():
+		return out
+	var pts := PackedVector2Array()
+	for c in raw:
+		pts.append(Layout.nav_pos(c))
+	if Layout.nav_cell(b) == raw[raw.size() - 1]:
+		pts[pts.size() - 1] = b
+	var at := a
+	var i := 0
+	while i < pts.size():
+		var j := i
+		while j + 1 < pts.size() and clear_line(at, pts[j + 1]):
+			j += 1
+		out.append(pts[j])
+		at = pts[j]
+		i = j + 1
+	return out
+
+
+# --- 操作 ------------------------------------------------------------------
+
+func _gui_input(ev: InputEvent) -> void:
+	if ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_LEFT:
+		if ev.pressed:
+			_pressing = true
+			_press_time = 0.0
+			_press_at = ev.position
+			_repath = 0.0
+			var g := _ground(ev.position)
+			_goal = g if free_at(g) else _near_free(g)
+			_path = find_path(_pos, _goal)
+			_ring.position = Vector3(_goal.x, 0.03, _goal.y)
+			_ring_t = 0.0
+		elif _pressing:
+			_pressing = false
+			if _press_time > HOLD:
+				_goal = null
+				_path.clear()
+		accept_event()
+	elif ev is InputEventMouseMotion and _pressing:
+		_press_at = ev.position
+
+
+## 画面の点が指す床の場所
+func _ground(p: Vector2) -> Vector2:
+	var h := _view_h * _zoom
+	var w := h * size.x / size.y
+	var at := _focus + _r * ((p.x / size.x - 0.5) * w) + _u * ((0.5 - p.y / size.y) * h)
+	at += _f * (-at.y / _f.y)
+	return Vector2(at.x, at.z)
+
+
+func _keys() -> Vector2:
+	var v := Vector2.ZERO
+	if Input.is_physical_key_pressed(KEY_LEFT) or Input.is_physical_key_pressed(KEY_A):
+		v.x -= 1
+	if Input.is_physical_key_pressed(KEY_RIGHT) or Input.is_physical_key_pressed(KEY_D):
+		v.x += 1
+	if Input.is_physical_key_pressed(KEY_UP) or Input.is_physical_key_pressed(KEY_W):
+		v.y += 1
+	if Input.is_physical_key_pressed(KEY_DOWN) or Input.is_physical_key_pressed(KEY_S):
+		v.y -= 1
+	if v == Vector2.ZERO:
+		return v
+	# 画面の上 = 奥
+	var up := Vector2(_f.x, _f.z).normalized()
+	return (Vector2(_r.x, _r.z) * v.x + up * v.y).normalized()
+
+
+## 壁に当たったら、壁に沿ってすべる
+func _slide(dir: Vector2, step: float) -> Vector2:
+	for a in [0.0, 0.5, -0.5, 1.0, -1.0]:
+		var q: Vector2 = _pos + dir.rotated(a) * step
+		if free_at(q):
+			return q
+	return _pos
+
+
+func _walk(dt: float) -> void:
+	var from := _pos
+	var step := SPEED * dt
+	var key := _keys()
+	if key != Vector2.ZERO:
+		_goal = null
+		_path.clear()
+		_pos = _slide(key, step)
+	elif _pressing and _press_time > HOLD:
+		# 押したまま: 指のほうへ
+		var g := _ground(_press_at)
+		var d := g - _pos
+		if d.length() > 0.35:
+			if clear_line(_pos, g):
+				_pos += d.normalized() * minf(step, d.length())
+				_path.clear()
+			else:
+				_repath -= dt
+				if _repath <= 0.0:
+					_repath = 0.15
+					var to := _near_free(g)
+					_path = find_path(_pos, to)
+					var l := 0.0
+					var at := _pos
+					for p in _path:
+						l += at.distance_to(p)
+						at = p
+					# 壁の向こうを指しているだけなら、遠回りはしない
+					if l > d.length() * 2.0 + 4.0:
+						_path.clear()
+				if _path.is_empty():
+					_pos = _slide(d.normalized(), step)
+				else:
+					_follow(step)
+	else:
+		_follow(step)
+	var moved := _pos - from
+	var speed := moved.length() / maxf(dt, 0.001)
+	_debug_speed = speed
+	if moved.length() > 0.0005:
+		_facing = moved.normalized()
+		if _trail.is_empty() or _trail[_trail.size() - 1].distance_to(_pos) > 0.08:
+			_trail.append(_pos)
+			if _trail.size() > 60:
+				_trail.remove_at(0)
+	_place_party(dt, speed)
+
+
+func _follow(step: float) -> void:
+	while step > 0.0 and not _path.is_empty():
+		var to := _path[0] - _pos
+		if to.length() <= step:
+			_pos = _path[0]
+			step -= to.length()
+			_path.remove_at(0)
+		else:
+			_pos += to.normalized() * step
+			step = 0.0
+
+
+## 足あとの、先頭から back だけ後ろの場所
+func _behind(back: float) -> Vector2:
+	var at := _pos
+	for i in range(_trail.size() - 1, -1, -1):
+		var d := at.distance_to(_trail[i])
+		if d >= back:
+			return at.lerp(_trail[i], back / maxf(d, 0.001))
+		back -= d
+		at = _trail[i]
+	return at
+
+
+func _place_party(dt: float, speed: float) -> void:
+	for i in _party.size():
+		var fig = _party[i]
+		var p := _pos if i == 0 else _behind(i * 0.85)
+		var was := Vector2(fig.position.x, fig.position.z)
+		fig.position = Vector3(p.x, 0, p.y)
+		var face := p - was if dt > 0.0 else _facing
+		if i == 0:
+			face = _facing
+		if face.length() > 0.004:
+			var a := atan2(face.x, face.y)
+			fig.rotation.y = lerp_angle(fig.rotation.y, a, minf(dt * 14.0, 1.0)) if dt > 0.0 else a
+		fig.animate(dt, speed if i == 0 else minf(p.distance_to(was) / maxf(dt, 0.001), 7.0))
+
+
+# --- 進行 ------------------------------------------------------------------
+
+func _process(dt: float) -> void:
+	dt = minf(dt, 0.05)
+	if not _busy:
+		_calm = maxf(_calm - dt, 0.0)
+		if _pressing:
+			_press_time += dt
+		_walk(dt)
+		for g in _groups:
+			if g.step(dt, _pos, _calm <= 0.0, self):
+				_alert(g)
+			if _calm <= 0.0 and g.touches(_pos):
+				_encounter(g)
+				break
+		_check_gate(dt)
+	_step_view(dt)
+
+
+func _check_gate(dt: float) -> void:
+	_gate_said = maxf(_gate_said - dt, 0.0)
+	var d := _pos.distance_to(Layout.GATE + Vector2(0, 1.6))
+	if not _gate_open and d < 1.1 and _gate_said <= 0.0:
+		_gate_said = 6.0
+		_say("見張りがあと%d組いる" % _run.guards_left())
+
+
+## 見つかった。頭の上に「！」
+func _alert(g) -> void:
+	Sfx.play("chime", 1.5, -8.0)
+	var node: Node3D = g.members[0]["node"]
+	var geo := Geo.new()
+	var c := Color(1.0, 0.72, 0.18, 0.8)
+	geo.lathe(Transform3D.IDENTITY, [Vector2(0.045, 0.2), Vector2(0.085, 0.58), Vector2(0, 0.6)], 6, c)
+	geo.ball(Geo.at(0, 0.07, 0), Vector3(0.075, 0.075, 0.075), 6, c)
+	var mark := MeshInstance3D.new()
+	mark.mesh = geo.mesh()
+	mark.material_override = _mats["body"]
+	mark.position = Vector3(0, node.tall / node.scale.y + 0.2, 0)
+	mark.scale = Vector3.ONE * 0.1
+	node.add_child(mark)
+	var t := create_tween()
+	t.tween_property(mark, "scale", Vector3.ONE * 1.1 / node.scale.y, 0.16).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	t.tween_interval(0.7)
+	t.tween_property(mark, "scale", Vector3.ONE * 0.01, 0.12)
+	t.tween_callback(mark.queue_free)
+
+
+## 触れた。寄って白く光り、暗くなって戦闘へ
+func _encounter(g) -> void:
+	_busy = true
+	_pressing = false
+	_goal = null
+	_path.clear()
+	_run.walk_pos = _safe_pos()
+	_run.met_pos = _pos
+	_run.met_dir = _facing
+	Sfx.play("heavy", 0.9)
+	var t := create_tween()
+	t.tween_method(func(v): _set_screen("flash", v), 0.0, 0.55, 0.06)
+	t.tween_method(func(v): _set_screen("flash", v), 0.55, 0.0, 0.16)
+	t.parallel().tween_property(self, "_zoom", 0.62, 0.42).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	t.parallel().tween_method(func(v): _set_screen("fade", v), 1.0, 0.0, 0.2).set_delay(0.22)
+	t.tween_callback(func(): met.emit(g.index))
+
+
+## 戻ってきたときに立つ場所。残っている群れの居場所に近すぎれば、来た道を少し戻る
+func _safe_pos() -> Vector2:
+	var back := 0.0
+	while back < 5.0:
+		var p := _behind(back)
+		var ok := free_at(p)
+		for g in _groups:
+			ok = ok and p.distance_to(g.home) > 2.4 + g.roam * 0.5
+		if ok:
+			return p
+		back += 0.4
+	return _pos
+
+
+## 勝って戻ってきた: 倒した群れが煙になって消え、門の灯りが1つともる。4つめなら門が開く
+func _show_beaten() -> void:
+	var enc = GameData.data.find_encounter(_run.picks[just_won])
+	var at: Vector2 = _pos + _facing * 1.4
+	if not free_at(at):
+		at = _near_free(at)
+	for k in enc.enemies.size():
+		var fig := Figure.new()
+		_view.add_child(fig)
+		fig.setup(enc.enemies[k], GameData.data.enemies[enc.enemies[k]].color, _mats["body"])
+		var o := Vector2.from_angle(k * 2.1) * (0.6 if k else 0.0)
+		fig.position = Vector3(at.x + o.x, 0, at.y + o.y)
+		fig.rotation = Vector3(-PI / 2 * (0.0 if fig.beast else 0.9), k * 1.9, PI * 0.5 if fig.beast else 0.0)
+		fig.position.y = 0.15
+		var t := create_tween()
+		t.tween_interval(0.5 + k * 0.08)
+		t.tween_property(fig, "scale", Vector3.ONE * 0.01, 0.28).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		t.tween_callback(fig.queue_free)
+	var n: int = _run.beaten.size()
+	var all: bool = _run.guards_left() <= 0
+	var tw := create_tween()
+	tw.tween_interval(0.9)
+	tw.tween_callback(func():
+		_light_lamp(n - 1, true)
+		if all:
+			_say("奥の門が開いた")
+			Sfx.play("thud", 0.7))
+	if all:
+		tw.tween_property(_gate.get_node("Bars"), "position:y", 2.25, 0.9).set_trans(Tween.TRANS_QUAD)
+		tw.tween_callback(func(): _set_gate(true))
+
+
+# --- 絵 --------------------------------------------------------------------
+
+func _focus_goal() -> Vector3:
+	# 進む先（上）が少し広く見えるように、仲間をまんなかより下に置く
+	var up := Vector3(_f.x, 0, _f.z).normalized()
+	var g := Vector3(_pos.x, 0.6, _pos.y) + up * 1.6
+	# 入口では、画面の下に何もない所を広く見せない
+	var low := Vector3(36.5, 0, 59.0).dot(_u) + _view_h * 0.5 - 2.6
+	return g + _u * maxf(low - g.dot(_u), 0.0)
+
+
+func _step_view(dt: float) -> void:
+	_focus = _focus.lerp(_focus_goal(), 1.0 - exp(-dt * 7.0))
+	var h := _view_h * _zoom
+	_cam.size = h
+	# 粒の大きさの単位で動かし、残りは画面に出すときにずらす（歩いても粒がちらつかない）
+	var px := h / _view.size.y
+	var a := _focus.dot(_r)
+	var b := _focus.dot(_u)
+	var sa := roundf(a / px) * px
+	var sb := roundf(b / px) * px
+	_cam.position = _r * sa + _u * sb + _f * (_focus.dot(_f) - 40.0)
+	_set_screen("shift", Vector2((a - sa) / px / _view.size.x, -(b - sb) / px / _view.size.y))
+	var hand := _lantern.global_position if _lantern.is_inside_tree() else Vector3(_pos.x, 1.0, _pos.y)
+	hand.y = 1.05
+	_hand = _hand.lerp(hand, 1.0 - exp(-dt * 16.0)) if dt > 0.0 else hand
+	for k in ["solid", "floor", "water", "body"]:
+		_mats[k].set_shader_parameter("hand", _hand)
+	_lamp_t -= dt
+	if _lamp_t <= 0.0:
+		_lamp_t = 0.2
+		_lamps()
+	var list: Array[Vector4] = []
+	for fig in _party:
+		list.append(Vector4(fig.position.x, fig.position.z, fig.radius, fig.tall))
+	for g in _groups:
+		for m in g.members:
+			if list.size() < BODIES and m["p"].distance_to(_pos) < 13.0:
+				list.append(Vector4(m["p"].x, m["p"].y, m["node"].radius, m["node"].tall))
+	var count := list.size()
+	while list.size() < BODIES:
+		list.append(Vector4.ZERO)
+	_mats["floor"].set_shader_parameter("bodies", list)
+	_mats["floor"].set_shader_parameter("body_count", count)
+	if _ring_t < 1.0:
+		_ring_t = minf(_ring_t + dt * 2.6, 1.0)
+		_ring.visible = _ring_t < 1.0
+		_ring.scale = Vector3.ONE * lerpf(0.42, 0.12, _ring_t)
+
+
+## 水と床に映す灯り。いま見えている所に近いものだけ
+func _lamps() -> void:
+	var near: Array = _layout.lamps.filter(func(l): return not l.has("hidden"))
+	var c := Vector2(_focus.x, _focus.z)
+	near.sort_custom(func(a, b): return c.distance_squared_to(Vector2(a["x"], a["z"])) < c.distance_squared_to(Vector2(b["x"], b["z"])))
+	var p: Array[Vector4] = []
+	var q: Array[Vector4] = []
+	for i in LAMPS - 1:
+		var l: Dictionary = near[i]
+		p.append(Vector4(l["x"], l["y"], l["z"], 0))
+		q.append(Vector4(l["col"].r, l["col"].g, l["col"].b, 0) * 0.85)
+	p.append(Vector4(_hand.x, _hand.y, _hand.z, 0))
+	q.append(Vector4(1.0, 0.6, 0.27, 0) * 0.5)
+	for k in ["floor", "water"]:
+		_mats[k].set_shader_parameter("lamp_pos", p)
+		_mats[k].set_shader_parameter("lamp_col", q)

@@ -2305,11 +2305,13 @@ func _show_result() -> void:
 		var label := "次へ（%d / %d 戦目）" % [floor_no + 1, floors]
 		if floor_no + 1 == floors:
 			label = "ボスに挑む"
+		if _context.get("walk", false):
+			label = "先へ進む"
 		_add_button(label, func(): battle_finished.emit(won, "next"))
 	else:
 		_prompt.text = "%d戦目で力尽きた" % floor_no
 		head = "覚えた技と伸びた能力は残る"
-		_add_menu_button("もう一度挑む", "1戦目から", func(): battle_finished.emit(won, "again"), true, SKILL_BUTTON_SIZE, INFO_COLOR)
+		_add_menu_button("もう一度挑む", "入口から" if _context.get("walk", false) else "1戦目から", func(): battle_finished.emit(won, "again"), true, SKILL_BUTTON_SIZE, INFO_COLOR)
 		_add_menu_button("行き先を選ぶ", "", func(): battle_finished.emit(won, "select"), true, SKILL_BUTTON_SIZE)
 	var summary := _growth_summary()
 	_set_info("\n".join(PackedStringArray([head, summary].filter(func(t): return t != ""))))

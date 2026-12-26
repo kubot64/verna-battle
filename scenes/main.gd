@@ -10,6 +10,7 @@ const Credits = preload("res://scenes/credits/credits.gd")
 const StatusScreen = preload("res://scenes/status/status_screen.gd")
 const WorldMap = preload("res://scenes/map/world_map.gd")
 const StoryScene = preload("res://scenes/story/story_scene.gd")
+const WalkScene = preload("res://scenes/walk/walk_scene.gd")
 const Tavern = preload("res://scenes/tavern/tavern.gd")
 ## 踏破したあとに一度だけ見せる場面（ダンジョンのID -> 場面のID）
 const STORY_AFTER := {"sealed_quarry": "garud_home"}
@@ -124,7 +125,7 @@ func _show_select() -> void:
 	select.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(select)
 	select.chosen.connect(_enter)
-	select.continue_run.connect(_start_battle)
+	select.continue_run.connect(_go_on)
 	select.reset_save.connect(func():
 		RunState.delete_save()
 		_show_select())
@@ -146,7 +147,30 @@ func _show_status(back: Callable) -> void:
 
 func _enter(dungeon_id: String) -> void:
 	RunState.enter_dungeon(dungeon_id)
-	_start_battle()
+	_go_on()
+
+
+## ダンジョンを進む。歩くダンジョンなら歩く画面へ、ほかはそのまま次の戦闘へ
+func _go_on(just_won: int = -1) -> void:
+	if not RunState.dungeon.dungeon.walk:
+		_start_battle()
+		return
+	_clear()
+	RunState.in_dungeon = true
+	RunState.save_game()
+	var walk := WalkScene.new()
+	walk.just_won = just_won
+	walk.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(walk)
+	walk.met.connect(func(index):
+		RunState.dungeon.face(index)
+		_start_battle())
+	# 途中で出ても、つづきから同じ所へ戻れる
+	walk.left.connect(func():
+		_town = RunState.dungeon.dungeon.town
+		RunState.save_game()
+		_show_select())
+	Bgm.play("cellar")
 
 
 func _start_battle() -> void:
@@ -170,6 +194,7 @@ func _start_battle() -> void:
 		"attempt": int(RunState.attempts.get(run.dungeon.id, 1)),
 		"clears": int(RunState.clears.get(run.dungeon.id, 0)),
 		"rest_heal": run.rest_heal(GameData.data.rules),
+		"walk": run.dungeon.walk,
 	})
 
 
@@ -205,7 +230,7 @@ func _on_battle_finished(won: bool, choice: String) -> void:
 			_show_credits()
 			return
 	elif won and choice == "next":
-		_start_battle()
+		_go_on(RunState.dungeon.beaten.back())
 		return
 	if choice == "select":
 		RunState.in_dungeon = false
