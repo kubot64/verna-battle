@@ -20,7 +20,8 @@ void fragment() {
 	// ランタンのすぐそばでも白く飛ばない
 	lit += h / (1.0 + dot(h, vec3(0.3, 0.6, 0.1)) * 0.9);
 	lit /= 1.0 + dot(lit, vec3(0.3, 0.6, 0.1)) * 0.22;
+	lit += beam_light(w, n) * 0.6;
 	float rim = pow(1.0 - clamp(dot(n, -look), 0.0, 1.0), 2.2);
 	vec3 c = COLOR.rgb * lit * 1.3 + rim * vec3(0.40, 0.55, 0.80) * 0.30 * (0.35 + 0.65 * max(0.0, n.y + 0.3));
-	ALBEDO = to_screen(c + COLOR.rgb * COLOR.a * 1.9);
+	ALBEDO = to_screen(veil(c, w, 0.35) + COLOR.rgb * COLOR.a * 1.9);
 }

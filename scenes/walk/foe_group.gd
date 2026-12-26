@@ -2,7 +2,6 @@ extends RefCounted
 ## 歩き回る敵の群れ1つ。1戦ぶんの敵がひとかたまりで動く。
 ## 見つけると「！」を出してから追ってきて、離れると持ち場へ戻る。ボスは動かない。
 
-const Layout = preload("res://scenes/walk/warehouse_layout.gd")
 enum { ROAM, ALERT, CHASE, RETURN }
 
 const SEE := 4.6
@@ -92,7 +91,7 @@ func step(dt: float, hero: Vector2, awake: bool, walk) -> bool:
 		var v := (next - from) / maxf(dt, 0.001)
 		m["p"] = next
 		var node = m["node"]
-		node.position = Vector3(next.x, 0, next.y)
+		node.position = walk._up(next)
 		var face := v
 		if boss or state == ALERT or (state == CHASE and d < 1.6):
 			face = hero - next if d < 9.0 else Vector2(0, 1)

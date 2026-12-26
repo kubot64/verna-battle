@@ -1,43 +1,15 @@
-extends RefCounted
-## 港の地下倉庫の間取り。床・水路・壁の高さ・置き物・ランタンの場所を決める。
-## 形を変えたら tools/bake_warehouse.gd を実行して、立体と灯りを作り直す（assets/warehouse/ に入る）。
-##
-## 1マスは 1x1 で、中心が整数の座標。画面では -z が右上、-x が左上。
+extends "res://scenes/walk/walk_layout.gd"
+## 港の地下倉庫の間取り。
 ## 船着き場（下）→ 水路をまたぐ橋 → 荷置き場 → 見張り部屋 → 黒帆のねぐら（上）と、上へ進む一本道。
-
-const W := 42
-const H := 64
-const VOID := 0
-const FLOOR := 1
-const WATER := 2
-const BRIDGE := 3
-## 奥の壁の高さ、手前の（向こうに床がある）低い壁の高さ、水面の高さ
-const WALL := 3.0
-const LOW := 0.5
-const WATER_Y := -0.42
-## 灯りの影と通れるかを調べる細かさ（1マスをいくつに分けるか）
-const SUB := 4
-
-const START := Vector2(33.0, 56.0)
-const GATE := Vector2(12.0, 15.6)
-## 敵の群れの居場所。ダンジョンの階の順（最後がボス）。そばを歩き回る範囲も
-const HOMES: Array[Vector2] = [Vector2(29.4, 52.0), Vector2(30.6, 36.6), Vector2(12.2, 34.4), Vector2(12.2, 20.4), Vector2(12.0, 6.4)]
-const ROAM: Array[float] = [1.2, 1.7, 1.9, 1.4, 0.0]
-const LANTERN_COL := Color(1.0, 0.53, 0.22)
-
-var kind := PackedByteArray()
-var wall := PackedFloat32Array()
-## 歩けないマスより細かい、置き物の足もと: [x, z, 半径x, 半径z, 高さ, 歩けないか]
-var solids: Array = []
-## 置き物: {"kind", "x", "z", "a"（向き）, ...}
-var props: Array = []
-## 灯り: {"x","y","z","col","i"（強さ）,"r"（届く距離）}
-var lamps: Array = []
 
 
 func _init() -> void:
-	kind.resize(W * H)
-	wall.resize(W * H)
+	_setup(42, 64)
+	start = Vector2(33.0, 56.0)
+	gate = Vector2(12.0, 15.6)
+	corner = Vector3(36.5, 0, 59.0)
+	homes = [Vector2(29.4, 52.0), Vector2(30.6, 36.6), Vector2(12.2, 34.4), Vector2(12.2, 20.4), Vector2(12.0, 6.4)]
+	roam = [1.2, 1.7, 1.9, 1.4, 0.0]
 	# 船着き場
 	_rect(26, 50, 34, 59, FLOOR)
 	_rect(35, 42, 37, 59, WATER)
@@ -59,79 +31,6 @@ func _init() -> void:
 	_rect(5, 3, 19, 13, FLOOR)
 	_walls()
 	_furnish()
-
-
-func _rect(x0: int, z0: int, x1: int, z1: int, k: int) -> void:
-	for z in range(z0, z1 + 1):
-		for x in range(x0, x1 + 1):
-			kind[z * W + x] = k
-
-
-func at(x: int, z: int) -> int:
-	return kind[z * W + x] if x >= 0 and z >= 0 and x < W and z < H else VOID
-
-
-func wall_at(x: int, z: int) -> float:
-	return wall[z * W + x] if x >= 0 and z >= 0 and x < W and z < H else 0.0
-
-
-func walkable(x: int, z: int) -> bool:
-	var k := at(x, z)
-	return k == FLOOR or k == BRIDGE
-
-
-func _walls() -> void:
-	for z in H:
-		for x in W:
-			if at(x, z) != VOID:
-				continue
-			var near := false
-			for a in range(-1, 2):
-				for b in range(-1, 2):
-					near = near or at(x + a, z + b) != VOID
-			if not near:
-				continue
-			# すぐ向こうに床があると、高い壁が床を隠す。そこは低くする
-			var low := false
-			for o in [[-1, 0], [0, -1], [-1, -1], [-2, -2], [-2, -1], [-1, -2]]:
-				low = low or at(x + o[0], z + o[1]) != VOID
-			wall[z * W + x] = LOW if low else WALL
-
-
-func _put(k: String, x: float, z: float, a: float = 0.0, o: Dictionary = {}) -> void:
-	var p := {"kind": k, "x": x, "z": z, "a": a}
-	p.merge(o)
-	props.append(p)
-
-
-func _solid(x: float, z: float, rx: float, rz: float, h: float, blocks: bool = true) -> void:
-	solids.append([x, z, rx, rz, h, blocks])
-
-
-## 木箱を n 段。a は少しずらした向き
-func _crates(x: float, z: float, n: int, a: float = 0.0, mark: bool = false) -> void:
-	_put("crates", x, z, a, {"n": n, "mark": mark})
-	_solid(x, z, 0.46, 0.46, 0.86 * n)
-
-
-func _barrel(x: float, z: float, lying: bool = false, a: float = 0.0) -> void:
-	_put("barrel", x, z, a, {"lying": lying})
-	_solid(x, z, 0.38, 0.38, 0.75 if lying else 0.95)
-
-
-## 壁に掛けたランタン。north は北の壁（奥の右側）、でなければ西の壁（奥の左側）
-func _wall_lamp(x: float, z: float, north: bool, i: float = 2.4, r: float = 8.0) -> void:
-	_put("bracket", x, z, 0.0 if north else PI / 2, {"north": north})
-	var p := Vector3(x, 1.95, z + 0.5) if north else Vector3(x + 0.5, 1.95, z)
-	lamps.append({"x": p.x, "y": p.y, "z": p.z, "col": LANTERN_COL, "i": i, "r": r, "wall": true})
-
-
-## 柱に吊るしたランタン
-func _post_lamp(x: float, z: float, a: float, i: float = 2.2, r: float = 7.5) -> void:
-	_put("post", x, z, a)
-	_solid(x, z, 0.16, 0.16, 0.6)
-	var tip := Vector2(sin(a), cos(a)) * 0.5
-	lamps.append({"x": x + tip.x, "y": 1.75, "z": z + tip.y, "col": LANTERN_COL, "i": i, "r": r})
 
 
 func _furnish() -> void:
@@ -290,57 +189,3 @@ func _furnish() -> void:
 	_solid(18.6, 10.0, 0.45, 0.6, 0.5)
 	lamps.append({"x": 12.0, "y": 2.4, "z": 4.6, "col": Color(1.0, 0.62, 0.34), "i": 1.1, "r": 6.5, "hidden": true})
 	_put("coil", 6.6, 9.4)
-
-
-## 灯りの影のもとになる高さ（1マスを SUB x SUB に分けた点ごと）
-func height_grid() -> PackedFloat32Array:
-	var g := PackedFloat32Array()
-	g.resize(W * SUB * H * SUB)
-	for z in H * SUB:
-		for x in W * SUB:
-			var px := (x + 0.5) / SUB - 0.5
-			var pz := (z + 0.5) / SUB - 0.5
-			g[z * W * SUB + x] = wall_at(roundi(px), roundi(pz))
-	for s in solids:
-		_stamp(g, s[0], s[1], s[2], s[3], s[4])
-	return g
-
-
-func _stamp(g: PackedFloat32Array, x: float, z: float, rx: float, rz: float, v: float) -> void:
-	for iz in range(int((z - rz + 0.5) * SUB), int(ceil((z + rz + 0.5) * SUB))):
-		for ix in range(int((x - rx + 0.5) * SUB), int(ceil((x + rx + 0.5) * SUB))):
-			if ix >= 0 and iz >= 0 and ix < W * SUB and iz < H * SUB:
-				var i := iz * W * SUB + ix
-				g[i] = maxf(g[i], v)
-
-
-## 歩ける所。1マスを 2x2 に分けた道の網。pad は体の太さ
-func nav(pad: float = 0.27) -> AStarGrid2D:
-	var a := AStarGrid2D.new()
-	a.region = Rect2i(0, 0, W * 2, H * 2)
-	a.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
-	a.default_compute_heuristic = AStarGrid2D.HEURISTIC_OCTILE
-	a.default_estimate_heuristic = AStarGrid2D.HEURISTIC_OCTILE
-	a.update()
-	for z in H * 2:
-		for x in W * 2:
-			var p := nav_pos(Vector2i(x, z))
-			var ok := true
-			for o in [Vector2(-pad, -pad), Vector2(pad, -pad), Vector2(-pad, pad), Vector2(pad, pad)]:
-				ok = ok and walkable(roundi(p.x + o.x), roundi(p.y + o.y))
-			if ok:
-				for s in solids:
-					if s[5] and absf(p.x - s[0]) < s[2] + pad and absf(p.y - s[1]) < s[3] + pad:
-						ok = false
-						break
-			if not ok:
-				a.set_point_solid(Vector2i(x, z))
-	return a
-
-
-static func nav_pos(c: Vector2i) -> Vector2:
-	return Vector2((c.x + 0.5) * 0.5 - 0.5, (c.y + 0.5) * 0.5 - 0.5)
-
-
-static func nav_cell(p: Vector2) -> Vector2i:
-	return Vector2i(clampi(floori((p.x + 0.5) * 2.0), 0, W * 2 - 1), clampi(floori((p.y + 0.5) * 2.0), 0, H * 2 - 1))

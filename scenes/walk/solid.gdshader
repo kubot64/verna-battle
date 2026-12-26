@@ -23,5 +23,6 @@ void fragment() {
 	vec3 alb = COLOR.rgb * g.r * 1.45;
 	vec3 lit = ambient_at(m) + decode(baked) * flick(w) * (0.8 + 0.4 * dot(m, normalize(n + vec3(0.2, 0.6, 0.3))));
 	lit += hand_light(w, m, hand_open(w + n * 0.12));
-	ALBEDO = to_screen(alb * lit * 1.25 + COLOR.rgb * COLOR.a * 1.9);
+	lit += beam_light(w, m);
+	ALBEDO = to_screen(veil(alb * lit * 1.25 + COLOR.rgb * COLOR.a * 1.9, w, 1.0));
 }

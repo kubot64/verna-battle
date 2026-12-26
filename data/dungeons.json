@@ -8,7 +8,7 @@
     ["brute_and_rat"],
     ["black_sail_den"]
   ]},
-  {"id": "fog_lighthouse", "town": "verna", "name": "霧の灯台", "stars": 2, "bg": "#26303a",
+  {"id": "fog_lighthouse", "town": "verna", "name": "霧の灯台", "stars": 2, "bg": "#26303a", "walk": true,
    "desc": "霧に包まれた岬の灯台。素早いコウモリが全体に鳴き、硬い人形は殴った相手を狙い返す。",
    "floors": [
     ["bat_flock", "doll_bat"],

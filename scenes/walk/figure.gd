@@ -15,6 +15,8 @@ var radius := 0.3
 var tall := 1.3
 var beast := false
 var still := false
+## 動き方: ""（人かネズミ）、"bat"、"doll"
+var kind := ""
 var _mat: Material
 var _body: Node3D
 var _limbs: Array[Node3D] = []
@@ -22,6 +24,7 @@ var _tail: Array[Node3D] = []
 var _phase := 0.0
 var _pace := 0.0
 var _lift := 0.0
+var _flap := 0.0
 
 
 ## id は party.json / enemies.json の ID。col はその色
@@ -32,6 +35,10 @@ func setup(id: String, col: Color, mat: Material) -> void:
 	match id:
 		"sewer_rat":
 			_rat(c)
+		"fog_bat":
+			_bat(c)
+		"lamp_doll":
+			_doll(c)
 		"crate":
 			var g := Geo.new()
 			var q := RandomNumberGenerator.new()
@@ -55,8 +62,8 @@ func _part(parent: Node3D, g: Geo, pivot: Vector3) -> MeshInstance3D:
 
 
 func _human(id: String, c: Color) -> void:
-	var big: float = {"harbor_brute": 1.32, "black_sail": 1.42, "brawler": 1.08, "thug": 1.04}.get(id, 1.0)
-	var wide: float = {"harbor_brute": 1.3, "black_sail": 1.12, "brawler": 1.2}.get(id, 1.0)
+	var big: float = {"harbor_brute": 1.32, "black_sail": 1.42, "storm_keeper": 1.42, "brawler": 1.08, "thug": 1.04}.get(id, 1.0)
+	var wide: float = {"harbor_brute": 1.3, "black_sail": 1.12, "storm_keeper": 1.05, "brawler": 1.2}.get(id, 1.0)
 	var pants := Color(0.16, 0.15, 0.17, 0)
 	var sleeve := c
 	var skin := Geo.dim(SKIN, 0.72) if id == "harbor_brute" else SKIN
@@ -160,6 +167,17 @@ func _human(id: String, c: Color) -> void:
 				g.box(Geo.at(0, 0, 0, k * TAU / 3 + PI) * Geo.at(0, head.y + 0.19, 0.19, 0, -0.35), Vector3(0.42, 0.15, 0.03), Geo.dim(brim, 1.5))
 			Shapes.hook(g, Geo.at(0, head.y + 0.21, head.z + 0.25, 0, -0.35), 0.075, Shapes.MARK)
 			g.box(Geo.at(0, head.y - 0.14, head.z + 0.15), Vector3(0.22, 0.2, 0.1), Color(0.05, 0.045, 0.05, 0))
+		"storm_keeper":
+			# 嵐の灯守り: 色あせた雨合羽と、つばの広い雨よけ帽、白いひげ。目が青白く光る
+			g.lathe(Geo.at(0, 0, 0), [Vector2(0.37, 0.06), Vector2(0.25, 0.5), Vector2(0.29, 0.8), Vector2(0.16, 0.95)], 9, Geo.dim(c, 0.72), null, 0.84)
+			g.lathe(Geo.at(0, 0, 0), [Vector2(0.33, 0.74), Vector2(0.17, 0.95)], 9, Geo.dim(c, 0.95), null, 0.9)
+			g.lathe(Geo.at(0, head.y + 0.05, head.z - 0.02, 0, -0.32), [Vector2(0.33, 0.0), Vector2(0.24, 0.06), Vector2(0.21, 0.19), Vector2(0, 0.26)], 10, Geo.dim(c, 0.6))
+			g.box(Geo.at(0, head.y - 0.2, head.z + 0.15, 0, 0.1), Vector3(0.25, 0.32, 0.1), Color(0.60, 0.64, 0.66, 0))
+			for d in [-1, 1]:
+				g.box(Geo.at(d * 0.08, head.y - 0.0, head.z + 0.205), Vector3(0.055, 0.045, 0.03), Color(0.55, 0.95, 1.0, 1.0))
+			for k in 3:
+				g.box(Geo.at(0, 0.36 + k * 0.17, 0.235), Vector3(0.05, 0.05, 0.03), Color(0.6, 0.45, 0.16, 0))
+			sleeve = Geo.dim(c, 0.8)
 	_part(_body, g, Vector3.ZERO)
 	# 腕と持ち物
 	for d in [-1, 1]:
@@ -184,7 +202,90 @@ func _human(id: String, c: Color) -> void:
 		if id == "earth_sage" and d == 1:
 			arm.rod(Vector3(0, -0.78, 0.06), Vector3(0, 0.36, 0.06), 0.03, Shapes.WOOD, 5)
 			arm.ball(Geo.at(0, 0.38, 0.06), Vector3(0.09, 0.09, 0.09), 5, Color(0.35, 0.32, 0.28, 0))
+		if id == "storm_keeper" and d == 1:
+			# 先に嵐の灯をともした長い竿
+			arm.rod(Vector3(0, -0.8, 0.06), Vector3(0, 0.72, 0.06), 0.032, Shapes.WOOD, 5)
+			arm.rod(Vector3(0, 0.72, 0.06), Vector3(0.24, 0.76, 0.02), 0.022, IRON, 4)
+			arm.cyl(Geo.at(0.24, 0.42, 0.02), 0.12, 0.11, 0.05, 6, IRON)
+			arm.cyl(Geo.at(0.24, 0.47, 0.02), 0.09, 0.09, 0.2, 6, Color(0.55, 0.92, 1.0, 1.0))
+			arm.cyl(Geo.at(0.24, 0.67, 0.02), 0.13, 0.04, 0.09, 6, IRON)
 		_limbs.append(_part(_body, arm, Vector3(d * 0.29 * wide, 0.83, 0)))
+
+
+## 霧コウモリ: 宙に浮いて羽ばたく
+func _bat(c: Color) -> void:
+	kind = "bat"
+	beast = true
+	radius = 0.28
+	tall = 1.2
+	var fur := Color(c.r * 0.55 + 0.04, c.g * 0.55 + 0.05, c.b * 0.6 + 0.07, 0)
+	var skin := Geo.dim(fur, 0.62)
+	_body = Node3D.new()
+	add_child(_body)
+	var g := Geo.new()
+	g.ball(Geo.at(0, 0, 0), Vector3(0.15, 0.18, 0.15), 8, fur)
+	g.ball(Geo.at(0, 0.17, 0.07), Vector3(0.12, 0.11, 0.12), 8, Geo.dim(fur, 1.15))
+	for d in [-1, 1]:
+		g.lathe(Geo.at(d * 0.075, 0.24, 0.05, 0, 0, d * -0.25), [Vector2(0.055, 0.0), Vector2(0.045, 0.08), Vector2(0, 0.2)], 5, fur)
+		g.ball(Geo.at(d * 0.05, 0.19, 0.175), Vector3(0.026, 0.03, 0.02), 5, Color(1.0, 0.75, 0.2, 1.0))
+		g.box(Geo.at(d * 0.035, 0.115, 0.175), Vector3(0.018, 0.05, 0.018), Color(0.75, 0.75, 0.7, 0))
+	_part(_body, g, Vector3.ZERO)
+	for d in [-1, 1]:
+		var inner := Geo.new()
+		var outer := Geo.new()
+		var wing := func(w: Geo, a: Vector3, b: Vector3, e: Vector3, col: Color) -> void:
+			w.tri(a, b, e, col)
+			w.tri(a, e, b, col)
+		wing.call(inner, Vector3(0, 0.08, 0.06), Vector3(d * 0.34, 0.14, 0.08), Vector3(d * 0.3, -0.02, -0.24), skin)
+		wing.call(inner, Vector3(0, 0.08, 0.06), Vector3(d * 0.3, -0.02, -0.24), Vector3(0, -0.02, -0.14), skin)
+		inner.rod(Vector3(0, 0.08, 0.06), Vector3(d * 0.34, 0.14, 0.08), 0.02, fur, 4)
+		var a := _part(_body, inner, Vector3(d * 0.11, 0.04, 0))
+		wing.call(outer, Vector3.ZERO, Vector3(d * 0.38, -0.02, -0.06), Vector3(d * 0.2, -0.13, -0.3), Geo.dim(skin, 0.88))
+		wing.call(outer, Vector3.ZERO, Vector3(d * 0.2, -0.13, -0.3), Vector3(d * -0.04, -0.16, -0.32), Geo.dim(skin, 1.1))
+		outer.rod(Vector3.ZERO, Vector3(d * 0.38, -0.02, -0.06), 0.016, fur, 4)
+		var b := _part(a, outer, Vector3(d * 0.34, 0.14, 0.08))
+		_limbs.append(a)
+		_limbs.append(b)
+
+
+## 灯守りの人形: 頭がランタンの、ぜんまい仕掛けの真鍮の人形
+func _doll(c: Color) -> void:
+	kind = "doll"
+	radius = 0.3
+	tall = 1.35
+	var brass := Color(c.r * 0.85, c.g * 0.85, c.b * 0.85, 0)
+	_body = Node3D.new()
+	add_child(_body)
+	for d in [-1, 1]:
+		var leg := Geo.new()
+		leg.cyl(Geo.at(0, -0.3, 0), 0.05, 0.05, 0.32, 5, IRON)
+		leg.box(Geo.at(0, -0.33, 0.04), Vector3(0.17, 0.1, 0.25), Geo.dim(brass, 0.7))
+		_limbs.append(_part(self, leg, Vector3(d * 0.13, 0.38, 0)))
+	var g := Geo.new()
+	g.lathe(Transform3D.IDENTITY, [Vector2(0.20, 0.36), Vector2(0.29, 0.5), Vector2(0.27, 0.78), Vector2(0.14, 0.88), Vector2(0, 0.88)], 6, brass)
+	g.lathe(Transform3D.IDENTITY, [Vector2(0.295, 0.55), Vector2(0.295, 0.62)], 6, Geo.dim(brass, 0.55))
+	g.cyl(Geo.at(0, 0.7, 0.22, 0, PI / 2), 0.075, 0.075, 0.04, 8, IRON)
+	# 頭のランタン
+	g.cyl(Geo.at(0, 0.88, 0), 0.17, 0.15, 0.06, 6, IRON)
+	g.cyl(Geo.at(0, 0.94, 0), 0.135, 0.135, 0.24, 6, Color(1.0, 0.72, 0.32, 0.95))
+	for k in 6:
+		var a := TAU * k / 6.0
+		g.rod(Vector3(sin(a) * 0.155, 0.92, cos(a) * 0.155), Vector3(sin(a) * 0.155, 1.19, cos(a) * 0.155), 0.016, IRON, 3)
+	g.cyl(Geo.at(0, 1.17, 0), 0.21, 0.05, 0.15, 6, Geo.dim(brass, 0.6))
+	g.ball(Geo.at(0, 1.34, 0), Vector3(0.04, 0.04, 0.04), 5, brass)
+	_part(_body, g, Vector3.ZERO)
+	for d in [-1, 1]:
+		var arm := Geo.new()
+		arm.ball(Geo.at(0, 0, 0), Vector3(0.075, 0.075, 0.075), 6, IRON)
+		arm.cyl(Geo.at(0, -0.36, 0), 0.04, 0.04, 0.36, 5, Geo.dim(brass, 0.75))
+		arm.ball(Geo.at(0, -0.4, 0), Vector3(0.085, 0.085, 0.085), 6, Geo.dim(brass, 0.95))
+		_limbs.append(_part(_body, arm, Vector3(d * 0.31, 0.76, 0)))
+	# 背中のぜんまい
+	var key := Geo.new()
+	key.rod(Vector3.ZERO, Vector3(0, 0, -0.16), 0.025, IRON, 4)
+	for d in [-1, 1]:
+		key.torus(Geo.at(d * 0.085, 0, -0.19, 0, PI / 2), 0.07, 0.022, 8, 4, Geo.dim(brass, 1.1))
+	_tail.append(_part(_body, key, Vector3(0, 0.66, -0.24)))
 
 
 func _rat(c: Color) -> void:
@@ -228,6 +329,27 @@ func animate(dt: float, speed: float) -> void:
 	_phase += dt * (2.2 + speed * (3.4 if beast else 2.35))
 	var s := sin(_phase)
 	var walk := _pace * 0.85
+	if kind == "bat":
+		_flap += dt * (13.0 + speed * 1.5)
+		var f := sin(_flap)
+		_body.position.y = 0.92 + sin(_phase * 0.55) * 0.1 - f * 0.045
+		_body.rotation.x = 0.15 + 0.12 * _pace
+		for i in 2:
+			var d := -1.0 if i == 0 else 1.0
+			_limbs[i * 2].rotation.z = d * (f * 0.75 + 0.1)
+			_limbs[i * 2 + 1].rotation.z = d * (sin(_flap - 0.9) * 0.6 - 0.1)
+		return
+	if kind == "doll":
+		# かくかくと左右に揺れて歩く。背中のぜんまいが回る
+		var t := signf(s) * pow(absf(s), 0.5)
+		_limbs[0].rotation.x = t * walk * 0.6
+		_limbs[1].rotation.x = -t * walk * 0.6
+		_limbs[2].rotation.x = -t * walk * 0.5 - 0.15
+		_limbs[3].rotation.x = t * walk * 0.5 - 0.15
+		_body.rotation.z = t * 0.09 * _pace
+		_body.rotation.y = sin(_phase * 0.35) * 0.12 * (1.0 - _pace)
+		_tail[0].rotation.z += dt * (0.8 + speed)
+		return
 	if beast:
 		for i in _limbs.size():
 			_limbs[i].rotation.x = s * walk * (1.0 if i < 2 else -1.0)

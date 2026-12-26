@@ -19,10 +19,15 @@ void fragment() {
 	vec4 lm = texture(light_map, map_uv(w.xz));
 	float rough = texture(grain, w.xz * 0.11).a + texture(grain, w.xz * 0.37).a * 0.4;
 	float wet = smoothstep(0.44, 0.56, lm.a + (rough - 0.6) * 0.42 - ft.a * 0.12);
-	vec3 n = normalize(vec3((ft.g - 0.5) * 1.5, 1.0, (ft.b - 0.5) * 1.5));
+	// COLOR.a が 1 なら石畳でなく、草や土
+	vec4 g1 = texture(grain, w.xz * 0.31);
+	vec4 g2 = texture(grain, w.zx * 0.13 + 0.37);
+	float turf = COLOR.a;
+	wet *= 1.0 - turf * 0.55;
+	vec3 n = normalize(mix(vec3((ft.g - 0.5) * 1.5, 1.0, (ft.b - 0.5) * 1.5), vec3((g1.g - 0.5) * 1.3, 1.0, (g1.b - 0.5) * 1.3), turf));
 	vec2 rp = vec2(sin(w.x * 7.0 + TIME * 1.7) + sin(w.z * 9.0 - TIME * 1.3), sin(w.z * 8.0 + TIME * 1.5) + sin(w.x * 6.0 - TIME * 1.9)) * 0.012;
 	n = normalize(mix(n, vec3(rp.x, 1.0, rp.y), wet));
-	vec3 alb = COLOR.rgb * ft.r * 1.45 * mix(1.0, 0.36, wet);
+	vec3 alb = COLOR.rgb * mix(ft.r * 1.45, g1.r * g2.r * 2.1, turf) * mix(1.0, 0.36, wet);
 	vec3 dir = texture(light_dir, map_uv(w.xz)).rgb * 2.0 - 1.0;
 	// 影: 手元のランタンと床のあいだに、だれかの体があるか
 	float shade = 1.0;
@@ -34,13 +39,14 @@ void fragment() {
 		vec2 o = b.xy - w.xz;
 		float t = clamp(dot(o, to) / len2, 0.0, 1.0);
 		float d = length(o - to * t);
-		float up = t * hand.y;
+		float up = t * (hand.y - w.y);
 		shade = min(shade, mix(1.0, smoothstep(b.z * 0.55, b.z * (1.0 + (1.0 - t) * 0.6), d), (1.0 - smoothstep(b.w * 0.7, b.w, up)) * step(b.z * 0.6, length(b.xy - hand.xz))));
 		foot = min(foot, 0.45 + 0.55 * smoothstep(b.z * 0.4, b.z * 1.5, length(o)));
 	}
 	vec3 lit = ambient_at(n) + decode(lm.rgb) * flick(w) * max(0.0, 0.25 + 1.05 * dot(n, normalize(dir + vec3(0.0, 0.001, 0.0))));
 	lit *= foot;
 	lit += hand_light(w, n, hand_open(w + vec3(0.0, 0.05, 0.0)) * shade);
+	lit += beam_light(w, n);
 	vec3 c = alb * lit * 1.25;
 	if (wet > 0.02) {
 		vec3 r = reflect(look, n);
@@ -58,5 +64,5 @@ void fragment() {
 		}
 		c += refl * wet * foot + wet * ambient_col * 0.32;
 	}
-	ALBEDO = to_screen(c);
+	ALBEDO = to_screen(veil(c, w, 1.0));
 }

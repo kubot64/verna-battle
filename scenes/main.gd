@@ -173,7 +173,7 @@ func _go_on(just_won: int = -1) -> void:
 		_town = RunState.dungeon.dungeon.town
 		RunState.save_game()
 		_show_select())
-	Bgm.play("cellar")
+	Bgm.play(walk.song())
 
 
 func _start_battle() -> void:

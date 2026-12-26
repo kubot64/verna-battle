@@ -1,4 +1,4 @@
-// 地下倉庫の灯り。壁のランタンは前もって計算した絵（light_map）と頂点の値、手元のランタンだけその場で計算する。
+// 歩くダンジョンの灯り。壁のランタンは前もって計算した絵（light_map）と頂点の値、手元のランタンだけその場で計算する。
 uniform sampler2D light_map : filter_linear, repeat_disable;
 uniform sampler2D light_dir : filter_linear, repeat_disable;
 uniform sampler2D height_map : filter_linear, repeat_disable;
@@ -6,6 +6,13 @@ uniform vec2 map_size = vec2(42.0, 64.0);
 uniform vec3 hand = vec3(0.0, 1.0, 0.0);
 uniform float hand_power = 1.0;
 uniform vec3 ambient_col = vec3(0.10, 0.145, 0.205);
+uniform float height_scale = 4.0;
+// 霧。低い所ほど濃く、手元のランタンのまわりは晴れる
+uniform vec3 fog_col = vec3(0.0);
+uniform float fog_power = 0.0;
+// 灯台の回る光: xyz は出どころ、w は強さ。向きは水平の向き
+uniform vec4 beam_from = vec4(0.0);
+uniform vec2 beam_dir = vec2(1.0, 0.0);
 
 vec2 map_uv(vec2 p) { return (p + 0.5) / map_size; }
 
@@ -25,7 +32,7 @@ float hand_open(vec3 p) {
 	float v = 1.0;
 	for (int i = 1; i < 11; i++) {
 		vec3 q = p + d * (float(i) / 11.0);
-		float over = texture(height_map, map_uv(q.xz)).r * 4.0 - q.y;
+		float over = texture(height_map, map_uv(q.xz)).r * height_scale - q.y;
 		v = min(v, 1.0 - smoothstep(0.0, 0.28, over));
 	}
 	return v;
@@ -37,6 +44,30 @@ vec3 hand_light(vec3 p, vec3 n, float open) {
 	float k = clamp(1.0 - l * l / 72.0, 0.0, 1.0);
 	float e = 2.7 * k * k / (0.55 + l * l * 0.30);
 	return vec3(1.0, 0.60, 0.27) * e * max(0.08 + 0.92 * dot(n, d / max(l, 0.01)), 0.0) * open * hand_power * (0.96 + 0.04 * sin(TIME * 9.0));
+}
+
+// 回る光が当たっている所を明るくする
+vec3 beam_light(vec3 p, vec3 n) {
+	if (beam_from.w <= 0.0) { return vec3(0.0); }
+	vec3 d = beam_from.xyz - p;
+	float l = max(length(d.xz), 0.01);
+	float c = dot(-d.xz / l, beam_dir);
+	float a = smoothstep(0.955, 0.995, abs(c)) * smoothstep(4.5, 9.0, l) * (1.0 - smoothstep(34.0, 60.0, l));
+	return vec3(1.0, 0.90, 0.66) * a * beam_from.w * (0.35 + 0.65 * max(dot(n, normalize(d)), 0.0));
+}
+
+float fog_noise(vec2 p) {
+	return 0.5 + 0.22 * sin(p.x * 0.37 + p.y * 0.21 + TIME * 0.21) + 0.17 * sin(p.y * 0.53 - p.x * 0.31 - TIME * 0.17) + 0.11 * sin((p.x + p.y) * 0.93 + TIME * 0.33);
+}
+
+// 霧をかける。灯りの当たった所は、霧も明るくなる
+vec3 veil(vec3 c, vec3 p, float k) {
+	if (fog_power <= 0.0) { return c; }
+	float low = 1.0 - smoothstep(-1.6, 2.4, p.y - (hand.y - 1.05) * 0.65);
+	float near = smoothstep(1.5, 8.5, length(p.xz - hand.xz));
+	float a = clamp(low * (0.25 + 0.95 * fog_noise(p.xz)) * (0.30 + 0.70 * near) * fog_power, 0.0, 0.9) * k;
+	vec3 lm = texture(light_map, (p.xz + 0.5) / map_size).rgb;
+	return mix(c, fog_col + lm * lm * 0.55 + beam_light(p, vec3(0.0, 1.0, 0.0)) * 0.25, a);
 }
 
 vec3 decode(vec3 c) { return c * c * 4.0; }
