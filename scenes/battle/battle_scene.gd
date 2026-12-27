@@ -2097,6 +2097,11 @@ func _show_event(ev: Dictionary) -> void:
 			cview.targeted = true
 			_slide_to(cview, saved)
 			_pop_text(cview, "かばった！", GUARD_COLOR)
+			# 「かばう」の印と重ならないよう、文字が消えるまで印を隠す
+			var mark = _guard_marks.get(ev["actor"])
+			if is_instance_valid(mark):
+				mark.visible = false
+				mark.create_tween().tween_callback(func(): mark.visible = true).set_delay(0.85)
 			Sfx.play("swing", 0.8, -2.0)
 			_log_line("[color=#%s]　%s が %s をかばった[/color]" % [GUARD_COLOR.to_html(false), ev["actor_name"], ev["target_name"]])
 		"pin_resist":
