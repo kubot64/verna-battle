@@ -342,7 +342,7 @@ godot --headless --path . --script res://tools/simulate_dungeon.gd -- 300 5 7 fo
 tools/build_web.sh /path/to/godot
 ```
 
-書き出しのファイル名には版（git のコミット）が入ります（`verna-<版>.html` など）。`index.html` は `version.json` をキャッシュを使わずに読んで最新の版のページへ移るだけなので、公開し直したあとに古い版がブラウザに残りません。版は戦闘画面の右上にも小さく出ます。`build/web/` の中身をそのまま gh-pages ブランチに置けば公開できます。
+書き出しのファイル名には版（git のコミット）が入ります（`verna-<版>.html` など）。`index.html` は `version.json` をキャッシュを使わずに読んで最新の版のページへ移るだけなので、公開し直したあとに古い版がブラウザに残りません。版のページは、開くとすぐアドレスを入り口（`/verna-battle/`）に戻すので（`export_presets.cfg` の `head_include`）、遊んでいる途中でブックマークやホーム画面に入れても、いつも最新の版が開きます。前の版のアドレス（もう無い `verna-<版>.html`）は `404.html` が入り口へ送ります。版は戦闘画面の右上にも小さく出ます。`build/web/` の中身をそのまま gh-pages ブランチに置けば公開できます。
 
 ## 構成
 
