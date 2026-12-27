@@ -49,7 +49,7 @@
     ["pass_gang"],
     ["ice_wolf_den"]
   ]},
-  {"id": "sealed_quarry", "town": "mine_village", "name": "封じられた古い採掘場", "stars": 5, "bg": "#262438",
+  {"id": "sealed_quarry", "town": "mine_village", "name": "封じられた古い採掘場", "stars": 5, "bg": "#262438", "walk": true,
    "desc": "鉱山の奥で封じられていた採掘場。結晶の光に守られた石の守護者が眠る。硬い石人形と封印の番兵がいる。",
    "floors": [
     ["doll_mite", "mite_trio"],

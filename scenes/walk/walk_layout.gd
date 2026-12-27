@@ -27,7 +27,7 @@ var tall_map := false
 var start := Vector2.ZERO
 ## 門（ボスの部屋の入口）の場所
 var gate := Vector2.ZERO
-## 門の向き（0 なら手前 +z を向く）
+## 門の向き（0 なら手前 +z、PI/2 なら +x を向く）
 var gate_a := 0.0
 ## 門が別の床へつながる扉のとき: in に近づくと up に出て、out に近づくと down に戻る（なければ空）
 var door: Dictionary = {}
@@ -76,6 +76,11 @@ func ground(p: Vector2) -> float:
 			var t := (p.x - q.position.x) / q.size.x if r["axis"] == "x" else (p.y - q.position.y) / q.size.y
 			return lerpf(r["from"], r["to"], t)
 	return level_at(roundi(p.x), roundi(p.y))
+
+
+## 門の手前の向き
+func gate_out() -> Vector2:
+	return Vector2(sin(gate_a), cos(gate_a)).snappedf(0.001)
 
 
 ## 歩いて行き来できない床を分ける番号（塔の上など）

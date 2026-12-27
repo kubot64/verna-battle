@@ -160,15 +160,19 @@ func _build_view() -> void:
 				_mats["far_glow"] = _mats["glow"].duplicate()
 				_mats["far_glow"].set_shader_parameter("look", _f)
 				_mats["far_glow"].set_shader_parameter("sea_y", _layout.water_y)
+				if l.has("tint"):
+					_mats["far_glow"].set_shader_parameter("tint", l["tint"])
 			g.material_override = _mats["far_glow"]
 			_tower.add_child(g)
 		else:
 			_view.add_child(g)
-			if l.has("green"):
-				if not _mats.has("green_glow"):
-					_mats["green_glow"] = _mats["glow"].duplicate()
-					_mats["green_glow"].set_shader_parameter("tint", Vector3(0.16, 0.85, 0.50))
-				g.material_override = _mats["green_glow"]
+			if l.has("tint"):
+				# 緑のランタンや、結晶の光
+				var key := "glow %s" % l["tint"]
+				if not _mats.has(key):
+					_mats[key] = _mats["glow"].duplicate()
+					_mats[key].set_shader_parameter("tint", l["tint"])
+				g.material_override = _mats[key]
 		if l.has("foot"):
 			_foot_glows.append(g)
 	_build_beam()
@@ -242,7 +246,7 @@ func _build_party() -> void:
 	if not _can_stand(_pos):
 		_pos = _layout.start
 		if _run.guards_left() <= 0:
-			_pos = _layout.gate + Vector2(0, 1.6) if _layout.door.is_empty() else _layout.door["up"]
+			_pos = _layout.gate + _layout.gate_out() * 1.6 if _layout.door.is_empty() else _layout.door["up"]
 	for i in RunState.progress.lineup.size():
 		var id := str(RunState.progress.lineup[i])
 		var col := Color.WHITE
@@ -306,6 +310,9 @@ func _make_group(i: int) -> FoeGroup:
 		var off := Vector2.ZERO
 		if g.boss:
 			off = Vector2((k - (ids.size() - 1) / 2.0) * 1.5, 0.0 if ids[k] == "black_sail" else 0.55)
+			if ids.has("crystal"):
+				# 大きな守護者の左右に、結晶を離して置く
+				off = Vector2(0.707, -0.707) * (k - (ids.size() - 1) / 2.0) * 3.0 + Vector2(0.9, 0.9) * float(ids[k] == "crystal")
 			fig.rotation.y = 0.0 if fig.still else PI / 4
 		elif k > 0:
 			off = Vector2.from_angle(PI * 0.25 + k * TAU / 3.0 + i) * (0.75 if fig.beast else 0.95)
@@ -321,7 +328,7 @@ func _make_group(i: int) -> FoeGroup:
 ## 門の格子と、倒した群れの数だけともる4つの灯り
 func _build_gate() -> void:
 	_gate = Node3D.new()
-	var out := Vector2(sin(_layout.gate_a), cos(_layout.gate_a))
+	var out := _layout.gate_out()
 	_gate.position = _up(_layout.gate + out * (0.75 if _layout.door.is_empty() else 0.0))
 	_gate.position.y = _layout.ground(_layout.gate + out * 1.2)
 	_gate.rotation.y = _layout.gate_a
@@ -373,12 +380,14 @@ func _gate_nav(open: bool) -> void:
 	# 扉は通り抜けず、近づくと別の床へ移る（_doors）
 	if not _layout.door.is_empty():
 		return
-	var a := _layout.nav_cell(_layout.gate + Vector2(-1.4, 0.45))
-	var b := _layout.nav_cell(_layout.gate + Vector2(1.4, 1.1))
+	var out := _layout.gate_out()
+	var side := Vector2(absf(out.y), absf(out.x))
+	var a := _layout.nav_cell(_layout.gate + out * 0.45 - side * 1.4)
+	var b := _layout.nav_cell(_layout.gate + out * 1.1 + side * 1.4)
 	for z in range(a.y, b.y + 1):
 		for x in range(a.x, b.x + 1):
 			var p := _layout.nav_pos(Vector2i(x, z))
-			_nav.set_point_solid(Vector2i(x, z), not open or not _layout.walkable(roundi(p.x - 0.27), roundi(p.y)) or not _layout.walkable(roundi(p.x + 0.27), roundi(p.y)))
+			_nav.set_point_solid(Vector2i(x, z), not open or not _layout.walkable(roundi(p.x - side.x * 0.27), roundi(p.y - side.y * 0.27)) or not _layout.walkable(roundi(p.x + side.x * 0.27), roundi(p.y + side.y * 0.27)))
 
 
 ## 水の下を泳ぐ大きな影。ボスの手前の4組が残っているあいだ、仲間のいるあたりの水路を行き来する
@@ -1001,7 +1010,7 @@ func _cross(to: Vector2, face: Vector2) -> void:
 
 func _check_gate(dt: float) -> void:
 	_gate_said = maxf(_gate_said - dt, 0.0)
-	var d := _pos.distance_to(_layout.gate + Vector2(0, 1.6) if _layout.door.is_empty() else _layout.door["in"])
+	var d := _pos.distance_to(_layout.gate + _layout.gate_out() * 1.6 if _layout.door.is_empty() else _layout.door["in"])
 	if not _gate_open and d < 1.1 and _gate_said <= 0.0:
 		_gate_said = 6.0
 		_say("見張りがあと%d組いる" % _run.guards_left())

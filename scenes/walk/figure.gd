@@ -60,6 +60,21 @@ func setup(id: String, col: Color, mat: Material) -> void:
 			_wolf(c, true)
 		"frost_wisp":
 			_wisp(c)
+		"stone_doll":
+			_golem(c, false)
+		"seal_sentinel":
+			_golem(c, true)
+		"crystal_mite":
+			_mite(c)
+		"stone_guardian":
+			_guardian(c)
+		"crystal":
+			var g := Geo.new()
+			_gems(g, Transform3D.IDENTITY, 1.05, c, 0.75)
+			_part(self, g, Vector3.ZERO)
+			still = true
+			radius = 0.5
+			tall = 1.7
 		"crate":
 			var g := Geo.new()
 			var q := RandomNumberGenerator.new()
@@ -806,6 +821,165 @@ func _wisp(c: Color) -> void:
 		_tail.append(_part(_body, s, Vector3.ZERO))
 
 
+## 光る結晶の房
+func _gems(g: Geo, b: Transform3D, s: float, c: Color, glow: float) -> void:
+	for k in 6:
+		var a := TAU * k / 5.0
+		var h := s * (0.72 + 0.22 * sin(k * 2.7) if k < 5 else 1.7)
+		var w := s * (0.15 if k < 5 else 0.23)
+		var t := b * (Geo.at(sin(a) * s * 0.25, 0, cos(a) * s * 0.25, a, 0.42) if k < 5 else Transform3D.IDENTITY)
+		g.lathe(t, [Vector2(w * 0.8, 0.0), Vector2(w, h * 0.7), Vector2(0, h)], 6, Color(c.r, c.g, c.b, glow * (0.7 + 0.1 * k)), Color(c.r * 1.2, c.g * 1.1, c.b, glow))
+
+
+## 切り石を重ねた体。guard は、封印の札を顔にはめた番兵で、大きな槌を持つ
+func _golem(c: Color, guard: bool) -> void:
+	kind = "golem"
+	var s := 1.22 if guard else 1.0
+	scale = Vector3.ONE * s
+	radius = 0.40 * s
+	tall = 1.5 * s
+	var stone := Geo.dim(c, 0.95)
+	var light := Color(0.35, 0.85, 1.0, 0.9)
+	var red := Color(1.0, 0.45, 0.22, 0.95)
+	_body = Node3D.new()
+	add_child(_body)
+	for d in [-1, 1]:
+		var leg := Geo.new()
+		leg.box(Geo.at(0, -0.14, 0), Vector3(0.24, 0.3, 0.26), Geo.dim(stone, 0.8))
+		leg.box(Geo.at(0, -0.33, 0.03), Vector3(0.29, 0.14, 0.34), stone)
+		_limbs.append(_part(self, leg, Vector3(d * 0.19, 0.40, 0)))
+	var g := Geo.new()
+	g.box(Geo.at(0, 0.52, 0), Vector3(0.52, 0.24, 0.36), Geo.dim(stone, 0.85))
+	g.box(Geo.at(0, 0.84, 0, 0, 0.05), Vector3(0.74, 0.46, 0.46), stone)
+	g.box(Geo.at(0.0, 1.08, -0.02), Vector3(0.62, 0.08, 0.40), Geo.dim(stone, 1.15))
+	if guard:
+		# 肩当てと、胸の鎖
+		for d in [-1, 1]:
+			g.lathe(Geo.at(d * 0.42, 1.02, 0, 0, 0, d * -0.35), [Vector2(0.25, 0.0), Vector2(0.21, 0.12), Vector2(0.06, 0.2), Vector2(0, 0.21)], 7, Geo.dim(IRON, 1.7))
+		g.box(Geo.at(0, 0.84, 0.24, 0, 0, 0.75), Vector3(0.74, 0.07, 0.04), Geo.dim(IRON, 2.0))
+		g.box(Geo.at(0, 0.84, 0.24, 0, 0, -0.75), Vector3(0.74, 0.07, 0.04), Geo.dim(IRON, 2.0))
+		# 顔は、輪の刻まれた円い石の札
+		g.cyl(Geo.at(0, 1.36, 0.02, 0, PI / 2), 0.27, 0.25, 0.14, 12, Geo.dim(stone, 1.2))
+		g.torus(Geo.at(0, 1.36, 0.17, 0, PI / 2), 0.17, 0.025, 14, 4, light)
+		g.ball(Geo.at(0, 1.36, 0.17), Vector3(0.05, 0.05, 0.03), 6, light)
+	else:
+		# 四角い頭に、片方だけ大きな目。胸には割れ目
+		g.box(Geo.at(0.02, 1.30, 0.03, 0.08), Vector3(0.44, 0.36, 0.40), Geo.dim(stone, 1.1))
+		g.box(Geo.at(-0.09, 1.31, 0.235, 0.08), Vector3(0.10, 0.09, 0.03), red)
+		g.box(Geo.at(0.12, 1.30, 0.225, 0.08), Vector3(0.06, 0.05, 0.03), red)
+		g.box(Geo.at(0.02, 1.50, 0.0, 0.2, 0.1), Vector3(0.28, 0.07, 0.26), Color(0.16, 0.24, 0.13, 0))
+		for q in [[0.12, 0.92, 0.5], [0.05, 0.80, -0.5], [0.13, 0.70, 0.4]]:
+			g.box(Geo.at(q[0], q[1], 0.235, 0, 0, q[2]), Vector3(0.03, 0.15, 0.02), Geo.dim(stone, 0.25))
+	_part(_body, g, Vector3.ZERO)
+	for d in [-1, 1]:
+		var arm := Geo.new()
+		arm.box(Geo.at(0, -0.12, 0), Vector3(0.2, 0.3, 0.22), Geo.dim(stone, 0.85))
+		arm.box(Geo.at(0, -0.40, 0.03), Vector3(0.27, 0.34, 0.29) * (1.0 if guard else 1.18), Geo.dim(stone, 1.05))
+		if guard and d == 1:
+			arm.rod(Vector3(0, -0.5, -0.3), Vector3(0, -0.34, 0.72), 0.04, Shapes.WOOD, 6)
+			arm.box(Geo.at(0, -0.33, 0.74, 0, -0.15), Vector3(0.28, 0.5, 0.26), Geo.dim(stone, 1.1))
+			for e in [-1, 1]:
+				arm.box(Geo.at(0, -0.33 + e * 0.2, 0.74, 0, -0.15), Vector3(0.31, 0.06, 0.29), Geo.dim(IRON, 2.0))
+		_limbs.append(_part(_body, arm, Vector3(d * 0.5, 0.96, 0)))
+
+
+## 結晶ムシ: 背に結晶の房を生やした、丸い甲虫
+func _mite(c: Color) -> void:
+	kind = "crab"
+	beast = true
+	radius = 0.40
+	tall = 0.85
+	var shell := Color(0.20, 0.19, 0.29, 0)
+	_body = Node3D.new()
+	add_child(_body)
+	var g := Geo.new()
+	g.lathe(Geo.at(0, 0.14, -0.05), [Vector2(0.26, 0.0), Vector2(0.36, 0.1), Vector2(0.31, 0.24), Vector2(0, 0.34)], 9, shell, Geo.dim(shell, 1.2), 1.1)
+	g.ball(Geo.at(0, 0.22, 0.32), Vector3(0.17, 0.13, 0.14), 8, Geo.dim(shell, 1.4))
+	for d in [-1, 1]:
+		g.ball(Geo.at(d * 0.1, 0.28, 0.42), Vector3(0.045, 0.045, 0.04), 6, Color(1.0, 0.62, 0.9, 1.0))
+	_gems(g, Geo.at(0, 0.40, -0.10, 0.4, -0.15), 0.34, Color(c.r, c.g, c.b, 0), 0.55)
+	_part(_body, g, Vector3.ZERO)
+	for d in [-1, 1]:
+		for k in 3:
+			var leg := Geo.new()
+			var out := Vector3(d * 0.22, 0.10, 0)
+			leg.rod(Vector3.ZERO, out, 0.035, Geo.dim(shell, 1.3), 5)
+			leg.rod(out, out + Vector3(d * 0.10, -0.30, 0), 0.026, Geo.dim(shell, 1.1), 4)
+			var n := _part(_body, leg, Vector3(d * 0.26, 0.20, 0.14 - k * 0.17))
+			n.rotation.y = d * (k - 1) * 0.42
+			_limbs.append(n)
+	for d in [-1, 1]:
+		var jaw := Geo.new()
+		jaw.lathe(Geo.at(0, 0, 0, d * -0.3, PI / 2), [Vector2(0.045, 0.0), Vector2(0.04, 0.1), Vector2(0, 0.24)], 5, Color(c.r, c.g, c.b, 0.3))
+		_tail.append(_part(_body, jaw, Vector3(d * 0.09, 0.22, 0.42)))
+
+
+## 石の守護者: 扉の前にひざまずいて眠る、切り石の巨人。近づくと立ち上がる
+func _guardian(c: Color) -> void:
+	kind = "giant"
+	rooted = true
+	radius = 1.35
+	tall = 4.0
+	up = 0.0
+	_risen = 0.0
+	scale = Vector3.ONE * 1.12
+	var stone := Color(c.r * 0.95, c.g * 0.93, c.b * 0.90, 0)
+	var trim := Geo.dim(IRON, 1.7)
+	var light := Color(0.36, 0.86, 1.0, 0.95)
+	var box := func(g: Geo, b: Transform3D, size: Vector3, col: Color) -> void:
+		g.box(b, size, col)
+		g.box(b, Vector3(size.x - 0.14, size.y + 0.08, size.z - 0.14), Geo.dim(col, 1.12))
+	# 足は地面に残る
+	var f := Geo.new()
+	for d in [-1, 1]:
+		box.call(f, Geo.at(d * 0.68, 0.26, 0.18, d * 0.12), Vector3(0.82, 0.52, 1.15), Geo.dim(stone, 0.85))
+		box.call(f, Geo.at(d * 0.66, 0.95, 0.0, d * 0.08), Vector3(0.66, 0.95, 0.70), stone)
+	_part(self, f, Vector3.ZERO)
+	_body = Node3D.new()
+	add_child(_body)
+	var g := Geo.new()
+	box.call(g, Geo.at(0, 1.62, 0), Vector3(1.35, 0.55, 0.85), Geo.dim(stone, 0.82))
+	g.box(Geo.at(0, 1.40, 0.46), Vector3(0.62, 0.75, 0.10), Color(0.30, 0.09, 0.13, 0))
+	box.call(g, Geo.at(0, 2.45, 0.0, 0, 0.06), Vector3(2.05, 1.25, 1.15), stone)
+	box.call(g, Geo.at(0, 3.02, -0.12), Vector3(1.55, 0.35, 0.95), Geo.dim(stone, 0.92))
+	# 胸の封印。扉と同じ輪
+	g.cyl(Geo.at(0, 2.45, 0.56, 0, PI / 2 + 0.06), 0.46, 0.42, 0.12, 14, Geo.dim(stone, 1.25))
+	g.torus(Geo.at(0, 2.45, 0.70, 0, PI / 2), 0.30, 0.04, 16, 4, light)
+	g.lathe(Geo.at(0, 2.45, 0.66, 0, PI / 2), [Vector2(0.17, 0.0), Vector2(0.12, 0.10), Vector2(0, 0.14)], 6, light)
+	# ひびからもれる光
+	for q in [[-0.62, 2.66, 0.5], [-0.72, 2.46, -0.4], [-0.60, 2.28, 0.6], [0.66, 2.22, -0.5], [0.76, 2.42, 0.45], [0.64, 2.68, -0.3]]:
+		g.box(Geo.at(q[0], q[1], 0.60, 0, 0, q[2]), Vector3(0.045, 0.27, 0.04), Color(0.30, 0.75, 0.95, 0.55))
+	# 背に負った石板と結晶
+	box.call(g, Geo.at(0, 2.6, -0.72, 0, 0.1), Vector3(1.3, 1.5, 0.3), Geo.dim(stone, 0.7))
+	_gems(g, Geo.at(-0.62, 3.05, -0.55, 0.5, -0.3, 0.35), 0.55, Color(0.34, 0.76, 0.95, 0), 0.45)
+	_gems(g, Geo.at(0.70, 3.00, -0.50, 1.5, -0.3, -0.4), 0.42, Color(0.34, 0.76, 0.95, 0), 0.45)
+	_part(_body, g, Vector3.ZERO)
+	for d in [-1, 1]:
+		var arm := Geo.new()
+		arm.ball(Geo.at(0, 0, 0), Vector3(0.50, 0.46, 0.50), 8, Geo.dim(stone, 1.1))
+		arm.torus(Geo.at(0, -0.12, 0), 0.44, 0.07, 12, 4, trim)
+		box.call(arm, Geo.at(d * 0.10, -0.62, 0.06, 0, 0, d * 0.1), Vector3(0.48, 0.75, 0.52), Geo.dim(stone, 0.9))
+		box.call(arm, Geo.at(d * 0.20, -1.35, 0.22, 0, -0.15), Vector3(0.68, 0.95, 0.70), stone)
+		arm.box(Geo.at(d * 0.20, -1.05, 0.22, 0, -0.15), Vector3(0.76, 0.14, 0.78), trim)
+		for k in 3:
+			box.call(arm, Geo.at(d * 0.20 + (k - 1) * 0.23, -1.92, 0.36, 0, -0.35), Vector3(0.20, 0.34, 0.30), Geo.dim(stone, 1.1))
+		_limbs.append(_part(_body, arm, Vector3(d * 1.36, 2.82, 0)))
+	var head := Node3D.new()
+	head.position = Vector3(0, 3.22, 0.22)
+	_body.add_child(head)
+	var u := Geo.new()
+	box.call(u, Geo.at(0, 0.32, 0), Vector3(0.78, 0.68, 0.74), Geo.dim(stone, 1.12))
+	box.call(u, Geo.at(0, 0.62, -0.02), Vector3(0.90, 0.18, 0.78), Geo.dim(stone, 0.9))
+	u.box(Geo.at(0, 0.10, 0.40), Vector3(0.52, 0.24, 0.12), Geo.dim(stone, 0.8))
+	for d in [-1, 1]:
+		u.box(Geo.at(d * 0.19, 0.34, 0.40, 0, 0, d * -0.18), Vector3(0.24, 0.12, 0.10), light)
+		# 角のように張り出した石
+		u.lathe(Geo.at(d * 0.46, 0.55, -0.05, 0, 0, d * -0.75), [Vector2(0.15, 0.0), Vector2(0.11, 0.28), Vector2(0, 0.6)], 5, Geo.dim(stone, 1.2))
+	_part(head, u, Vector3.ZERO)
+	_tail.append(head)
+	_tail.append(head)
+
+
 ## 毎コマの動き。speed は今の速さ（歩かなければ 0）
 func animate(dt: float, speed: float) -> void:
 	if still:
@@ -863,6 +1037,29 @@ func animate(dt: float, speed: float) -> void:
 			_limbs[i].rotation.y = float(_limbs[i].get_meta("a")) + sin(p) * 0.3 * _pace
 			_limbs[i].rotation.z = d * maxf(cos(p), 0.0) * 0.35 * _pace + d * 0.05 * sin(_phase * 0.6 + i)
 		_body.position.y = 0.03 * sin(_phase * 0.7)
+		return
+	if kind == "golem":
+		# 重そうに、一歩ずつ踏みしめて歩く
+		var t := signf(s) * pow(absf(s), 0.7)
+		for i in 2:
+			var d := 1.0 if i == 0 else -1.0
+			_limbs[i].rotation.x = d * t * walk * 0.65
+			_limbs[i + 2].rotation.x = -d * t * walk * 0.45 - 0.08
+			_limbs[i + 2].rotation.z = -d * (0.10 + 0.02 * sin(_phase * 0.5))
+		_body.position.y = absf(s) * 0.03 * _pace
+		_body.rotation.z = t * 0.06 * _pace
+		return
+	if kind == "giant":
+		_risen = move_toward(_risen, up, dt * 0.95)
+		var e := _risen * _risen * (3.0 - 2.0 * _risen)
+		_body.position.y = lerpf(-1.05, 0.0, e) + sin(_phase * 0.4) * 0.03
+		_body.position.z = lerpf(0.35, 0.0, e)
+		_body.rotation.x = lerpf(0.42, 0.04, e) + sin(_phase * 0.4) * 0.012
+		for i in 2:
+			var d := -1.0 if i == 0 else 1.0
+			_limbs[i].rotation.x = lerpf(-0.75, -0.16, e) + 0.05 * sin(_phase * 0.4 + i)
+			_limbs[i].rotation.z = d * lerpf(-0.10, 0.13, e)
+		_tail[0].rotation.x = lerpf(0.55, 0.05, e)
 		return
 	if kind == "wolf":
 		# 走ると背を波うたせる。止まっているときは肩で息をして、尾をゆっくり振る

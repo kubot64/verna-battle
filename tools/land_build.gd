@@ -5,6 +5,9 @@ extends "res://tools/walk_build.gd"
 const STEP := 0.5
 const NEAR := 5
 
+## 地面のでこぼこの大きさ
+var rough := 1.0
+
 var hh := PackedFloat32Array()
 var nx := 0
 var nz := 0
@@ -61,7 +64,7 @@ func _land_height(x: float, z: float) -> float:
 			high = minf(high, y - 0.03 + _rise(d))
 	var y := _wild(x, z)
 	if edge > 0.05:
-		y += ((wn(x + 20.0, z, 0.55) - 0.5) * 1.5 + (wn(x, z + 9.0, 1.4) - 0.5) * 0.6) * smoothstep(0.0, 1.2, edge)
+		y += ((wn(x + 20.0, z, 0.55) - 0.5) * 1.5 + (wn(x, z + 9.0, 1.4) - 0.5) * 0.6) * smoothstep(0.0, 1.2, edge) * rough
 		y = _shape(y, x, z)
 	y = clampf(y, low, maxf(low, high))
 	return maxf(minf(y, _clear(x, z)), low)

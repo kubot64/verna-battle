@@ -10,6 +10,7 @@ const PARTS := {
 	"sunken_canal": ["res://scenes/walk/canal_layout.gd", "res://tools/canal_build.gd"],
 	"collapsing_shaft": ["res://scenes/walk/shaft_layout.gd", "res://tools/shaft_build.gd"],
 	"frozen_pass": ["res://scenes/walk/pass_layout.gd", "res://tools/pass_build.gd"],
+	"sealed_quarry": ["res://scenes/walk/quarry_layout.gd", "res://tools/quarry_build.gd"],
 	"fog_lighthouse": ["res://scenes/walk/lighthouse_layout.gd", "res://tools/lighthouse_build.gd"],
 }
 
@@ -67,7 +68,7 @@ func _check(id: String, l: Layout) -> void:
 	var nav := l.nav()
 	var from := l.nav_cell(l.start)
 	var steps: Array = []
-	for p in l.homes + ([l.gate + Vector2(0, 2) if l.door.is_empty() else l.door["in"]] as Array[Vector2]):
+	for p in l.homes + ([l.gate + l.gate_out() * 2.0 if l.door.is_empty() else l.door["in"]] as Array[Vector2]):
 		if l.zone(p) != l.zone(l.start):
 			from = l.nav_cell(l.door["up"])
 		else:
