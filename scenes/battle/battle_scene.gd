@@ -53,6 +53,7 @@ const DELAYS := {
 	"shield_break": 1.1,
 	"part_break": 1.1,
 	"parts_gone": 1.1,
+	"rebuild": 1.4,
 	"status_add": 0.5,
 	"status_end": 0.2,
 	"buff": 0.9,
@@ -2228,11 +2229,31 @@ func _show_event(ev: Dictionary) -> void:
 			_show_banner("「%s」が止まった！" % ev["skill_name"], Color(1.0, 0.84, 0.5))
 			Sfx.play("down", 0.7)
 			_log_line("[color=#%s]◆ %s[/color]" % [GUARD_COLOR.to_html(false), ev["text"]])
+			if ev.has("boss"):
+				# 腕がもげた勢いで、体も傷つく
+				var torn = _views[ev["boss"]]
+				torn.set_hp(ev["hp"])
+				create_tween().tween_property(torn, "flash", 0.0, 0.3).from(0.8)
+				create_tween().tween_property(torn, "shake", 0.0, 0.5).from(1.0)
+				_pop_text(torn, str(int(ev["amount"])), Color(1.0, 0.84, 0.5))
+				_log_line("　%s に %d のダメージ" % [ev["boss_name"], ev["amount"]])
 		"parts_gone":
 			var bview = _views[ev["actor"]]
 			bview.glow_color = Color(1.0, 0.45, 0.25)
 			create_tween().tween_property(bview, "glow", 0.0, 1.0).from(1.3)
 			_show_banner("体ごとぶつかってくる！", Color(1.0, 0.45, 0.4))
+			_log_line("[color=#%s]▲ %s[/color]" % [WARN_COLOR.to_html(false), ev["text"]])
+		"rebuild":
+			# 壊れた腕を組み直した: 腕の姿を戻し、技が戻ったことを知らせる
+			for arm in ev["arms"]:
+				var aview = _views[arm["uid"]]
+				aview.set_hp(arm["hp"])
+				aview.glow_color = Color(1.0, 0.45, 0.25)
+				create_tween().tween_property(aview, "glow", 0.0, 1.0).from(1.3)
+				_spawn_fx(_spot(aview), "blunt", Color(1.0, 0.7, 0.35), 0.6, 1, 0.5)
+			_screen_shake(7.0, 0.3)
+			_show_banner("腕を組み直した！", Color(1.0, 0.45, 0.4))
+			Sfx.play("charge", 0.7)
 			_log_line("[color=#%s]▲ %s[/color]" % [WARN_COLOR.to_html(false), ev["text"]])
 		"fog_end":
 			if _views.has(ev["actor"]):

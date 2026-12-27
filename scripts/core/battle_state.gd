@@ -38,8 +38,9 @@ extends RefCounted
 ##   miss に "burrow": true が付くと、地中の敵への攻撃が当たらなかった
 ##   damage に "exposed": true（出てきたばかりで無防備）、"shielded": true（結晶に守られて減った）が付く
 ##   {"type": "shield_break", "actor": uid, "actor_name", "text"}（守りの結晶が全部壊れた）
-##   {"type": "part_break", "actor": 壊れた腕の uid, "actor_name", "skill_name": 止まった技の名前, "text"}（ボスの腕が壊れ、その腕の技が止まった）
+##   {"type": "part_break", "actor": 壊れた腕の uid, "actor_name", "skill_name": 止まった技の名前, "text"}（ボスの腕が壊れ、その腕の技が止まった。体も傷つくなら "boss": uid, "boss_name", "amount", "hp" が付く）
 ##   {"type": "parts_gone", "actor": 腕を全部失ったボスの uid, "actor_name", "text"}（ここから動き方が変わる）
+##   {"type": "rebuild", "actor": ボスの uid, "actor_name", "arms": [{"uid", "hp"}], "text"}（HPが半分を切ったターンの終わりに、壊れた腕を一度だけ組み直した）
 ## ダンジョンの仕掛け（dungeons.json の hazard）:
 ##   {"type": "hazard_warn", "kind": rockfall/blizzard, "text"}（次のターンに起きる）
 ##   {"type": "hazard", "kind", "skill": id, "skill_name", "text"}（このターンに起きた。落盤なら続けて味方全員への damage）
@@ -115,6 +116,8 @@ var _defending: Dictionary = {}
 var telegraph: Dictionary = {}
 ## 雑魚の構え: 敵の uid -> 次に大技を構えられるターン
 var _charge_due: Dictionary = {}
+## 腕を組み直すことになったボス（そのターンの終わりに組み直す）
+var _rebuilding: Array = []
 ## このターンに構えた大技を出そうとしている雑魚の uid -> 狙っている味方の uid。先に倒せば出ない
 var _charging: Dictionary = {}
 ## 影縫いで大技を止められた敵の uid（このターンだけ）
@@ -161,6 +164,7 @@ func setup(encounter_id: String, lap: int = 0, carry_hp: bool = false, rest_heal
 	buffs.clear()
 	telegraph.clear()
 	_charge_due.clear()
+	_rebuilding.clear()
 	_charging.clear()
 	_pinned.clear()
 	_big_move.clear()
@@ -227,6 +231,7 @@ func setup(encounter_id: String, lap: int = 0, carry_hp: bool = false, rest_heal
 		_scale_for_lap(enemy, lap)
 		enemies.append(enemy)
 		i += 1
+	_match_growth()
 
 
 ## 出撃する3人の定義（progress.lineup の順）。読めない ID は飛ばし、足りなければ並び順の初めから埋める
@@ -255,6 +260,31 @@ func _scale_for_lap(enemy, lap: int) -> void:
 	enemy.weapon_atk += int(round(lap * float(rules.get("enemy_weapon_per_lap", 0.0))))
 	enemy.defense += int(round(lap * float(rules.get("enemy_defense_per_lap", 0.0))))
 	enemy.agility += int(round(lap * float(rules.get("enemy_agility_per_lap", 0.0))))
+
+
+## 育った3人に合わせて手ごわくなるボス（gimmick の match_growth）。
+## 出撃する3人の攻める力（腕力＋武器）と最大HPの平均が、もとにした値（attack と hp）を超えたぶんの rate だけ、
+## 敵全員のHPと攻める力を割合で上げる。もとの強さより弱くはならない。rate は1より小さく、育てたほうが楽なのは変わらない
+func _match_growth() -> void:
+	for boss in enemies:
+		var want: Dictionary = boss.gimmick.get("match_growth", {})
+		if want.is_empty() or party.is_empty():
+			continue
+		var attack := 0.0
+		var life := 0.0
+		for m in party:
+			attack += float(m.strength + m.weapon_atk) / party.size()
+			life += float(m.max_hp) / party.size()
+		var rate: float = float(want.get("rate", 0.0))
+		var tough: float = 1.0 + rate * maxf(attack / float(want["attack"]) - 1.0, 0.0)
+		var power: float = 1.0 + rate * maxf(life / float(want["hp"]) - 1.0, 0.0)
+		for e in enemies:
+			# くり返し挑んで強くなったぶん（_scale_for_lap）とは重ねず、大きいほうだけを使う
+			var base = _data.enemies[e.def_id]
+			e.max_hp = maxi(e.max_hp, roundi(base.max_hp * tough))
+			e.hp = e.max_hp
+			e.strength = maxi(e.strength, roundi((base.strength + base.weapon_atk) * power) - e.weapon_atk)
+		return
 
 
 ## 1ターン分を処理する。party_commands は {"actor", "skill", "target"} の配列
@@ -389,6 +419,7 @@ func resolve_turn(party_commands: Array) -> Array:
 			if int(smoke[uid]["turns"]) <= 0 or member == null or not member.is_alive():
 				smoke.erase(uid)
 				events.append({"type": "smoke_end", "target": uid})
+		_rebuild_arms(events)
 		_plan_telegraphs(events)
 		_plan_charges(events)
 		_plan_fog(events)
@@ -1023,8 +1054,7 @@ func _hit(actor, skill, target, power: int, linked: bool, events: Array) -> void
 		if _rng.randf() < float(skill.inflict.get("chance", 0.5)):
 			_add_status(target, str(skill.inflict.get("kind", "")), int(skill.inflict.get("turns", 2)), events)
 	# ボスのHPが半分を切った: 狙い方が変わる
-	if target.is_alive() and was_half_up and target.hp * 2 < target.max_hp and target.gimmick.has("half_target_rule"):
-		events.append({"type": "enrage", "actor": target.uid, "actor_name": target.name, "text": str(target.gimmick.get("half_text", ""))})
+	_check_half(target, was_half_up, events)
 	if not target.is_alive():
 		events.append({"type": "down", "target": target.uid, "target_name": target.name})
 		# 大技を構えていた雑魚を先に倒した
@@ -1040,14 +1070,54 @@ func _hit(actor, skill, target, power: int, linked: bool, events: Array) -> void
 			_arm_broken(target, events)
 
 
+## ボスのHPが半分を切ったところなら、狙い方が変わったことを知らせる（壊れた腕を組み直すボスは、ターンの終わりに組み直す）
+func _check_half(target, was_half_up: bool, events: Array) -> void:
+	if target.is_alive() and was_half_up and target.hp * 2 < target.max_hp and target.gimmick.has("half_target_rule"):
+		events.append({"type": "enrage", "actor": target.uid, "actor_name": target.name, "text": str(target.gimmick.get("half_text", ""))})
+		if target.gimmick.has("rebuild"):
+			_rebuilding.append(target)
+
+
 ## ボスの腕が壊れた: その腕の技が止まったことを知らせる。全部なくなったら、体の動き方が変わる
 func _arm_broken(arm, events: Array) -> void:
 	var stopped: String = arm_skill_name(arm)
-	events.append({"type": "part_break", "actor": arm.uid, "actor_name": arm.name, "skill_name": stopped,
-		"text": "%sが壊れた。%sはもう来ない" % [arm.name, stopped]})
+	var ev := {"type": "part_break", "actor": arm.uid, "actor_name": arm.name, "skill_name": stopped,
+		"text": "%sが壊れた。%sが止まった" % [arm.name, stopped]}
+	events.append(ev)
 	for e in enemies:
-		if e.is_alive() and e.gimmick.get("arms", []).has(arm.def_id) and arms_of(e).is_empty():
+		if not e.is_alive() or not e.gimmick.get("arms", []).has(arm.def_id):
+			continue
+		# 腕がもげた勢いで、体も傷つく
+		var shock: int = roundi(e.max_hp * float(e.gimmick.get("arm_shock", 0.0)))
+		if shock > 0:
+			var was_half_up: bool = e.hp * 2 >= e.max_hp
+			e.hp = maxi(0, e.hp - shock)
+			ev.merge({"boss": e.uid, "boss_name": e.name, "amount": shock, "hp": e.hp})
+			_check_half(e, was_half_up, events)
+			if not e.is_alive():
+				events.append({"type": "down", "target": e.uid, "target_name": e.name})
+				continue
+		if arms_of(e).is_empty():
 			events.append({"type": "parts_gone", "actor": e.uid, "actor_name": e.name, "text": str(e.gimmick.get("armless_text", ""))})
+
+
+## 壊れた腕を組み直す（rebuild）。HPが半分を切ったターンの終わりに一度だけ。戻る腕のHPは最大の ratio
+func _rebuild_arms(events: Array) -> void:
+	for boss in _rebuilding:
+		if not boss.is_alive():
+			continue
+		var ids: Array = boss.gimmick.get("arms", [])
+		var back: Array = []
+		for e in enemies:
+			if ids.has(e.def_id) and not e.is_alive():
+				e.hp = maxi(1, roundi(e.max_hp * float(boss.gimmick["rebuild"].get("ratio", 1.0))))
+				# 戻った次のターンは構えず、ふつうに動く
+				_charge_due[e.uid] = turn + 1
+				back.append({"uid": e.uid, "hp": e.hp})
+		if not back.is_empty():
+			events.append({"type": "rebuild", "actor": boss.uid, "actor_name": boss.name, "arms": back,
+				"text": str(boss.gimmick["rebuild"].get("text", ""))})
+	_rebuilding.clear()
 
 
 ## そのボスの、まだ壊れていない腕

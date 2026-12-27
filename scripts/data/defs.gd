@@ -97,7 +97,9 @@ class UnitDef:
 	var ai: Array = []
 	## ボスの仕掛け（cover: 隠れる物の敵ID、telegraph: 予告つきの大技、half_target_rule: HPが半分を切ったあとの狙い方、
 	## prop: 動かない置き物で、倒さなくても勝てる、
-	## arms: 腕の敵ID（腕も prop で、それぞれ自分の技で動く）、armed_actions: 腕が残っているあいだの行動の回数、arm_skill: この腕を壊すと止まる技）
+	## arms: 腕の敵ID（腕も prop で、それぞれ自分の技で動く）、armed_actions: 腕が残っているあいだの行動の回数、arm_skill: この腕を壊すと止まる技、
+	## arm_shock: 腕が壊れるたびに体が受ける傷（最大HPに対する割合）、rebuild: HPが半分を切ったら壊れた腕を一度だけ組み直す（ratio: 戻るHPの割合）、
+	## match_growth: 3人の育ち具合に合わせて敵全員を強くする（attack・hp: もとにした値、rate: 合わせる割合））
 	var gimmick: Dictionary = {}
 	## 属性の弱点と耐性（敵）。術の属性がここにあれば1.5倍・0.5倍
 	var weak: Array = []
