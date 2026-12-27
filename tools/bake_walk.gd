@@ -9,6 +9,7 @@ const PARTS := {
 	"harbor_cellar": ["res://scenes/walk/warehouse_layout.gd", "res://tools/warehouse_build.gd"],
 	"sunken_canal": ["res://scenes/walk/canal_layout.gd", "res://tools/canal_build.gd"],
 	"collapsing_shaft": ["res://scenes/walk/shaft_layout.gd", "res://tools/shaft_build.gd"],
+	"frozen_pass": ["res://scenes/walk/pass_layout.gd", "res://tools/pass_build.gd"],
 	"fog_lighthouse": ["res://scenes/walk/lighthouse_layout.gd", "res://tools/lighthouse_build.gd"],
 }
 

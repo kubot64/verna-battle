@@ -37,7 +37,7 @@
     ["shaft_gang"],
     ["rock_mole_den"]
   ]},
-  {"id": "frozen_pass", "town": "mine_village", "name": "凍てつく峠道", "stars": 4, "bg": "#24303a",
+  {"id": "frozen_pass", "town": "mine_village", "name": "凍てつく峠道", "stars": 4, "bg": "#24303a", "walk": true,
    "desc": "村から北へ抜ける雪の峠。吹雪のターンは気力がたまらない。素早い雪狼と峠の山賊が待ち伏せる。",
    "hazard": {"kind": "blizzard", "first": 2, "every": 3,
      "warn": "風が強まってきた。次のターンは吹雪で、気力がたまらない", "hint": "攻撃でも気力がたまらず、ターンの終わりにも戻らない（防御の+1はたまる）",

@@ -12,6 +12,7 @@ const LAYOUTS := {
 	"fog_lighthouse": preload("res://scenes/walk/lighthouse_layout.gd"),
 	"sunken_canal": preload("res://scenes/walk/canal_layout.gd"),
 	"collapsing_shaft": preload("res://scenes/walk/shaft_layout.gd"),
+	"frozen_pass": preload("res://scenes/walk/pass_layout.gd"),
 }
 const Geo = preload("res://scenes/walk/geo.gd")
 const DIR := "res://assets/walk/"
