@@ -103,11 +103,12 @@ func _run() -> void:
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(OUT))
 	art.convert(Image.FORMAT_RGB8)
 	mark.convert(Image.FORMAT_RGB8)
-	for pair in [[art, "island", 0.92], [mark, "island_mark", 0.90]]:
+	for pair in [[art, "island", 0.92], [mark, "island_mark", 1.0]]:
 		pair[0].generate_mipmaps()
 		var tex := PortableCompressedTexture2D.new()
 		tex.keep_compressed_buffer = true
-		tex.create_from_image(pair[0], PortableCompressedTexture2D.COMPRESSION_MODE_LOSSY, false, pair[2])
+		# 印は値として読むので、色を間引かない形で
+		tex.create_from_image(pair[0], PortableCompressedTexture2D.COMPRESSION_MODE_LOSSY if pair[2] < 1.0 else PortableCompressedTexture2D.COMPRESSION_MODE_LOSSLESS, false, pair[2])
 		ResourceSaver.save(tex, OUT + pair[1] + ".res")
 	if not OS.get_cmdline_user_args().is_empty():
 		art.save_png(OS.get_cmdline_user_args()[0])

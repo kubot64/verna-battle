@@ -42,7 +42,7 @@ var roam: Array[float] = []
 var boss_near := 3.4
 ## マスごとの床の高さと、坂や階段: {"rect": Rect2, "axis": "x"か"z", "from", "to"（小さい座標の側と大きい座標の側の高さ）}
 var level := PackedFloat32Array()
-## 見た目: ambient（暗がりの色）、back（背景）、fog と fog_power（霧）、sea（まわりが海か）、beam（回る光の出どころ）、song（曲）、pond（底まで透ける水に沈んだ町か）、lurker（水の下を泳ぐ影の道すじ）、dry（水面を作らない）、motes（空中を舞う粉）、spin（塔に付いて回る物のまんなか）、stir（戦闘の仕掛けの気配: "rockfall"、"blizzard"、"crystal"）
+## 見た目: ambient（暗がりの色）、back（背景）、fog と fog_power（霧）、sea（まわりが海か）、beam（回る光の出どころ）、land（beam があるとき、光を向けない陸の向き）、song（曲）、pond（底まで透ける水に沈んだ町か）、lurker（水の下を泳ぐ影の道すじ）、dry（水面を作らない）、motes（空中を舞う粉）、spin（塔に付いて回る物のまんなか）、stir（戦闘の仕掛けの気配: "rockfall"、"blizzard"、"crystal"）
 var look: Dictionary = {"ambient": Vector3(0.10, 0.145, 0.205), "back": Color.BLACK, "fog": Vector3.ZERO, "fog_power": 0.0, "sea": false, "song": "cellar"}
 ## 画面の下に何もない所を広く見せないための、いちばん手前の角（なければ null）
 var corner = null

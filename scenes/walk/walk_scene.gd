@@ -204,6 +204,7 @@ func _build_beam() -> void:
 	(_tower if _tower != null else _view).add_child(_beam)
 	var m := ShaderMaterial.new()
 	m.shader = WalkReady.shader("beam")
+	m.set_shader_parameter("beam_land", _layout.look["land"])
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for way in [1.0, -1.0]:
@@ -1146,6 +1147,7 @@ func _step_view(dt: float) -> void:
 		for k in ["solid", "floor", "water", "body"]:
 			_mats[k].set_shader_parameter("beam_from", Vector4(from.x, from.y, from.z, 1.15))
 			_mats[k].set_shader_parameter("beam_dir", Vector2(cos(_beam_a), sin(_beam_a)))
+			_mats[k].set_shader_parameter("beam_land", _layout.look["land"])
 	_lamp_t -= dt
 	if _lamp_t <= 0.0:
 		_lamp_t = 0.2

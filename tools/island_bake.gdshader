@@ -134,7 +134,8 @@ void fragment() {
 		vec3 lum = vec3(0.3, 0.59, 0.11);
 		float part = dot(alb * warm * 1.25 + (kind == 2 ? refl : vec3(0.0)) + COLOR.rgb * glow * 0.6, lum);
 		float sea = kind == 2 ? mix(0.15 + 0.85 * COLOR.r, 0.08, step(0.5, max(COLOR.g, COLOR.b))) : 0.0;
-		ALBEDO = raw(vec3(clamp(part / (part + 0.05), 0.0, 1.0), sea, kind == 1 ? 0.0 : 1.0));
+		// この描き方では、書いた値がそのまま絵に入る
+		ALBEDO = vec3(clamp(part / (part + 0.05), 0.0, 1.0), sea, kind == 1 ? 0.0 : 1.0);
 	} else {
 		ALBEDO = to_screen(c);
 	}

@@ -15,6 +15,8 @@ uniform float abyss = 0.0;
 // 灯台の回る光: xyz は出どころ、w は強さ。向きは水平の向き
 uniform vec4 beam_from = vec4(0.0);
 uniform vec2 beam_dir = vec2(1.0, 0.0);
+// 陸のある向き。灯台は海だけを照らし、陸の側は遮る板で暗い（0 なら、どちらも照らす）
+uniform vec2 beam_land = vec2(0.0);
 
 vec2 map_uv(vec2 p) { return (p + 0.5) / map_size; }
 
@@ -55,6 +57,7 @@ vec3 beam_light(vec3 p, vec3 n) {
 	float l = max(length(d.xz), 0.01);
 	float c = dot(-d.xz / l, beam_dir);
 	float a = smoothstep(0.955, 0.995, abs(c)) * smoothstep(4.5, 9.0, l) * (1.0 - smoothstep(34.0, 60.0, l));
+	a *= 1.0 - smoothstep(0.47, 0.75, dot(-d.xz / l, beam_land));
 	return vec3(1.0, 0.90, 0.66) * a * beam_from.w * (0.35 + 0.65 * max(dot(n, normalize(d)), 0.0));
 }
 

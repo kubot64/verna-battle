@@ -15,8 +15,11 @@ uniform float clock = 0.0;
 uniform float squash = 0.674;
 // 町の輪: xy = 場所、z = 半径（0 なら無い）、w = 1 なら水色の光る輪、2 なら選んでいる町
 uniform vec4 rings[4];
-// 灯台の光の出どころ
+// 灯台の足もとと、灯りの高さ（画面での px）。海のまんなかの向きと、光の届く幅（cos）
 uniform vec2 beam = vec2(0.0);
+uniform float beam_up = 60.0;
+uniform vec2 beam_sea = vec2(0.0, 1.0);
+uniform float beam_wide = 0.34;
 // 仲間のランタン: xy = 足もと、z = 強さ
 uniform vec3 hand = vec3(0.0);
 
@@ -56,13 +59,20 @@ void fragment() {
 		c = mix(c, vec3(0.50, 0.62, 0.66), foam * wet * inside * 0.75);
 	}
 
-	// 灯台の回る光
+	// 灯台の回る光。灯りの高さから出て、海へ下りていく。海だけを照らし、島のほうを向くあいだは消える
 	vec2 to = vec2(p.x - beam.x, (p.y - beam.y) / squash);
 	float far = length(to);
+	for (int i = 0; i < 3; i++) {
+		to.y = (p.y - beam.y + beam_up * max(1.0 - far / 170.0, 0.0)) / squash;
+		far = length(to);
+	}
+	vec2 ray = to / max(far, 0.01);
 	float way = t * 0.32;
-	float ray = abs(dot(to / max(far, 0.01), vec2(cos(way), sin(way))));
-	float lit = smoothstep(0.975, 0.9985, ray) * smoothstep(8.0, 40.0, far) * (1.0 - smoothstep(120.0, 330.0, far));
-	c += lit * (c * vec3(0.55, 0.40, 0.25) + vec3(0.135, 0.118, 0.086));
+	float lit = smoothstep(0.972, 0.9995, abs(dot(ray, vec2(cos(way), sin(way))))) * smoothstep(4.0, 24.0, far) * (1.0 - smoothstep(130.0, 360.0, far));
+	lit *= smoothstep(beam_wide, beam_wide + 0.26, dot(ray, beam_sea));
+	// 岬の上を通るあいだは、空中の光の筋だけがうすく見える
+	float over = clamp(wet, 0.0, 1.0);
+	c += lit * mix(vec3(0.200, 0.172, 0.118) * (1.0 - smoothstep(45.0, 100.0, far)), c * vec3(0.9, 0.7, 0.45) + vec3(0.300, 0.268, 0.200), over);
 
 	// 流れる夜霧。海の上ほど濃い
 	float fog = 0.5 + 0.22 * sin(g.x * 0.11 + g.y * 0.06 + t * 0.13) + 0.17 * sin(g.y * 0.15 - g.x * 0.09 - t * 0.10) + 0.13 * sin((g.x + g.y) * 0.21 + t * 0.17);

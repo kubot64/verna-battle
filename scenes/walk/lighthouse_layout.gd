@@ -38,6 +38,8 @@ func _init() -> void:
 		"ambient": Vector3(0.125, 0.185, 0.245), "back": Color(0.10, 0.15, 0.19),
 		"fog": Vector3(0.20, 0.285, 0.335), "fog_power": 1.0, "sea": true, "song": "lighthouse",
 		"beam": Vector3(LENS.x, LENS_Y, LENS.y),
+		# 歩いてくる道のほうが陸。回る光はそちらを照らさず、海の上だけを通る
+		"land": Vector2(0.616, 0.788),
 	}
 	_blob(Vector2(38, 50), Vector2(4.7, 4.9), 0.0)
 	_strip(35, 41, 37, 46, 0.0)

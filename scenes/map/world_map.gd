@@ -296,7 +296,10 @@ func _build_view() -> void:
 	mat.set_shader_parameter("grain", load("res://assets/walk/grain.res"))
 	mat.set_shader_parameter("world_size", _world_size)
 	mat.set_shader_parameter("squash", sin(Shape.ELEV))
-	mat.set_shader_parameter("beam", Vector2(Shape.LIGHTHOUSE[0], Shape.LIGHTHOUSE[1]) * _world_size - Vector2(0, Shape.LIGHTHOUSE_LAMP * cos(Shape.ELEV) * Shape.UNIT))
+	mat.set_shader_parameter("beam", Vector2(Shape.LIGHTHOUSE[0], Shape.LIGHTHOUSE[1]) * _world_size)
+	mat.set_shader_parameter("beam_up", Shape.LIGHTHOUSE_LAMP * cos(Shape.ELEV) * Shape.UNIT)
+	mat.set_shader_parameter("beam_sea", Vector2.from_angle(deg_to_rad(Shape.LIGHTHOUSE_SEA[0])))
+	mat.set_shader_parameter("beam_wide", cos(deg_to_rad(Shape.LIGHTHOUSE_SEA[1])))
 	_island = ColorRect.new()
 	_island.color = SEA
 	_island.material = mat
