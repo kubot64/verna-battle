@@ -1377,7 +1377,7 @@ func _with_counters(hint: String, planned: Dictionary, aim) -> String:
 				text += "。%sがかばえる" % m.name
 	if text == "":
 		return hint
-	return "。".join(Array(hint.split("。")).filter(func(s): return not s.contains("ガルド"))) + text
+	return "。".join(Array(hint.split("。")).filter(func(s): return not ["リオなら", "リオは", "ガルドなら", "ガルドは"].any(func(w): return s.contains(w)))) + text
 
 
 ## その敵が、そのターンに霧に隠れているか
