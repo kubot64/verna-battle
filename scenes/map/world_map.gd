@@ -6,6 +6,9 @@ extends Control
 ## 拡大縮小: 2本指でつまむ・広げる、ホイール、地図の左下の＋/−。縮小は島全体が収まるまで、拡大は ZOOM_MAX まで。
 ## パーティの駒: 町を押すと、駒がそこまで道（ネリス島へは船）を通って歩いていく（長くても WALK_MAX 秒。地図を押すとすぐ着く）。
 ## 駒のいる場所はセーブする（RunState.map_place）。町に入れるのは、駒がその町にいるときだけ。
+## 島は、歩くダンジョンと同じ角度・同じ灯りで作った夜の模型。前もって描いた絵（assets/map、tools/bake_island.gd）に、
+## 海の動きや灯りの揺らぎを island.gdshader で重ね、ダンジョンと同じ粗い粒（screen.gdshader）で画面いっぱいに出す。
+## 立体を遊ぶときに描くのは駒の3人だけ（ダンジョンと同じ figure.gd）。
 ## 町の説明には、その町の出身の仲間の顔と一言（world.json の native / native_line。2人いる町は natives。まだ来ていない仲間は出さない）、ダンジョンのある町ではその踏破も出す。
 
 signal enter_town(place_id: String)
@@ -13,33 +16,40 @@ signal show_status
 ## お試し戦を始める（kind は trial.gd の "boss" か "storm"）
 signal start_trial(kind: String)
 
-const SEA := Color(0.09, 0.17, 0.27)
+const SEA := Color(0.012, 0.035, 0.055)
 const OPEN_COLOR := Color(0.4, 0.95, 1.0)
 ## 右上の小さな全体図の幅
 const MINI_W := 78.0
 ## 拡大の上限（1.0 が地図の元の大きさ）
 const ZOOM_MAX := 1.8
 const ZOOM_STEP := 1.25
-## 古地図の色（町の名前の札、縁取り、方位記号）
-const PAPER := Color(0.93, 0.86, 0.68)
-const INK := Color(0.27, 0.18, 0.1)
-const GOLD := Color(0.78, 0.62, 0.32)
-## 雲の影（地図の大きさに対する割合と大きさ）。ゆっくり東へ流れる
-const CLOUDS := [[0.1, 0.3, 1.0], [0.55, 0.15, 0.8], [0.35, 0.62, 1.2], [0.8, 0.8, 0.9], [0.2, 0.9, 0.7]]
-## 動き（波・雲・煙）を描き直す間隔（秒）
+## 文字の色と、画面に重ねる板の色
+const CREAM := Color(1.0, 0.93, 0.80)
+const PALE := Color(0.74, 0.81, 0.87)
+const PLATE := Color(0.022, 0.036, 0.056, 0.84)
+const LAMP := Color(0.95, 0.66, 0.32)
+## 名前の札を町のどれだけ上に出すか（地図の px。建物の高さに合わせる）
+const LABEL_UP := {"port": 40.0, "mine": 46.0, "factory": 60.0, "castle": 72.0, "market": 40.0, "ruins": 38.0, "isle": 34.0}
+## 町の輪の大きさ（地図の px）
+const RING := {"port": 66.0, "mine": 56.0, "factory": 66.0, "castle": 72.0, "market": 60.0, "ruins": 46.0, "isle": 44.0}
+## 動き（波・灯り・煙）を描き直す間隔（秒）
 const ANIM_STEP := 1.0 / 24.0
+## 駒を描く小さな場所の大きさ（画面の px）
+const PARTY_SIZE := Vector2(150, 110)
 ## 駒の歩く速さ（地図の px / 秒）と、移動にかける時間の下限・上限（秒）
 const WALK_SPEED := 450.0
 const WALK_MIN := 0.6
 const WALK_MAX := 2.0
-const IslandArt = preload("res://scenes/map/island_art.gd")
+const Shape = preload("res://scenes/map/island_shape.gd")
+const Figure = preload("res://scenes/walk/figure.gd")
+const Geo = preload("res://scenes/walk/geo.gd")
 const Portrait = preload("res://scenes/common/portrait.gd")
 
-## 島の地形の絵（一度だけ描いて使い回す。地図の画面を開き直しても描き直さない）
-static var _art_tex: Texture2D
-static var _art_glints: Array = []
-## 雲の影（ふちのぼけた形。白で作り、描くときに色を付ける）
-static var _cloud_tex: Texture2D
+## 島の絵（一度読みこんだら持ちつづける）
+static var _art: Texture2D
+static var _mark: Texture2D
+## 駒を一度でも描いたか。初めてのときだけ、島が出てから駒を用意する（シェーダーの組み立てで、島が出るのを待たせない）
+static var _party_drawn := false
 
 var _world: Dictionary = {}
 ## 地図の大きさ（画面より大きい）と、いま見ている左上の位置
@@ -55,6 +65,20 @@ var _dragging := false
 var _drag_moved := 0.0
 var _selected := ""
 var _map: Control
+## 見出しと説明欄のあいだの、地図がよく見える所
+var _gap: Control
+## 粗い粒で島を描く場所と、それを画面に出すもの
+var _view: SubViewport
+var _island: ColorRect
+var _fx: Control
+var _screen: TextureRect
+## 駒の3人
+var _party_view: SubViewport
+var _party_cam: Camera3D
+var _party_pic: TextureRect
+var _party_mat: ShaderMaterial
+var _party: Array = []
+var _boat: Node3D
 var _info: RichTextLabel
 var _title: RichTextLabel
 var _quote: Label
@@ -72,72 +96,76 @@ var _enter_button: Button
 var _time := 0.0
 var _anim_wait := 0.0
 var _news: Dictionary = {}
+## 指で動かし始めたか（それまでは、いる町をまんなかに置く）
+var _placed := false
 
 
 func _ready() -> void:
 	_world = _load_world()
 	var ws = _world.get("size", [1000, 1300])
 	_world_size = Vector2(float(ws[0]), float(ws[1]))
-	var bg := ColorRect.new()
-	bg.color = Color(0.13, 0.13, 0.15)
-	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(bg)
+	_build_view()
+	# 地図の上に重ねる名前の札や全体図。画面いっぱいで、指もここで受ける
+	_map = Control.new()
+	_map.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_map.mouse_default_cursor_shape = Control.CURSOR_DRAG
+	_map.clip_contents = true
+	_map.draw.connect(_draw_map)
+	_map.gui_input.connect(_on_map_input)
+	add_child(_map)
 
 	var margin := MarginContainer.new()
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	for side in ["left", "right", "bottom"]:
 		margin.add_theme_constant_override("margin_" + side, 12)
 	margin.add_theme_constant_override("margin_top", 44)
+	margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(margin)
 	var root := VBoxContainer.new()
 	root.add_theme_constant_override("separation", 10)
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	margin.add_child(root)
 
 	var title := Label.new()
 	title.text = "%sの地図" % str(_world.get("name", "島"))
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.add_theme_font_size_override("font_size", 24)
+	title.add_theme_color_override("font_color", CREAM)
+	title.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.8))
+	title.add_theme_constant_override("shadow_offset_y", 2)
 	root.add_child(title)
 
-	# 地図（海・陸・山・道・町を描く）
-	_map = Control.new()
-	_map.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_map.custom_minimum_size = Vector2(0, 360)
-	_map.mouse_default_cursor_shape = Control.CURSOR_DRAG
-	_map.clip_contents = true
-	_map.draw.connect(_draw_map)
-	_map.resized.connect(func():
-		_clamp_offset()
-		_map.queue_redraw())
-	_map.gui_input.connect(_on_map_input)
-	root.add_child(_map)
+	_gap = Control.new()
+	_gap.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(_gap)
+	_gap.resized.connect(_fit)
+	_gap.item_rect_changed.connect(_fit)
+	_map.resized.connect(_fit)
 	# ＋/−（地図の上に重ねる）
 	var zoom_box := VBoxContainer.new()
 	zoom_box.add_theme_constant_override("separation", 6)
 	# 左下に置く（右下には離れ小島がある）
 	zoom_box.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
-	zoom_box.offset_left = 8
-	zoom_box.offset_top = -108
-	zoom_box.offset_right = 54
-	zoom_box.offset_bottom = -8
-	_map.add_child(zoom_box)
+	zoom_box.offset_top = -98
+	zoom_box.offset_right = 46
+	zoom_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_gap.add_child(zoom_box)
 	for spec in [["＋", ZOOM_STEP], ["−", 1.0 / ZOOM_STEP]]:
 		var zb := Button.new()
 		zb.text = spec[0]
 		zb.custom_minimum_size = Vector2(46, 46)
 		zb.add_theme_font_size_override("font_size", 24)
+		_dress(zb)
 		var factor: float = spec[1]
-		zb.pressed.connect(func(): _zoom_at(_zoom * factor, _map.size / 2.0))
+		zb.pressed.connect(func(): _zoom_at(_zoom * factor, _open_area().get_center()))
 		zoom_box.add_child(zb)
 
 	# 選んだ町の説明と「入る」ボタン
 	var panel := PanelContainer.new()
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color(0, 0, 0, 0.35)
-	style.set_corner_radius_all(8)
-	for side in [SIDE_LEFT, SIDE_RIGHT, SIDE_TOP, SIDE_BOTTOM]:
-		style.set_content_margin(side, 10)
+	var style := _plate(PLATE, 10)
+	style.bg_color.a = 0.90
+	style.set_content_margin_all(10)
 	panel.add_theme_stylebox_override("panel", style)
 	panel.custom_minimum_size = Vector2(0, 214)
 	root.add_child(panel)
@@ -167,7 +195,7 @@ func _ready() -> void:
 	names.add_child(_title)
 	_quote = Label.new()
 	_quote.add_theme_font_size_override("font_size", 13)
-	_quote.add_theme_color_override("font_color", Color(0.93, 0.86, 0.68))
+	_quote.add_theme_color_override("font_color", CREAM.darkened(0.08))
 	_quote.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	names.add_child(_quote)
 	_info = RichTextLabel.new()
@@ -182,6 +210,7 @@ func _ready() -> void:
 	_enter_button.custom_minimum_size = Vector2(0, 52)
 	_enter_button.clip_text = true
 	_enter_button.add_theme_font_size_override("font_size", 18)
+	_dress(_enter_button, true)
 	_enter_button.pressed.connect(func():
 		Sfx.play("heal_cast")
 		enter_town.emit(_selected))
@@ -193,6 +222,7 @@ func _ready() -> void:
 	var status := Button.new()
 	status.text = "ステータス"
 	status.add_theme_font_size_override("font_size", 14)
+	_dress(status)
 	status.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
 	status.offset_left = -104
 	status.offset_right = -6
@@ -205,6 +235,7 @@ func _ready() -> void:
 	var trial := Button.new()
 	trial.text = "お試し戦"
 	trial.add_theme_font_size_override("font_size", 14)
+	_dress(trial)
 	trial.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
 	trial.offset_left = -196
 	trial.offset_right = -110
@@ -213,16 +244,131 @@ func _ready() -> void:
 	trial.pressed.connect(_open_trials)
 	add_child(trial)
 
-	if _cloud_tex == null:
-		_cloud_tex = _make_cloud()
-	if _art_tex == null:
-		_bake_art()
 	_build_routes()
 	# 駒は前にいた場所から（なければ始まりの町）
 	_piece_place = RunState.map_place if not _place(RunState.map_place).is_empty() else str(_world.get("start", "verna"))
 	# 初めは入れる町（ヴェルナ）を選び、そこを画面のまんなかに
 	_select(_piece_place)
-	_center_on.call_deferred(_selected)
+	if not _party_drawn:
+		await RenderingServer.frame_post_draw
+		_party_drawn = true
+	_build_party()
+
+
+## 画面に重ねる板（説明欄やボタン）の形
+static func _plate(color: Color, radius := 6, edge := Color(0.55, 0.68, 0.80, 0.22)) -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = color
+	style.set_corner_radius_all(radius)
+	style.set_border_width_all(1)
+	style.border_color = edge
+	return style
+
+
+## 地図の上のボタンの見た目。main は「入る」だけ（ランタンの色）
+func _dress(button: Button, main := false) -> void:
+	var look := {"normal": PLATE, "hover": PLATE.lightened(0.06), "pressed": PLATE.lightened(0.14), "disabled": Color(PLATE, 0.5)}
+	var edge := Color(0.55, 0.68, 0.80, 0.22)
+	if main:
+		look = {"normal": Color(0.42, 0.235, 0.085), "hover": Color(0.47, 0.27, 0.10), "pressed": Color(0.34, 0.185, 0.065), "disabled": Color(0.07, 0.09, 0.12)}
+		edge = Color(LAMP, 0.65)
+	for key in look:
+		button.add_theme_stylebox_override(key, _plate(look[key], 6, edge if key != "disabled" else Color(0.55, 0.68, 0.80, 0.12)))
+	button.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	button.add_theme_color_override("font_color", CREAM if main else Color(0.90, 0.93, 0.95))
+	button.add_theme_color_override("font_disabled_color", Color(PALE, 0.65))
+
+
+## 島を粗い粒で描く場所。ダンジョンと同じく、画面の点（400幅のときの1点）を1粒にする
+func _build_view() -> void:
+	if _art == null:
+		_art = load("res://assets/map/island.res")
+		_mark = load("res://assets/map/island_mark.res")
+	_view = SubViewport.new()
+	_view.disable_3d = true
+	_view.gui_disable_input = true
+	_view.render_target_update_mode = SubViewport.UPDATE_ONCE
+	add_child(_view)
+	var mat := ShaderMaterial.new()
+	mat.shader = preload("res://scenes/map/island.gdshader")
+	mat.set_shader_parameter("art", _art)
+	mat.set_shader_parameter("mark", _mark)
+	mat.set_shader_parameter("grain", load("res://assets/walk/grain.res"))
+	mat.set_shader_parameter("world_size", _world_size)
+	mat.set_shader_parameter("squash", sin(Shape.ELEV))
+	mat.set_shader_parameter("beam", Vector2(Shape.LIGHTHOUSE[0], Shape.LIGHTHOUSE[1]) * _world_size - Vector2(0, Shape.LIGHTHOUSE_LAMP * cos(Shape.ELEV) * Shape.UNIT))
+	_island = ColorRect.new()
+	_island.color = SEA
+	_island.material = mat
+	_view.add_child(_island)
+	_fx = Control.new()
+	_fx.draw.connect(_draw_fx)
+	_view.add_child(_fx)
+	_party_pic = TextureRect.new()
+	_party_pic.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_party_pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_party_pic.visible = false
+	_view.add_child(_party_pic)
+	_screen = TextureRect.new()
+	_screen.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_screen.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_screen.stretch_mode = TextureRect.STRETCH_SCALE
+	_screen.texture = _view.get_texture()
+	_screen.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	_screen.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var sm := ShaderMaterial.new()
+	sm.shader = WalkReady.shader("screen")
+	_screen.material = sm
+	add_child(_screen)
+
+
+## 地図の見える所（見出しの下から説明欄の上まで、横は画面いっぱい）
+func _open_area() -> Rect2:
+	if _gap == null or _gap.size.y <= 0.0:
+		return Rect2(Vector2.ZERO, _map.size)
+	return Rect2(Vector2(0, _gap.global_position.y - _map.global_position.y), Vector2(_map.size.x, _gap.size.y))
+
+
+func _fit() -> void:
+	if _map.size.x < 2.0 or _map.size.y < 2.0:
+		return
+	var k := minf(1.0, 900.0 / maxf(_map.size.x, _map.size.y))
+	_view.size = Vector2i((_map.size * k).ceil())
+	_island.size = _view.size
+	# 画面の割りつけが決まるまでは、いる町をまんなかに
+	if not _placed:
+		_center_on(_piece_place)
+		return
+	_clamp_offset()
+	_redraw()
+
+
+## 島と、重ねた札を描き直す
+func _redraw() -> void:
+	if _map.size.x < 2.0:
+		return
+	var mat: ShaderMaterial = _island.material
+	mat.set_shader_parameter("screen_size", _map.size)
+	mat.set_shader_parameter("offset", _offset)
+	mat.set_shader_parameter("zoom", _zoom)
+	mat.set_shader_parameter("clock", _time)
+	# 水色に光るのは「行くと何かある町」だけ（未踏破のダンジョンか、酒場に新しい仲間）。選んでいる町は細い輪
+	var rings := PackedVector4Array()
+	for p in _world.get("places", []):
+		var c := _pos_px(p["id"])
+		var wide: float = RING.get(p.get("icon", ""), 56.0)
+		if _has_news(p) and rings.size() < 3:
+			rings.append(Vector4(c.x, c.y, wide, 1.0))
+	if not _selected.is_empty():
+		var c := _pos_px(_selected)
+		rings.append(Vector4(c.x, c.y, float(RING.get(_place(_selected).get("icon", ""), 56.0)) + 8.0, 2.0))
+	while rings.size() < 4:
+		rings.append(Vector4.ZERO)
+	mat.set_shader_parameter("rings", rings)
+	_place_party()
+	_view.render_target_update_mode = SubViewport.UPDATE_ONCE
+	_fx.queue_redraw()
+	_map.queue_redraw()
 
 
 ## お試し戦を選ぶ小さな窓。まわりを押しても閉じる
@@ -312,31 +458,34 @@ func _to_map(v) -> Vector2:
 	return Vector2(float(v[0]) * _world_size.x, float(v[1]) * _world_size.y) * _zoom - _offset
 
 
-## 島全体が画面に収まる倍率
+## 島全体が収まる倍率
 func _min_zoom() -> float:
 	if _map == null or _map.size.x <= 0.0:
 		return 0.3
-	return minf(minf(_map.size.x / _world_size.x, _map.size.y / _world_size.y), 1.0)
+	var area := _open_area().size
+	return minf(minf(area.x / _world_size.x, area.y / _world_size.y), 1.0)
 
 
-## 見ている位置を、島の外に出すぎないようにする。島が画面より小さい向きは、まんなかに置く
+## 見ている位置を、島の外に出すぎないようにする。島が見える所より小さい向きは、まんなかに置く
 func _clamp_offset() -> void:
 	_zoom = clampf(_zoom, _min_zoom(), ZOOM_MAX)
 	var shown := _world_size * _zoom
+	var area := _open_area()
 	for axis in 2:
-		if shown[axis] <= _map.size[axis]:
-			_offset[axis] = (shown[axis] - _map.size[axis]) / 2.0
+		if shown[axis] <= area.size[axis]:
+			_offset[axis] = (shown[axis] - area.size[axis]) / 2.0 - area.position[axis]
 		else:
-			_offset[axis] = clampf(_offset[axis], 0.0, shown[axis] - _map.size[axis])
+			_offset[axis] = clampf(_offset[axis], -area.position[axis], shown[axis] - area.end[axis])
 
 
 ## 画面の点 at を動かさずに、倍率を z にする
 func _zoom_at(z: float, at: Vector2) -> void:
+	_placed = true
 	var world_pt := (at + _offset) / _zoom
 	_zoom = clampf(z, _min_zoom(), ZOOM_MAX)
 	_offset = world_pt * _zoom - at
 	_clamp_offset()
-	_map.queue_redraw()
+	_redraw()
 
 
 ## その町が画面のまんなかに来るように動かす
@@ -344,51 +493,9 @@ func _center_on(id: String) -> void:
 	var p := _place(id)
 	if p.is_empty():
 		return
-	_offset = Vector2(float(p["pos"][0]) * _world_size.x, float(p["pos"][1]) * _world_size.y) * _zoom - _map.size / 2.0
+	_offset = Vector2(float(p["pos"][0]) * _world_size.x, float(p["pos"][1]) * _world_size.y) * _zoom - _open_area().get_center()
 	_clamp_offset()
-	_map.queue_redraw()
-
-
-## ふちがなめらかに消える雲の形を作る
-func _make_cloud() -> Texture2D:
-	var size := Vector2i(84, 52)
-	var img := Image.create(size.x, size.y, false, Image.FORMAT_RGBA8)
-	for y in size.y:
-		for x in size.x:
-			var p := Vector2((x + 0.5) / size.x * 4.2 - 2.1, (y + 0.5) / size.y * 2.6 - 1.3)
-			var a := 0.0
-			for puff in [[0.0, 0.0, 1.0], [0.9, 0.1, 0.8], [-0.85, 0.15, 0.75], [0.35, -0.35, 0.7], [-0.3, 0.35, 0.65]]:
-				var d := p.distance_to(Vector2(puff[0], puff[1])) / float(puff[2])
-				a = maxf(a, 1.0 - smoothstep(0.35, 1.15, d))
-			img.set_pixel(x, y, Color(1, 1, 1, a))
-	return ImageTexture.create_from_image(img)
-
-
-## 島の地形を SubViewport に一度だけ描き、絵（縮小用の段階つき）にして取っておく
-func _bake_art() -> void:
-	var art := preload("res://scenes/map/island_art.gd").new()
-	art.world = _world
-	art.world_size = _world_size
-	var vp := SubViewport.new()
-	vp.size = Vector2i(_world_size * art.ART_SCALE)
-	vp.disable_3d = true
-	vp.transparent_bg = false
-	vp.render_target_update_mode = SubViewport.UPDATE_ONCE
-	vp.add_child(art)
-	add_child(vp)
-	await RenderingServer.frame_post_draw
-	if not is_instance_valid(vp):
-		return
-	_art_glints = art.glints.duplicate()
-	var img := vp.get_texture().get_image()
-	if img != null and not img.is_empty():
-		img.generate_mipmaps()
-		_art_tex = ImageTexture.create_from_image(img)
-		vp.queue_free()
-	else:
-		_art_tex = vp.get_texture()
-	if is_instance_valid(_map):
-		_map.queue_redraw()
+	_redraw()
 
 
 func _process(delta: float) -> void:
@@ -398,14 +505,18 @@ func _process(delta: float) -> void:
 	_time += delta
 	if not _walk_to.is_empty():
 		_walk_t += delta
+		for fig in _party:
+			fig.animate(delta, 4.6 if not _boat.visible else 0.0)
 		if _walk_t >= _walk_dur:
 			_arrive()
-		_map.queue_redraw()
+		_redraw()
 		return
 	_anim_wait -= delta
 	if _anim_wait <= 0.0:
 		_anim_wait = ANIM_STEP
-		_map.queue_redraw()
+		for fig in _party:
+			fig.animate(ANIM_STEP, 0.0)
+		_redraw()
 
 
 ## 地図の上の点（px）→ 画面の位置
@@ -413,187 +524,37 @@ func _w2s(v: Vector2) -> Vector2:
 	return v * _zoom - _offset
 
 
+## 名前の札と全体図
 func _draw_map() -> void:
-	var area := _map.size
-	_map.draw_rect(Rect2(Vector2.ZERO, area), SEA)
-	if _art_tex != null:
-		_map.draw_texture_rect(_art_tex, Rect2(-_offset, _world_size * _zoom), false)
-	var view := Rect2(Vector2(-40, -40), area + Vector2(80, 80))
-	# 雲の影（地図ごと動き、さらにゆっくり東へ流れる）
-	for c in CLOUDS:
-		var x := fmod(float(c[0]) * _world_size.x + _time * 7.0, _world_size.x + 300.0) - 150.0
-		var at := _w2s(Vector2(x, float(c[1]) * _world_size.y))
-		var k: float = float(c[2]) * 60.0 * _zoom
-		if not view.grow(k * 2.0).has_point(at):
-			continue
-		_map.draw_texture_rect(_cloud_tex, Rect2(at - Vector2(k * 2.1, k * 1.3), Vector2(k * 4.2, k * 2.6)), false, Color(0.04, 0.07, 0.12, 0.30))
-	# 海岸の外の波のきらめき
-	for g in _art_glints:
-		var at := _w2s(g[0])
-		if not view.has_point(at):
-			continue
-		var a := sin(_time * 1.6 + g[1])
-		if a <= 0.2:
-			continue
-		var w := (3.0 + a * 4.0) * clampf(_zoom, 0.6, 1.4)
-		_map.draw_arc(at, w, PI * 1.15, PI * 1.85, 6, Color(0.9, 0.96, 1.0, (a - 0.2) * 0.55), 1.5, true)
-	# 町の印。選んでいる町は羊皮紙色の輪。
-	# 水色に光るのは「行くと何かある町」だけ（未踏破のダンジョンか、酒場に新しい仲間）
+	var area := _open_area()
+	# 上のボタンと見出しの下を、少し暗くする
+	var top := area.position.y + 26.0
+	var dark := Color(0.01, 0.02, 0.03, 0.82)
+	_map.draw_polygon(PackedVector2Array([Vector2.ZERO, Vector2(_map.size.x, 0), Vector2(_map.size.x, top), Vector2(0, top)]), PackedColorArray([dark, dark, Color(dark, 0.0), Color(dark, 0.0)]))
 	var font := get_theme_default_font()
-	var s := clampf(_zoom, 0.75, 1.35)
-	var pulse := 0.5 + 0.5 * sin(_time * 3.0)
 	for p in _world.get("places", []):
-		var at := _w2s(Vector2(float(p["pos"][0]), float(p["pos"][1])) * _world_size)
-		var foot := at + Vector2(0, 4) * s
-		if _has_news(p):
-			_map.draw_circle(foot, 22.0 * s, Color(OPEN_COLOR, 0.12 + 0.14 * pulse))
-			_map.draw_arc(foot, 22.0 * s, 0, TAU, 40, Color(OPEN_COLOR, 0.55 + 0.35 * pulse), 2.0, true)
-		if p["id"] == _selected:
-			_map.draw_arc(foot, 26.0 * s, 0, TAU, 40, Color(PAPER, 0.6 + 0.35 * pulse), 2.0, true)
-		_draw_icon(str(p.get("icon", p.get("kind", ""))), at, s)
-	_draw_piece(s)
-	# 名前の札（羊皮紙の色。行ける町は水色の縁）
-	for p in _world.get("places", []):
-		var at := _w2s(Vector2(float(p["pos"][0]), float(p["pos"][1])) * _world_size)
+		var at := _w2s(_pos_px(p["id"]))
+		# 画面の外の町の札は出さない（縁に寄せると、ほかの札と重なる）
+		if not area.grow(-4.0).has_point(at):
+			continue
 		var open: bool = p.get("open", false)
 		var label: String = p["name"]
-		var fs := 14 if open else 12
+		var fs := 15 if open else 13
 		var w := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-		var box := Rect2(at + Vector2(-w / 2.0 - 6.0, -32.0 * s - fs - 6.0), Vector2(w + 12.0, fs + 7.0))
-		# 画面の外の町の札は出さない（縁に寄せると、ほかの札と重なる）
-		if not Rect2(Vector2.ZERO, area).grow(-4.0).has_point(at):
-			continue
-		box = _keep_label_clear(box, area)
-		_map.draw_rect(Rect2(box.position + Vector2(2, 2), box.size), Color(0, 0, 0, 0.3))
-		_map.draw_rect(box, PAPER if open else PAPER.darkened(0.12))
-		_map.draw_rect(box, OPEN_COLOR.darkened(0.25) if open else INK, false, 1.5 if open else 1.0)
-		_map.draw_string(font, box.position + Vector2(6.0, fs + 1.0), label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, INK)
-	_draw_frame(area)
-	_draw_compass(Vector2(38, 46))
+		var up := float(LABEL_UP.get(p.get("icon", ""), 40.0)) * _zoom + 6.0
+		var box := _keep_label_clear(Rect2(at + Vector2(-w / 2.0 - 8.0, -up - fs - 9.0), Vector2(w + 16.0, fs + 9.0)), area)
+		# 行ける町は灯りの色の縁、まだ入れない町は縁なしで少し沈んだ文字
+		_map.draw_style_box(_plate(PLATE, 5, Color(LAMP, 0.9) if open else Color(0.55, 0.68, 0.80, 0.16)), box)
+		_map.draw_string(font, box.position + Vector2(8.0, fs + 2.5), label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, CREAM if open else PALE)
 	_draw_minimap()
 
 
-## 町の印。種類ごとに形を変える（港・城・鉱山・工場・市場・遺跡・小島）
-func _draw_icon(kind: String, at: Vector2, s: float) -> void:
-	var o := at
-	var P := func(pts: Array) -> PackedVector2Array:
-		var out := PackedVector2Array()
-		for q in pts:
-			out.append(o + Vector2(q[0], q[1]) * s)
-		return out
-	var fill := func(pts: Array, col: Color) -> void:
-		var poly: PackedVector2Array = P.call(pts)
-		_map.draw_colored_polygon(poly, col)
-		poly.append(poly[0])
-		_map.draw_polyline(poly, INK, 1.2, true)
-	var wall := Color(0.86, 0.8, 0.68)
-	var roof := Color(0.72, 0.3, 0.22)
-	var stone := Color(0.62, 0.6, 0.56)
-	# 足もとの影
-	_map.draw_set_transform(o + Vector2(2, 9) * s, 0.0, Vector2(1.0, 0.38))
-	_map.draw_circle(Vector2.ZERO, 17.0 * s, Color(0, 0, 0, 0.32))
-	_map.draw_set_transform(Vector2.ZERO)
-	match kind:
-		"port":
-			# 桟橋と家と帆船
-			_map.draw_line(o + Vector2(-2, 8) * s, o + Vector2(-2, 18) * s, Color(0.45, 0.3, 0.18), 3.0 * s)
-			fill.call([[-15, 8], [-15, -2], [-9, -8], [-3, -2], [-3, 8]], wall)
-			fill.call([[-16, -1], [-9, -9], [-2, -1]], roof)
-			fill.call([[-3, 8], [-3, -4], [3, -10], [9, -4], [9, 8]], wall)
-			fill.call([[-4, -3], [3, -11], [10, -3]], Color(0.25, 0.4, 0.62))
-			fill.call([[6, 12], [20, 12], [17, 17], [9, 17]], Color(0.45, 0.3, 0.18))
-			_map.draw_line(o + Vector2(13, 12) * s, o + Vector2(13, -6) * s, INK, 1.5)
-			fill.call([[14, -5], [21, 9], [14, 9]], Color(0.97, 0.95, 0.88))
-		"castle":
-			# 城壁・塔ふたつ・旗
-			fill.call([[-14, 9], [-14, -2], [14, -2], [14, 9]], stone)
-			for x in [-14, -6, 2, 10]:
-				fill.call([[x, -2], [x, -5], [x + 4, -5], [x + 4, -2]], stone)
-			fill.call([[-19, 9], [-19, -10], [-11, -10], [-11, 9]], stone.lightened(0.1))
-			fill.call([[11, 9], [11, -10], [19, -10], [19, 9]], stone.darkened(0.08))
-			fill.call([[-20, -10], [-15, -20], [-10, -10]], Color(0.25, 0.32, 0.55))
-			fill.call([[10, -10], [15, -20], [20, -10]], Color(0.25, 0.32, 0.55))
-			fill.call([[-4, 9], [-4, 2], [0, -1], [4, 2], [4, 9]], Color(0.3, 0.22, 0.14))
-			_map.draw_line(o + Vector2(15, -20) * s, o + Vector2(15, -28) * s, INK, 1.2)
-			fill.call([[15, -28], [23, -26], [15, -23]], Color(0.85, 0.2, 0.2))
-		"mine":
-			# 岩山の坑道の口と、線路
-			fill.call([[-20, 10], [-14, -6], [-4, -14], [8, -10], [18, -2], [21, 10]], Color(0.5, 0.45, 0.4))
-			fill.call([[-6, 10], [-6, 0], [0, -6], [6, 0], [6, 10]], Color(0.12, 0.1, 0.09))
-			_map.draw_line(o + Vector2(-7, 0) * s, o + Vector2(7, 0) * s, Color(0.55, 0.38, 0.2), 2.5 * s)
-			_map.draw_line(o + Vector2(-7, 0) * s, o + Vector2(-7, 10) * s, Color(0.55, 0.38, 0.2), 2.5 * s)
-			_map.draw_line(o + Vector2(7, 0) * s, o + Vector2(7, 10) * s, Color(0.55, 0.38, 0.2), 2.5 * s)
-			for k in 4:
-				_map.draw_line(o + Vector2(-3 + k * 2, 11 + k * 2) * s, o + Vector2(5 + k * 2, 11 + k * 2) * s, INK, 1.0)
-			fill.call([[10, 10], [10, 3], [15, -1], [20, 3], [20, 10]], wall)
-		"factory":
-			# のこぎり屋根の工場と煙突ふたつ（煙はゆっくり上る）
-			fill.call([[-18, 9], [-18, -2], [-12, -8], [-12, -2], [-4, -8], [-4, -2], [4, -8], [4, -2], [12, -8], [12, 9]], Color(0.6, 0.42, 0.34))
-			fill.call([[13, 9], [13, -20], [18, -20], [18, 9]], Color(0.42, 0.34, 0.3))
-			fill.call([[5, -2], [5, -16], [9, -16], [9, -2]], Color(0.42, 0.34, 0.3))
-			for wx in [-14, -7, 0, 6]:
-				_map.draw_rect(Rect2(o + Vector2(wx, 1) * s, Vector2(3, 3) * s), Color(1.0, 0.85, 0.45))
-			for chim in [[15.5, -20, 0.0], [7, -16, 1.7]]:
-				for k in 4:
-					var t := fmod(_time * 0.35 + k * 0.25 + chim[2], 1.0)
-					var at2: Vector2 = o + (Vector2(chim[0], chim[1]) + Vector2(t * 10.0 + sin(t * 6.0 + k) * 2.0, -t * 22.0)) * s
-					_map.draw_circle(at2, (2.5 + t * 5.0) * s, Color(0.85, 0.85, 0.85, 0.45 * (1.0 - t)))
-		"market":
-			# しまの天幕ふたつと荷
-			fill.call([[-18, 8], [-10, -12], [-2, 8]], Color(0.95, 0.9, 0.78))
-			fill.call([[-14, 8], [-10, -12], [-6, 8]], Color(0.75, 0.25, 0.2))
-			fill.call([[0, 8], [8, -16], [17, 8]], Color(0.95, 0.9, 0.78))
-			fill.call([[4, 8], [8, -16], [12, 8]], Color(0.2, 0.45, 0.6))
-			_map.draw_line(o + Vector2(8, -16) * s, o + Vector2(8, -22) * s, INK, 1.2)
-			fill.call([[8, -22], [14, -20], [8, -18]], Color(0.95, 0.75, 0.2))
-			fill.call([[17, 10], [17, 4], [22, 4], [22, 10]], Color(0.6, 0.42, 0.24))
-		"ruins":
-			# 折れた柱と、落ちた石
-			fill.call([[-16, -1], [12, -1], [12, 3], [-16, 3]], stone.lightened(0.1))
-			fill.call([[-16, 3], [-16, 10], [16, 10], [16, 3]], stone.darkened(0.05))
-			fill.call([[-13, -1], [-13, -18], [-8, -18], [-8, -1]], stone.lightened(0.2))
-			fill.call([[-3, -1], [-3, -12], [0, -14], [2, -11], [2, -1]], stone.lightened(0.2))
-			fill.call([[7, -1], [7, -7], [9, -9], [12, -6], [12, -1]], stone.lightened(0.2))
-			fill.call([[-15, -18], [-6, -18], [-6, -21], [-15, -21]], stone)
-			fill.call([[14, 10], [15, 5], [21, 6], [21, 10]], stone)
-			_map.draw_line(o + Vector2(-10, -14) * s, o + Vector2(-10, -4) * s, Color(0.3, 0.5, 0.25, 0.8), 1.5)
-		"isle":
-			# 小屋とヤシの木
-			fill.call([[-12, 9], [-12, 1], [-6, -4], [0, 1], [0, 9]], wall)
-			fill.call([[-13, 2], [-6, -5], [1, 2]], Color(0.7, 0.55, 0.3))
-			_map.draw_line(o + Vector2(8, 10) * s, o + Vector2(5, -10) * s, Color(0.5, 0.35, 0.2), 2.5 * s)
-			for leaf in [[-1, -1], [1, -1], [-0.6, 0.5], [0.8, 0.6]]:
-				_map.draw_line(o + Vector2(5, -10) * s, o + (Vector2(5, -10) + Vector2(leaf[0] * 11, leaf[1] * 6 + 3)) * s, Color(0.2, 0.5, 0.25), 3.0 * s)
-		_:
-			fill.call([[-8, 8], [-8, -2], [0, -9], [8, -2], [8, 8]], wall)
-
-
-## 画面のふちの古地図らしい縁取り（ふちを暗く、二重の線と角の飾り）
-func _draw_frame(area: Vector2) -> void:
-	var dark := Color(0.12, 0.08, 0.04, 0.5)
-	var clear := Color(0.12, 0.08, 0.04, 0.0)
-	var d := 22.0
-	var rects := [
-		[Vector2(0, 0), Vector2(area.x, 0), Vector2(area.x - d, d), Vector2(d, d)],
-		[Vector2(0, area.y), Vector2(area.x, area.y), Vector2(area.x - d, area.y - d), Vector2(d, area.y - d)],
-		[Vector2(0, 0), Vector2(0, area.y), Vector2(d, area.y - d), Vector2(d, d)],
-		[Vector2(area.x, 0), Vector2(area.x, area.y), Vector2(area.x - d, area.y - d), Vector2(area.x - d, d)],
-	]
-	for r in rects:
-		_map.draw_polygon(PackedVector2Array(r), PackedColorArray([dark, dark, clear, clear]))
-	_map.draw_rect(Rect2(Vector2(1.5, 1.5), area - Vector2(3, 3)), INK, false, 3.0)
-	_map.draw_rect(Rect2(Vector2(6, 6), area - Vector2(12, 12)), Color(GOLD, 0.85), false, 1.2)
-	for c in [Vector2(6, 6), Vector2(area.x - 6, 6), Vector2(6, area.y - 6), Vector2(area.x - 6, area.y - 6)]:
-		_map.draw_colored_polygon(PackedVector2Array([c + Vector2(0, -5), c + Vector2(5, 0), c + Vector2(0, 5), c + Vector2(-5, 0)]), GOLD)
-		_map.draw_circle(c, 1.6, INK)
-
-
-## 名前の札が、地図の縁取り・左上の方位記号・右上の小さな全体図に重ならない位置に動かす
-func _keep_label_clear(box: Rect2, area: Vector2) -> Rect2:
-	var edge := 26.0
-	box.position.x = clampf(box.position.x, edge, area.x - box.size.x - edge)
-	box.position.y = clampf(box.position.y, edge, area.y - box.size.y - edge)
-	var avoid: Array[Rect2] = [Rect2(Vector2(8, 8), Vector2(62, 68))]
+## 名前の札が、画面のふち・＋−のボタン・右上の小さな全体図に重ならない位置に動かす
+func _keep_label_clear(box: Rect2, area: Rect2) -> Rect2:
+	var edge := 8.0
+	box.position.x = clampf(box.position.x, edge, area.end.x - box.size.x - edge)
+	box.position.y = clampf(box.position.y, area.position.y, area.end.y - box.size.y)
+	var avoid: Array[Rect2] = [Rect2(Vector2(0, area.end.y - 104.0), Vector2(64, 104))]
 	if not _all_visible():
 		avoid.append(_mini_rect().grow(6.0))
 	for r in avoid:
@@ -601,7 +562,7 @@ func _keep_label_clear(box: Rect2, area: Vector2) -> Rect2:
 			# 横に逃がせるほうへずらす。逃がせなければ下へ
 			var right := r.end.x + 2.0
 			var left := r.position.x - box.size.x - 2.0
-			if right + box.size.x <= area.x - edge:
+			if right + box.size.x <= area.end.x - edge:
 				box.position.x = right
 			elif left >= edge:
 				box.position.x = left
@@ -610,29 +571,29 @@ func _keep_label_clear(box: Rect2, area: Vector2) -> Rect2:
 	return box
 
 
-## 方位記号（左上）
-func _draw_compass(c: Vector2) -> void:
-	var r := 22.0
-	_map.draw_circle(c, r + 3.0, Color(PAPER, 0.75))
-	_map.draw_arc(c, r + 3.0, 0, TAU, 40, INK, 1.2, true)
-	_map.draw_arc(c, r - 3.0, 0, TAU, 40, Color(INK, 0.5), 1.0, true)
-	for i in 8:
-		var a := -PI / 2.0 + i * PI / 4.0
-		var long := i % 2 == 0
-		var tip := c + Vector2(cos(a), sin(a)) * (r if long else r * 0.6)
-		var side := Vector2(cos(a + PI / 2.0), sin(a + PI / 2.0)) * (4.5 if long else 3.0)
-		_map.draw_colored_polygon(PackedVector2Array([c, tip, c + side]), INK if long else Color(INK, 0.7))
-		_map.draw_colored_polygon(PackedVector2Array([c, tip, c - side]), GOLD if long else PAPER.darkened(0.2))
-	_map.draw_circle(c, 2.5, Color(0.8, 0.2, 0.15))
-	var font := get_theme_default_font()
-	_map.draw_string_outline(font, c + Vector2(-4.5, -r - 5.0), "N", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, 5, PAPER)
-	_map.draw_string(font, c + Vector2(-4.5, -r - 5.0), "N", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, INK)
+## 島の絵の上で動くもの: 工場町の煙と、駒の足もとの影（粗い粒の側に描く）
+func _draw_fx() -> void:
+	var k := float(_view.size.x) / _map.size.x
+	_fx.draw_set_transform(Vector2.ZERO, 0.0, Vector2(k, k))
+	var town := _pos_px("factory_town")
+	for i in Shape.CHIMNEYS.size():
+		var from := town + Vector2(Shape.CHIMNEYS[i][0], Shape.CHIMNEYS[i][1])
+		for q in 6:
+			var t := fmod(_time * 0.16 + q / 6.0 + i * 0.37, 1.0)
+			var at := _w2s(from + Vector2(t * 26.0 + sin(t * 5.0 + i + q) * 3.0, -t * 44.0))
+			var glow := maxf(1.0 - t * 5.0, 0.0)
+			_fx.draw_circle(at, (2.6 + t * 8.0) * _zoom, Color(0.34 + glow * 0.45, 0.38 + glow * 0.12, 0.43, 0.34 * (1.0 - t) * minf(t * 12.0, 1.0)))
+	if _party_pic.visible and _boat != null and not _boat.visible:
+		for spot in _party_feet:
+			_fx.draw_set_transform(spot * k, 0.0, Vector2(k, k * 0.5))
+			_fx.draw_circle(Vector2.ZERO, 6.0 * clampf(_zoom, 0.75, 1.35), Color(0, 0, 0, 0.42))
+	_fx.draw_set_transform(Vector2.ZERO)
 
 
 ## 右上の小さな全体図。いま見ている所を枠で示す（押すとそこへ動く）
 func _mini_rect() -> Rect2:
 	var h := MINI_W * _world_size.y / _world_size.x
-	return Rect2(Vector2(_map.size.x - MINI_W - 12.0, 12.0), Vector2(MINI_W, h))
+	return Rect2(Vector2(_map.size.x - MINI_W - 14.0, _open_area().position.y + 6.0), Vector2(MINI_W, h))
 
 
 ## 島全体が見えているか（このときは全体図を出さない）
@@ -645,17 +606,14 @@ func _draw_minimap() -> void:
 		return
 	var r := _mini_rect()
 	var k := r.size.x / _world_size.x
-	_map.draw_rect(r.grow(3.0), INK)
-	_map.draw_rect(r.grow(1.5), GOLD)
-	if _art_tex != null:
-		_map.draw_texture_rect(_art_tex, r, false)
-	else:
-		_map.draw_rect(r, SEA)
+	_map.draw_style_box(_plate(PLATE, 4), r.grow(4.0))
+	_map.draw_texture_rect(_art, r, false)
 	for p in _world.get("places", []):
 		var at: Vector2 = r.position + Vector2(float(p["pos"][0]) * _world_size.x, float(p["pos"][1]) * _world_size.y) * k
-		_map.draw_circle(at, 2.8 if p.get("open", false) else 2.0, INK)
-		_map.draw_circle(at, 2.0 if p.get("open", false) else 1.3, OPEN_COLOR if p.get("open", false) else PAPER)
-	var view := Rect2(r.position + _offset / _zoom * k, _map.size / _zoom * k).intersection(r)
+		_map.draw_circle(at, 3.4 if p.get("open", false) else 2.4, Color(0, 0, 0, 0.75))
+		_map.draw_circle(at, 2.4 if p.get("open", false) else 1.5, LAMP.lightened(0.2) if p.get("open", false) else PALE)
+	var area := _open_area()
+	var view := Rect2(r.position + (_offset + area.position) / _zoom * k, area.size / _zoom * k).intersection(r)
 	_map.draw_rect(view, Color(1, 1, 1, 0.95), false, 1.5)
 
 
@@ -663,6 +621,7 @@ func _draw_minimap() -> void:
 ## 1本指はマウスのまねとしても届くので、動かすのと押すのはマウスの出来事で見る。
 ## 2本指のつまみ・広げは、指の出来事（ScreenTouch / ScreenDrag）で拡大縮小する。その間は動かすのも押すのも止める
 func _on_map_input(event: InputEvent) -> void:
+	_placed = true
 	if event is InputEventScreenTouch:
 		if event.pressed:
 			_touches[event.index] = event.position
@@ -711,7 +670,7 @@ func _on_map_input(event: InputEvent) -> void:
 		_drag_moved += event.relative.length()
 		_offset -= event.relative
 		_clamp_offset()
-		_map.queue_redraw()
+		_redraw()
 
 
 func _two_finger_distance() -> float:
@@ -729,9 +688,9 @@ func _tap(at: Vector2) -> void:
 	var r := _mini_rect()
 	if not _all_visible() and r.grow(4.0).has_point(at):
 		var k := _world_size.x / r.size.x
-		_offset = (at - r.position) * k * _zoom - _map.size / 2.0
+		_offset = (at - r.position) * k * _zoom - _open_area().get_center()
 		_clamp_offset()
-		_map.queue_redraw()
+		_redraw()
 		return
 	var best := ""
 	var best_d := 44.0
@@ -785,7 +744,7 @@ func _select(id: String) -> void:
 	if id != _piece_place and _walk_to.is_empty():
 		_start_walk(id)
 	_update_enter()
-	_map.queue_redraw()
+	_redraw()
 
 
 ## 「入る」ボタン。駒がその町にいて、入れる町のときだけ押せる
@@ -824,7 +783,7 @@ func _build_routes() -> void:
 			var b := str(r[1])
 			if _place(a).is_empty() or _place(b).is_empty():
 				continue
-			var pts: PackedVector2Array = IslandArt.sea_curve(_pos_px(a), _pos_px(b)) if spec[1] else IslandArt.road_curve(_pos_px(a), _pos_px(b))
+			var pts: PackedVector2Array = Shape.sea_curve(_pos_px(a), _pos_px(b)) if spec[1] else Shape.road_curve(_pos_px(a), _pos_px(b))
 			var back := pts.duplicate()
 			back.reverse()
 			_routes.get_or_add(a, []).append([b, pts, spec[1]])
@@ -907,7 +866,7 @@ func _arrive() -> void:
 	RunState.map_place = _piece_place
 	RunState.save_game()
 	_update_enter()
-	_map.queue_redraw()
+	_redraw()
 
 
 ## いまの駒の位置（地図の px）と、海の上か、歩いている途中の進み具合（0〜1）
@@ -924,40 +883,112 @@ func _piece_state() -> Array:
 	return [_walk_pts[i - 1].lerp(_walk_pts[i], k), _walk_sea[i], u]
 
 
-## パーティの駒（3人の色の小さな頭を木の台にのせたもの。海の上では小舟に乗る）
-func _draw_piece(s: float) -> void:
-	s *= 1.25
-	var st := _piece_state()
-	var u: float = st[2]
-	# 町にいるときは印の右下に置き、歩くときは道の上へ寄せる
-	var rest := clampf(maxf(1.0 - u * 5.0, (u - 0.8) * 5.0), 0.0, 1.0) if not _walk_to.is_empty() else 1.0
-	var at := _w2s(st[0]) + Vector2(20, 10) * s * rest
-	var walking := not _walk_to.is_empty()
-	var bob := -absf(sin(_time * 14.0)) * 3.0 * s if walking else 0.0
-	_map.draw_set_transform(at + Vector2(1, 6) * s, 0.0, Vector2(1.0, 0.4))
-	_map.draw_circle(Vector2.ZERO, 14.0 * s, Color(0, 0, 0, 0.35))
-	_map.draw_set_transform(Vector2.ZERO)
-	if st[1]:
-		_map.draw_colored_polygon(PackedVector2Array([at + Vector2(-16, 0) * s, at + Vector2(16, 0) * s, at + Vector2(11, 7) * s, at + Vector2(-11, 7) * s]), Color(0.5, 0.33, 0.2))
-		_map.draw_line(at + Vector2(-16, 0) * s, at + Vector2(16, 0) * s, INK, 1.2)
-	else:
-		_map.draw_set_transform(at + Vector2(0, 2) * s, 0.0, Vector2(1.0, 0.45))
-		_map.draw_circle(Vector2.ZERO, 13.0 * s, Color(0.55, 0.38, 0.22))
-		_map.draw_arc(Vector2.ZERO, 13.0 * s, 0, TAU, 24, INK, 1.5, true)
-		_map.draw_set_transform(Vector2.ZERO)
-	# 駒の3人は、いま出撃する仲間の色
-	var party: Array = []
+# --- 駒の3人 -------------------------------------------------------------------
+
+## 3人の足もと（画面の px）
+var _party_feet: Array[Vector2] = []
+var _party_way := Vector2(0.35, 1.0)
+
+
+## いま出撃する3人を、ダンジョンと同じ姿で小さく描く。先頭がランタンを提げ、海では小舟に乗る
+func _build_party() -> void:
+	_party_view = SubViewport.new()
+	_party_view.transparent_bg = true
+	_party_view.render_target_update_mode = SubViewport.UPDATE_ONCE
+	_view.add_child(_party_view)
+	_party_cam = WalkReady.set_stage(_party_view, Color(0, 0, 0, 0))
+	var f := Vector3(0, -sin(Shape.ELEV), -cos(Shape.ELEV))
+	_party_cam.basis = Basis(Vector3.RIGHT, Vector3(0, cos(Shape.ELEV), -sin(Shape.ELEV)), -f)
+	_party_cam.position = -f * 40.0
+	# 壁の灯りはなく、手元のランタンと夜の明るみだけ
+	_party_mat = ShaderMaterial.new()
+	_party_mat.shader = WalkReady.shader("body")
+	var none := Image.create(1, 1, false, Image.FORMAT_RGBA8)
+	var black := ImageTexture.create_from_image(none)
+	for key in ["light_map", "height_map"]:
+		_party_mat.set_shader_parameter(key, black)
+	none.fill(Color(0.5, 1.0, 0.5))
+	_party_mat.set_shader_parameter("light_dir", ImageTexture.create_from_image(none))
+	_party_mat.set_shader_parameter("ambient_col", Vector3(0.26, 0.31, 0.37))
+	_party_mat.set_shader_parameter("look", f)
 	for member_id in RunState.progress.lineup:
 		for d in GameData.data.party:
 			if d.id == member_id:
-				party.append(d)
-	for i in party.size():
-		var hx := (i - (party.size() - 1) / 2.0) * 8.5
-		var h := at + Vector2(hx, -6.0 - (2.0 if i == 1 else 0.0)) * s + Vector2(0, bob if (i + int(_time * 7.0)) % 2 == 0 else bob * 0.5)
-		_map.draw_circle(h, 5.8 * s, INK)
-		_map.draw_circle(h, 4.8 * s, party[i].color)
-		_map.draw_circle(h + Vector2(-1.6, -0.6) * s, 0.9 * s, Color(0, 0, 0, 0.8))
-		_map.draw_circle(h + Vector2(1.6, -0.6) * s, 0.9 * s, Color(0, 0, 0, 0.8))
+				var fig := Figure.new()
+				_party_view.add_child(fig)
+				fig.setup(d.id, d.color, _party_mat)
+				_party.append(fig)
+	if not _party.is_empty():
+		# まわりのにじむ光は island.gdshader の hand が受け持つ
+		_party[0].carry_lantern(Node3D.new())
+	_boat = MeshInstance3D.new()
+	var g := Geo.new()
+	var wood := Color(0.40, 0.27, 0.16, 0)
+	g.lathe(Transform3D(Basis.from_scale(Vector3(0.62, 0.55, 1.75)), Vector3(0, -0.35, 0)), [Vector2(0.55, 0), Vector2(1.0, 1.0), Vector2(0.86, 1.0), Vector2(0.5, 0.35), Vector2(0, 0.35)], 10, wood)
+	(_boat as MeshInstance3D).mesh = g.mesh()
+	(_boat as MeshInstance3D).material_override = _party_mat
+	_party_view.add_child(_boat)
+	_party_pic.texture = _party_view.get_texture()
+	_party_pic.visible = true
+	_redraw()
+
+
+## 道のり d の所（地図の px）
+func _along(d: float) -> Vector2:
+	var i := 1
+	while i < _walk_len.size() - 1 and _walk_len[i] < d:
+		i += 1
+	var seg := _walk_len[i] - _walk_len[i - 1]
+	return _walk_pts[i - 1].lerp(_walk_pts[i], 0.0 if seg <= 0.0 else clampf((d - _walk_len[i - 1]) / seg, 0.0, 1.0))
+
+
+func _place_party() -> void:
+	if _party_view == null:
+		return
+	var s := clampf(_zoom, 0.75, 1.35)
+	var st := _piece_state()
+	var u: float = st[2]
+	var walking := not _walk_to.is_empty()
+	# 町にいるときは広場の右手前に並び、歩くときは道の上に1列
+	var rest := clampf(maxf(1.0 - u * 5.0, (u - 0.8) * 5.0), 0.0, 1.0) if walking else 1.0
+	var base := _w2s(st[0]) + Vector2(20, 13) * s * rest
+	var k := float(_view.size.x) / _map.size.x
+	var one := 21.0 * s
+	_party_view.size = Vector2i((PARTY_SIZE * k).ceil())
+	_party_cam.size = PARTY_SIZE.y / one
+	_party_pic.size = _party_view.size
+	_party_pic.position = ((base - PARTY_SIZE * Vector2(0.5, 0.62)) * k).round()
+	var deep := sin(Shape.ELEV)
+	var total := _walk_len[_walk_len.size() - 1] if walking else 0.0
+	var d := smoothstep(0.0, 1.0, clampf(_walk_t / maxf(_walk_dur, 0.01), 0.0, 1.0)) * total
+	if walking:
+		var way := _along(minf(d + 4.0, total)) - _along(maxf(d - 4.0, 0.0))
+		if way.length() > 0.1:
+			_party_way = Vector2(way.x, way.y / deep).normalized()
+	var facing := _party_way.lerp(Vector2(0.35, 1.0), rest if not walking else 0.0).normalized()
+	_party_feet.clear()
+	_boat.visible = st[1]
+	_boat.rotation.y = atan2(_party_way.x, _party_way.y)
+	# カメラのまんなかは絵のまんなか。足もとは少し下に置いてある
+	var down := PARTY_SIZE.y * 0.12
+	_boat.position = Vector3(0, 0, down / one / deep)
+	for i in _party.size():
+		var line := Vector2.ZERO
+		if walking:
+			line = (_along(maxf(d - i * 15.0 * s / _zoom, 0.0)) - (st[0] as Vector2)) * _zoom
+		var row: Vector2 = [Vector2(0, 2), Vector2(-14, -2), Vector2(14, -3)][i % 3] * s
+		var off := line.lerp(row, rest)
+		var y := 0.0
+		if st[1]:
+			off = Vector2(_party_way.x, _party_way.y * deep) * (1 - i) * 13.0 * s
+			y = 0.05
+		_party[i].position = Vector3(off.x / one, y, (off.y + down) / one / deep)
+		_party[i].rotation.y = atan2(facing.x, facing.y) + (0.0 if walking else [0.0, 0.35, -0.35][i % 3])
+		_party_feet.append(base + off)
+	if not _party.is_empty():
+		_party_mat.set_shader_parameter("hand", _party[0].position + Vector3(0.3, 1.0, 0.45))
+	(_island.material as ShaderMaterial).set_shader_parameter("hand", Vector3((base.x + _offset.x) / _zoom, (base.y + _offset.y) / _zoom, 0.42 * clampf(0.2 + _zoom * 0.8, 0.0, 1.0)))
+	_party_view.render_target_update_mode = SubViewport.UPDATE_ONCE
 
 
 ## 行くと何かある町か：行ける町で、まだ踏破していないダンジョンがある。
