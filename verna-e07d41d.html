@@ -90,9 +90,15 @@ body {
 	z-index: 1;
 }
 		</style>
-		<link id="-gd-engine-icon" rel="icon" type="image/png" href="verna-603bf66.icon.png" />
-<link rel="apple-touch-icon" href="verna-603bf66.apple-touch-icon.png"/>
-
+		<link id="-gd-engine-icon" rel="icon" type="image/png" href="verna-e07d41d.icon.png" />
+<link rel="apple-touch-icon" href="verna-e07d41d.apple-touch-icon.png"/>
+<script>
+// 遊んでいるあいだのアドレスを、版の付かない入り口に戻す。ここでブックマークやホーム画面に入れても、いつも最新の版が開く
+// （ファイルは同じ場所にあるので、このあとの読み込みには影響しない）
+if (/\/verna-[^\/]*\.html$/.test(location.pathname)) {
+	try { history.replaceState(null, '', './' + location.search + location.hash); } catch (e) {}
+}
+</script>
 	</head>
 	<body>
 		<canvas id="canvas">
@@ -104,14 +110,14 @@ body {
 		</noscript>
 
 		<div id="status">
-			<img id="status-splash" class="show-image--true fullsize--true use-filter--true" src="verna-603bf66.png" alt="">
+			<img id="status-splash" class="show-image--true fullsize--true use-filter--true" src="verna-e07d41d.png" alt="">
 			<progress id="status-progress"></progress>
 			<div id="status-notice"></div>
 		</div>
 
-		<script src="verna-603bf66.js"></script>
+		<script src="verna-e07d41d.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"verna-603bf66","experimentalVK":false,"fileSizes":{"verna-603bf66.pck":5992044,"verna-603bf66.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"verna-e07d41d","experimentalVK":false,"fileSizes":{"verna-e07d41d.pck":6772508,"verna-e07d41d.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 const GODOT_THREADS_ENABLED = false;
 const engine = new Engine(GODOT_CONFIG);
 

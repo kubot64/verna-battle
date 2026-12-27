@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Verna Battle Prototype</title>
+<style>body{margin:0;height:100vh;display:flex;align-items:center;justify-content:center;background:#4a4a4a;color:#ddd;font-family:sans-serif}a{color:#fff}</style>
+</head>
+<body>
+<p id="msg">ページが見つかりません。<a id="home" href="/verna-battle/">Verna Battle を開く</a></p>
+<script>
+// 前の版のページは公開し直すと無くなる。ブックマークなどから開かれたら、最新の版へ移す入り口に送る
+var m = location.pathname.match(/^(.*\/)verna-[^\/]*\.html$/);
+if (m) {
+	document.getElementById("msg").textContent = "読み込み中…";
+	location.replace(m[1] + location.search + location.hash);
+}
+</script>
+</body>
+</html>
