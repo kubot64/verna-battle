@@ -232,17 +232,30 @@ func nav(pad: float = 0.27) -> AStarGrid2D:
 	a.default_compute_heuristic = AStarGrid2D.HEURISTIC_OCTILE
 	a.default_estimate_heuristic = AStarGrid2D.HEURISTIC_OCTILE
 	a.update()
+	# 置き物でふさがるマスを先に拾う
+	var shut := PackedByteArray()
+	shut.resize(W * H * 4)
+	for s in solids:
+		if not s[5]:
+			continue
+		var from := nav_cell(Vector2(s[0] - s[2] - pad, s[1] - s[3] - pad))
+		var to := nav_cell(Vector2(s[0] + s[2] + pad, s[1] + s[3] + pad))
+		for z in range(from.y, to.y + 1):
+			for x in range(from.x, to.x + 1):
+				var p := nav_pos(Vector2i(x, z))
+				if absf(p.x - s[0]) < s[2] + pad and absf(p.y - s[1]) < s[3] + pad:
+					shut[z * W * 2 + x] = 1
 	for z in H * 2:
 		for x in W * 2:
+			if shut[z * W * 2 + x] == 1:
+				a.set_point_solid(Vector2i(x, z))
+				continue
 			var p := nav_pos(Vector2i(x, z))
 			var ok := true
 			for o in [Vector2(-pad, -pad), Vector2(pad, -pad), Vector2(-pad, pad), Vector2(pad, pad)]:
-				ok = ok and walkable(roundi(p.x + o.x), roundi(p.y + o.y))
-			if ok:
-				for s in solids:
-					if s[5] and absf(p.x - s[0]) < s[2] + pad and absf(p.y - s[1]) < s[3] + pad:
-						ok = false
-						break
+				if not walkable(roundi(p.x + o.x), roundi(p.y + o.y)):
+					ok = false
+					break
 			if not ok:
 				a.set_point_solid(Vector2i(x, z))
 	return a

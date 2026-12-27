@@ -20,6 +20,7 @@ GameData="*res://autoload/game_data.gd"
 RunState="*res://autoload/run_state.gd"
 Sfx="*res://autoload/sfx.gd"
 Bgm="*res://autoload/bgm.gd"
+WalkReady="*res://autoload/walk_ready.gd"
 
 [display]
 

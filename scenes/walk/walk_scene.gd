@@ -12,19 +12,11 @@ signal met(index: int)
 signal left
 
 const Layout = preload("res://scenes/walk/walk_layout.gd")
-## 歩けるダンジョン（dungeons.json の ID）と、その間取り
-const LAYOUTS := {
-	"harbor_cellar": preload("res://scenes/walk/warehouse_layout.gd"),
-	"fog_lighthouse": preload("res://scenes/walk/lighthouse_layout.gd"),
-	"sunken_canal": preload("res://scenes/walk/canal_layout.gd"),
-}
 const FoeGroup = preload("res://scenes/walk/foe_group.gd")
 const Figure = preload("res://scenes/walk/figure.gd")
 const Shapes = preload("res://scenes/walk/shapes.gd")
 const Geo = preload("res://scenes/walk/geo.gd")
-const DIR := "res://assets/walk/"
 
-const ELEV := 0.74
 ## 画面の横に入る広さ（マス）。縦の下限は間取りの view_min
 const VIEW_W := 11.0
 const SPEED := 5.3
@@ -32,9 +24,6 @@ const LAMPS := 10
 const BODIES := 14
 ## 指を離したら止まる長押しの長さ（秒）。これより短ければ、押した所まで歩く
 const HOLD := 0.28
-
-## 一度作った道の網と読みこんだ立体を取っておく（戦闘から戻るのを速くする）
-static var _kept: Dictionary = {}
 
 ## 直前に倒した群れ（なければ -1）。消えるところと、門の灯りがともるところを見せる
 var just_won := -1
@@ -105,15 +94,12 @@ func _ready() -> void:
 		_facing = _run.met_dir
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	var id: String = _run.dungeon.id
-	if not _kept.has(id):
-		_kept.clear()
-		var made: Layout = LAYOUTS[id].new()
-		_kept[id] = {"layout": made, "nav": made.nav(), "place": load(DIR + id + "/place.scn")}
-	_layout = _kept[id]["layout"]
-	_nav = _kept[id]["nav"]
-	_f = Vector3(-sin(PI / 4) * cos(ELEV), -sin(ELEV), -cos(PI / 4) * cos(ELEV))
-	_r = Vector3(cos(PI / 4), 0, -sin(PI / 4))
-	_u = _r.cross(_f)
+	_layout = WalkReady.layout(id)
+	_nav = WalkReady.nav(id)
+	var a := WalkReady.axes()
+	_f = a[0]
+	_r = a[1]
+	_u = a[2]
 	_build_view()
 	_build_party()
 	_build_foes()
@@ -131,8 +117,10 @@ func _ready() -> void:
 	if just_won >= 0:
 		_show_beaten()
 		_show_news()
-	elif _run.beaten.is_empty() and _run.walk_pos == null:
-		_say(_run.dungeon.name, 1.8)
+	else:
+		# 入るときの黒い画面（main.gd の _open_walk）に出ている名前を、そのまま引きつぐ
+		_say(_run.dungeon.name, 1.8 if _run.beaten.is_empty() and _run.walk_pos == null else 0.4)
+		_toast.modulate.a = 1.0
 
 
 ## この場所を歩くときの曲（bgm.gd の名前）
@@ -144,71 +132,11 @@ func song() -> String:
 
 func _build_view() -> void:
 	_view = SubViewport.new()
-	_view.own_world_3d = true
-	_view.msaa_3d = Viewport.MSAA_DISABLED
-	_view.positional_shadow_atlas_size = 0
-	_view.gui_disable_input = true
 	_view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	add_child(_view)
-	var env := WorldEnvironment.new()
-	env.environment = Environment.new()
-	env.environment.background_mode = Environment.BG_COLOR
-	env.environment.background_color = _layout.look["back"]
-	_view.add_child(env)
-	_cam = Camera3D.new()
-	_cam.projection = Camera3D.PROJECTION_ORTHOGONAL
-	_cam.near = 1.0
-	_cam.far = 220.0
-	_cam.basis = Basis(_r, _u, -_f)
-	_view.add_child(_cam)
-	_cam.make_current()
-	for k in ["solid", "floor", "water", "body"] + ([] if _layout.tower.is_empty() else ["tower"]):
-		var m := ShaderMaterial.new()
-		m.shader = load("res://scenes/walk/%s.gdshader" % ("pond" if k == "water" and _layout.look.has("pond") else k))
-		m.set_shader_parameter("light_map", load(DIR + _run.dungeon.id + "/light.res"))
-		m.set_shader_parameter("light_dir", load(DIR + _run.dungeon.id + "/dir.res"))
-		m.set_shader_parameter("height_map", load(DIR + _run.dungeon.id + "/height.res"))
-		m.set_shader_parameter("grain", load(DIR + "grain.res"))
-		m.set_shader_parameter("paving", load(DIR + "paving.res"))
-		m.set_shader_parameter("map_size", Vector2(_layout.W, _layout.H))
-		m.set_shader_parameter("look", _f)
-		m.set_shader_parameter("height_scale", _layout.height_scale)
-		m.set_shader_parameter("ambient_col", _layout.look["ambient"])
-		m.set_shader_parameter("fog_col", _layout.look["fog"])
-		m.set_shader_parameter("fog_power", _layout.look["fog_power"])
-		m.set_shader_parameter("sea_y", _layout.water_y)
-		m.set_shader_parameter("pond", 1.0 if _layout.look.has("pond") else 0.0)
-		m.set_shader_parameter("pond_y", _layout.water_y)
-		m.set_shader_parameter("sea", 1.0 if _layout.look["sea"] else 0.0)
-		_mats[k] = m
-	var house: Node3D = _kept[_run.dungeon.id]["place"].instantiate()
-	for m in house.get_node("Solid").get_children():
-		m.material_override = _mats["solid"]
-	for m in house.get_node("Floor").get_children():
-		m.material_override = _mats["floor"]
-	if house.has_node("Tower"):
-		_tower = house.get_node("Tower")
-		for m in _tower.get_children():
-			m.material_override = _mats["tower"]
-			# 動かして見せるので、画面の外の判定は広めにとる
-			m.extra_cull_margin = 200.0
-		for m in house.get_node("TowerFloor").get_children():
-			m.material_override = _mats["floor"]
-	_view.add_child(house)
-	var water := Geo.new()
-	var y: float = _layout.water_y
-	if _layout.look["sea"] or _layout.look.has("pond"):
-		water.quad(Vector3(-90, y, _layout.H + 90), Vector3(_layout.W + 90, y, _layout.H + 90), Vector3(_layout.W + 90, y, -90), Vector3(-90, y, -90), Color.WHITE)
-	else:
-		for z in _layout.H:
-			for x in _layout.W:
-				var k := _layout.at(x, z)
-				if k == Layout.WATER or k == Layout.BRIDGE:
-					water.quad(Vector3(x - 0.5, y, z + 0.5), Vector3(x + 0.5, y, z + 0.5), Vector3(x + 0.5, y, z - 0.5), Vector3(x - 0.5, y, z - 0.5), Color.WHITE)
-	var wm := MeshInstance3D.new()
-	wm.mesh = water.mesh()
-	wm.material_override = _mats["water"]
-	_view.add_child(wm)
+	_cam = WalkReady.set_stage(_view, _layout.look["back"])
+	_mats = WalkReady.mats(_run.dungeon.id).duplicate()
+	_tower = WalkReady.put_place(_run.dungeon.id, _view)
 	for l in _layout.lamps:
 		if l.has("hidden") and not l.has("glow"):
 			continue
@@ -250,7 +178,7 @@ func _build_view() -> void:
 	_screen.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	_screen.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var sm := ShaderMaterial.new()
-	sm.shader = load("res://scenes/walk/screen.gdshader")
+	sm.shader = WalkReady.shader("screen")
 	_screen.material = sm
 	add_child(_screen)
 
@@ -263,7 +191,7 @@ func _build_beam() -> void:
 	_beam.position = _layout.look["beam"]
 	(_tower if _tower != null else _view).add_child(_beam)
 	var m := ShaderMaterial.new()
-	m.shader = load("res://scenes/walk/beam.gdshader")
+	m.shader = WalkReady.shader("beam")
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for way in [1.0, -1.0]:
@@ -286,7 +214,7 @@ func _build_beam() -> void:
 func _glow(size: float) -> MeshInstance3D:
 	if not _mats.has("glow"):
 		var m := ShaderMaterial.new()
-		m.shader = load("res://scenes/walk/glow.gdshader")
+		m.shader = WalkReady.shader("glow")
 		_mats["glow"] = m
 		_mats["glow_mesh"] = QuadMesh.new()
 	var mi := MeshInstance3D.new()
@@ -534,10 +462,7 @@ func splash(at: Vector2) -> void:
 			g.quad(Vector3(sin(a), 0, cos(a)), Vector3(sin(b), 0, cos(b)), Vector3(sin(b), 0, cos(b)) * 0.95, Vector3(sin(a), 0, cos(a)) * 0.95, Color.WHITE)
 		var mi := MeshInstance3D.new()
 		mi.mesh = g.mesh()
-		var m := StandardMaterial3D.new()
-		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		m.albedo_color = Color(0.55, 0.85, 0.74, 0.55)
+		var m := WalkReady.ring_mat().duplicate()
 		mi.material_override = m
 		mi.position = Vector3(at.x - 1.4, _layout.water_y + 0.03, at.y - 1.4)
 		mi.scale = Vector3.ONE * 0.4
@@ -547,6 +472,21 @@ func splash(at: Vector2) -> void:
 		t.tween_property(mi, "scale", Vector3(5.5 + k, 1, 5.5 + k), 1.3).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
 		t.parallel().tween_property(m, "albedo_color:a", 0.0, 1.3)
 		t.tween_callback(mi.queue_free)
+
+
+## 画面の上のほうに出す言葉。入るときの黒い画面でも、同じ場所に名前を出す
+static func top_label() -> Label:
+	var l := Label.new()
+	l.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	l.offset_top = 92
+	l.offset_bottom = 130
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.add_theme_font_size_override("font_size", 22)
+	l.add_theme_color_override("font_color", Color(1.0, 0.93, 0.8))
+	l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+	l.add_theme_constant_override("outline_size", 8)
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return l
 
 
 func _build_ui() -> void:
@@ -563,16 +503,7 @@ func _build_ui() -> void:
 			_run.walk_pos = _safe_pos()
 			left.emit())
 	add_child(back)
-	_toast = Label.new()
-	_toast.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
-	_toast.offset_top = 92
-	_toast.offset_bottom = 130
-	_toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_toast.add_theme_font_size_override("font_size", 22)
-	_toast.add_theme_color_override("font_color", Color(1.0, 0.93, 0.8))
-	_toast.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
-	_toast.add_theme_constant_override("outline_size", 8)
-	_toast.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_toast = top_label()
 	_toast.modulate.a = 0.0
 	add_child(_toast)
 
@@ -1135,9 +1066,9 @@ func _step_tower() -> void:
 	# 遠いあいだは、画面の上に屋根まで入る大きさにする
 	var v = _layout.view(_pos)
 	var room: float = (1.0 - v.y) * _view_h * _wide - lerpf(t["up"][0], t["up"][1], k) - 0.8
-	var s := lerpf(1.0, clampf(room / (t["tall"] * cos(ELEV)), 0.3, lerpf(t["scale"][0], t["scale"][1], k)), _away)
+	var s := lerpf(1.0, clampf(room / (t["tall"] * cos(WalkReady.ELEV)), 0.3, lerpf(t["scale"][0], t["scale"][1], k)), _away)
 	# 画面でのずれを、床の上のずれに直す
-	var far: Vector2 = _pos + Vector2(_r.x, _r.z) * lerpf(t["side"][0], t["side"][1], k) + Vector2(_f.x, _f.z).normalized() * (lerpf(t["up"][0], t["up"][1], k) / sin(ELEV))
+	var far: Vector2 = _pos + Vector2(_r.x, _r.z) * lerpf(t["side"][0], t["side"][1], k) + Vector2(_f.x, _f.z).normalized() * (lerpf(t["up"][0], t["up"][1], k) / sin(WalkReady.ELEV))
 	var p := at.lerp(far, _away)
 	_tower.transform = Transform3D(Basis.from_scale(Vector3.ONE * s), Vector3(p.x - at.x * s, 0, p.y - at.y * s))
 	_mats["tower"].set_shader_parameter("away", _away)

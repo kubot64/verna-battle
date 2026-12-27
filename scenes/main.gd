@@ -65,6 +65,7 @@ func _show_credits() -> void:
 ## 酒場。閉じたら行き先を選ぶ画面に戻る
 func _show_tavern() -> void:
 	_clear()
+	WalkReady.idle = true
 	var tavern := Tavern.new()
 	tavern.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(tavern)
@@ -88,6 +89,8 @@ func _show_story(story_id: String) -> void:
 
 
 func _clear() -> void:
+	# 歩くダンジョンの下ごしらえは、地図や行き先を選ぶ画面にいるあいだだけ
+	WalkReady.idle = false
 	for child in get_children():
 		child.queue_free()
 
@@ -95,6 +98,7 @@ func _clear() -> void:
 ## 島の地図。港町ヴェルナを選んで入ると、行き先を選ぶ画面
 func _show_map() -> void:
 	_clear()
+	WalkReady.idle = true
 	var world := WorldMap.new()
 	world.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(world)
@@ -122,6 +126,7 @@ func _start_trial(kind: String) -> void:
 
 func _show_select() -> void:
 	_clear()
+	WalkReady.idle = true
 	var select := DungeonSelect.new()
 	select.town = _town
 	select.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -160,6 +165,8 @@ func _go_on(just_won: int = -1) -> void:
 	_clear()
 	RunState.in_dungeon = true
 	RunState.save_game()
+	if just_won < 0:
+		await _cover()
 	var walk := WalkScene.new()
 	walk.just_won = just_won
 	walk.news = _news if just_won >= 0 else []
@@ -174,6 +181,35 @@ func _go_on(just_won: int = -1) -> void:
 		RunState.save_game()
 		_show_select())
 	Bgm.play(walk.song())
+
+
+## 行き先を押したら、すぐに暗い画面と名前へ切り替える。下ごしらえ（WalkReady）が残っていれば、ここで済ませる
+func _cover() -> void:
+	var id: String = RunState.dungeon.dungeon.id
+	var cover := ColorRect.new()
+	cover.color = Color.BLACK
+	cover.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(cover)
+	var title := WalkScene.top_label()
+	title.text = RunState.dungeon.dungeon.name
+	cover.add_child(title)
+	# 長くかかるときだけ、名前の下に進みぐあいの細い線を出す
+	WalkReady.skip_draw(id)
+	var all := WalkReady.left(id)
+	var line := ColorRect.new()
+	line.color = Color(1.0, 0.93, 0.8, 0.55)
+	line.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	line.offset_top = 136
+	line.offset_bottom = 138
+	line.visible = all > 2
+	cover.add_child(line)
+	await RenderingServer.frame_post_draw
+	while not WalkReady.is_ready(id):
+		WalkReady.step(id)
+		line.offset_right = 60.0 * (1.0 - float(WalkReady.left(id)) / all)
+		line.offset_left = -line.offset_right
+		await RenderingServer.frame_post_draw
+	cover.queue_free()
 
 
 func _start_battle() -> void:
