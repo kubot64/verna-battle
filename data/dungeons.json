@@ -26,7 +26,7 @@
     ["canal_gang"],
     ["great_jaw_den"]
   ]},
-  {"id": "collapsing_shaft", "town": "mine_village", "name": "崩れかけの坑道", "stars": 3, "bg": "#2a2620",
+  {"id": "collapsing_shaft", "town": "mine_village", "name": "崩れかけの坑道", "stars": 3, "bg": "#2a2620", "walk": true,
    "desc": "揺れる古い坑道。天井が揺れたら、次のターンに落盤が来る。硬い岩トカゲと、糸を吹く穴グモが潜む。",
    "hazard": {"kind": "rockfall", "first": 3, "every": 3, "skill": "rockfall", "name": "落盤", "strength": 19, "weapon": 10,
      "warn": "天井がぱらぱらと揺れはじめた。次のターン、落盤が来る", "hint": "全員に当たる。防御で耐えよう", "text": "天井が崩れ落ちた！"},

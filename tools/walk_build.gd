@@ -30,6 +30,8 @@ var floors: Dictionary = {}
 ## 遠くからも見せる塔（別に動かすので分けておく）と、その上の床
 var tower: Dictionary = {}
 var tower_floor: Dictionary = {}
+## 塔に付いて回る物（大きな車輪）。まわる中心は layout.look["spin"]
+var spin: Dictionary = {}
 
 
 func _init(layout: Layout) -> void:
@@ -282,16 +284,26 @@ func _steps() -> void:
 		var rect: Rect2 = q["rect"]
 		var drop: float = q["from"] - q["to"]
 		var n := int(ceil(absf(drop) / 0.19))
-		var dz := rect.size.y / n
+		var side: bool = q["axis"] == "x"
+		var dz := (rect.size.x if side else rect.size.y) / n
 		var parts := 4
-		var pw := rect.size.x / parts
+		var pw := (rect.size.y if side else rect.size.x) / parts
 		for i in n:
-			var z := rect.position.y + (i + 0.5) * dz
 			var y: float = q["from"] - drop * (i + 0.5) / n
-			var g := _g(solids, rect.get_center().x, z)
+			var at := (rect.position.x if side else rect.position.y) + (i + 0.5) * dz
+			var g := _g(solids, at if side else rect.get_center().x, rect.get_center().y if side else at)
 			for k in parts:
-				var h := y - L.water_y + 0.6
-				g.box(Geo.at(rect.position.x + (k + 0.5) * pw, y - h / 2.0 + r(-0.012, 0.012), z), Vector3(pw - 0.02, h, dz + 0.02), _stone_col(rect.position.x + k, 1.6, z, 0.8))
+				var h := minf(y - L.water_y + 0.6, 4.0)
+				var u := (rect.position.y if side else rect.position.x) + (k + 0.5) * pw
+				var o := y - h / 2.0 + r(-0.012, 0.012)
+				if side:
+					g.box(Geo.at(at, o, u), Vector3(dz + 0.02, h, pw - 0.02), _step_col(at, u + k))
+				else:
+					g.box(Geo.at(u, o, at), Vector3(pw - 0.02, h, dz + 0.02), _step_col(rect.position.x + k, at))
+
+
+func _step_col(x: float, z: float) -> Color:
+	return _stone_col(x, 1.6, z, 0.8)
 
 
 ## 小舟

@@ -88,12 +88,6 @@ func _deck(x0: int, z0: int, x1: int, z1: int, y: float, cut: Array = []) -> voi
 				_floor_cell(x, z, y)
 
 
-func _span(x0: int, z0: int, x1: int, z1: int, y: float) -> void:
-	for z in range(z0, z1 + 1):
-		for x in range(x0, x1 + 1):
-			_floor_cell(x, z, y, BRIDGE)
-
-
 func _floor_height(px: float, pz: float) -> float:
 	return ground(Vector2(px, pz)) if walkable(roundi(px), roundi(pz)) else BED
 

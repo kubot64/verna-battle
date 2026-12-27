@@ -11,6 +11,7 @@ const LAYOUTS := {
 	"harbor_cellar": preload("res://scenes/walk/warehouse_layout.gd"),
 	"fog_lighthouse": preload("res://scenes/walk/lighthouse_layout.gd"),
 	"sunken_canal": preload("res://scenes/walk/canal_layout.gd"),
+	"collapsing_shaft": preload("res://scenes/walk/shaft_layout.gd"),
 }
 const Geo = preload("res://scenes/walk/geo.gd")
 const DIR := "res://assets/walk/"
@@ -22,6 +23,8 @@ const QUIET := 0.3
 
 ## 地図や行き先を選ぶ画面にいるあいだだけ true（main.gd が決める）
 var idle := false
+## 下ごしらえをする町
+var town := "verna"
 ## 済んだ仕事の名前
 var _done: Dictionary = {}
 var _shaders: Dictionary = {}
@@ -49,20 +52,43 @@ func _process(dt: float) -> void:
 	_wait -= dt
 	if _wait > 0.0:
 		return
-	# 途中のダンジョンがあれば、それを先に
-	var order: Array = GameData.data.dungeons.duplicate()
-	if RunState.in_dungeon:
-		order.push_front(RunState.dungeon.dungeon)
-	for g in order:
-		if g.walk and not is_ready(g.id):
+	for g in _wanted():
+		if not is_ready(g.id):
 			var from := Time.get_ticks_msec()
 			_wait = 99.0
+			_forget()
 			step(g.id)
 			await RenderingServer.frame_post_draw
 			# 重い端末ほど、あいだを長く空ける
 			_wait = clampf((Time.get_ticks_msec() - from) / 1000.0, 0.1, 0.5)
 			return
 	idle = false
+
+
+## 下ごしらえを始める（続ける）。town はいまいる町か、駒のいる場所
+func begin(at: String) -> void:
+	idle = true
+	for g in GameData.data.dungeons:
+		if g.walk and g.town == at:
+			town = at
+
+
+## いまの町の、歩けるダンジョン。途中のものがあれば、それを先に
+func _wanted() -> Array:
+	var out: Array = GameData.data.dungeons.filter(func(g): return g.walk and g.town == town)
+	if RunState.in_dungeon:
+		var now = RunState.dungeon.dungeon
+		out = out.filter(func(g): return g.id == now.id) + out.filter(func(g): return g.id != now.id)
+	return out
+
+
+## ほかの町の場所は手放す（立体と絵がメモリを取るため）。シェーダーはどの町でも使うので残す
+func _forget() -> void:
+	for g in GameData.data.dungeons:
+		if g.town != town and _places.has(g.id):
+			_places.erase(g.id)
+			for k in ["nav:", "place:", "draw:"]:
+				_done.erase(k + g.id)
 
 
 ## その場所に、すぐ入れるか
@@ -82,7 +108,11 @@ func left(id: String) -> int:
 ## その場所に入るまでに要る仕事。シェーダーは場所をまたいで1度だけ
 func _jobs(id: String) -> Array:
 	var look: Dictionary = layout(id).look
-	var out: Array = ["solid", "body", "floor", "glow", "screen", "pond" if look.has("pond") else "water"]
+	var out: Array = ["solid", "body", "floor", "glow", "screen"]
+	if not look.has("dry"):
+		out.append("pond" if look.has("pond") else "water")
+	if look.has("motes"):
+		out.append("motes")
 	if look.has("beam"):
 		out.append("beam")
 	if not layout(id).tower.is_empty():
@@ -154,6 +184,37 @@ func ring_mat() -> StandardMaterial3D:
 	return _shaders["ring"]
 
 
+func motes_mat(id: String) -> ShaderMaterial:
+	var out := mats(id)
+	if not out.has("motes"):
+		var d: Dictionary = layout(id).look["motes"]
+		var m := ShaderMaterial.new()
+		m.shader = shader("motes")
+		for k in ["size", "tint", "warm", "box", "twinkle"]:
+			if d.has(k):
+				m.set_shader_parameter(k, d[k])
+		out["motes"] = m
+	return out["motes"]
+
+
+## 粉の粒。色に、場所の種と、多い少ないの順番を入れておく
+func motes_mesh(id: String) -> ArrayMesh:
+	if not _places[id].has("motes"):
+		var q := RandomNumberGenerator.new()
+		q.seed = 9
+		var n: int = layout(id).look["motes"]["n"]
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for i in n:
+			var c := Color(q.randf(), q.randf(), q.randf(), float(i) / n)
+			for k in [[0, 0], [1, 1], [1, 0], [0, 0], [0, 1], [1, 1]]:
+				st.set_color(c)
+				st.set_uv(Vector2(k[0], k[1]))
+				st.add_vertex(Vector3(k[0], k[1], 0.0))
+		_places[id]["motes"] = st.commit()
+	return _places[id]["motes"]
+
+
 ## 見る向き、画面の右、画面の上
 func axes() -> Array[Vector3]:
 	var f := Vector3(-sin(PI / 4) * cos(ELEV), -sin(ELEV), -cos(PI / 4) * cos(ELEV))
@@ -167,7 +228,7 @@ func mats(id: String) -> Dictionary:
 	var out: Dictionary = _places[id]["mats"]
 	if not out.is_empty():
 		return out
-	for k in ["solid", "floor", "water", "body"] + ([] if l.tower.is_empty() else ["tower"]):
+	for k in ["solid", "floor", "body"] + ([] if l.look.has("dry") else ["water"]) + ([] if l.tower.is_empty() else ["tower"]):
 		var m := ShaderMaterial.new()
 		m.shader = shader("pond" if k == "water" and l.look.has("pond") else k)
 		m.set_shader_parameter("light_map", load(DIR + id + "/light.res"))
@@ -182,10 +243,13 @@ func mats(id: String) -> Dictionary:
 		m.set_shader_parameter("fog_col", l.look["fog"])
 		m.set_shader_parameter("fog_power", l.look["fog_power"])
 		m.set_shader_parameter("sea_y", l.water_y)
+		m.set_shader_parameter("abyss", l.look.get("abyss", 0.0))
 		m.set_shader_parameter("pond", 1.0 if l.look.has("pond") else 0.0)
 		m.set_shader_parameter("pond_y", l.water_y)
 		m.set_shader_parameter("sea", 1.0 if l.look["sea"] else 0.0)
 		out[k] = m
+	if l.tower.has("melt"):
+		out["tower"].set_shader_parameter("melt", l.tower["melt"])
 	return out
 
 
@@ -223,13 +287,25 @@ func put_place(id: String, view: SubViewport) -> Node3D:
 	var tower: Node3D = null
 	if house.has_node("Tower"):
 		tower = house.get_node("Tower")
+		if house.has_node("TowerFloor"):
+			for c in house.get_node("TowerFloor").get_children():
+				c.material_override = m["floor"]
+		if house.has_node("Spin"):
+			# 塔に付いて回る物は、塔と一緒に動くように中へ入れる
+			var spin := house.get_node("Spin")
+			for c in spin.get_children():
+				c.material_override = m["tower"]
+				c.extra_cull_margin = 200.0
+			spin.owner = null
+			spin.reparent(tower, false)
 		for c in tower.get_children():
-			c.material_override = m["tower"]
-			# 動かして見せるので、画面の外の判定は広めにとる
-			c.extra_cull_margin = 200.0
-		for c in house.get_node("TowerFloor").get_children():
-			c.material_override = m["floor"]
+			if c is MeshInstance3D:
+				c.material_override = m["tower"]
+				# 動かして見せるので、画面の外の判定は広めにとる
+				c.extra_cull_margin = 200.0
 	view.add_child(house)
+	if l.look.has("dry"):
+		return tower
 	if not _places[id].has("water"):
 		_places[id]["water"] = _water(l)
 	var wm := MeshInstance3D.new()

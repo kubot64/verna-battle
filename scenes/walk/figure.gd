@@ -48,6 +48,12 @@ func setup(id: String, col: Color, mat: Material) -> void:
 			_crab(c)
 		"great_jaw":
 			_jaw(c)
+		"rock_lizard":
+			_lizard(c)
+		"cave_spider":
+			_spider(c)
+		"rock_mole":
+			_mole(c)
 		"crate":
 			var g := Geo.new()
 			var q := RandomNumberGenerator.new()
@@ -148,6 +154,16 @@ func _human(id: String, c: Color) -> void:
 			g.rod(Vector3(-0.2, 0.52, 0.2), Vector3(0.22, 0.86, 0.17), 0.03, Color(0.5, 0.36, 0.16, 0))
 			g.torus(Geo.at(0.24, 0.5, -0.08, 0, PI / 2), 0.13, 0.03, 9, 4, Color(0.5, 0.4, 0.24, 0))
 			sleeve = Geo.dim(c, 0.85)
+		"mine_bandit":
+			# 坑道崩れ: ろうそくを立てた鉄帽、すすけた前掛け、つるはし
+			g.lathe(Geo.at(head.x, head.y + 0.05, head.z), [Vector2(0.285, 0.0), Vector2(0.24, 0.03), Vector2(0.225, 0.11), Vector2(0.13, 0.2), Vector2(0, 0.225)], 9, Geo.dim(STEEL, 0.55))
+			g.cyl(Geo.at(0, head.y + 0.12, head.z + 0.21), 0.04, 0.04, 0.09, 6, Color(0.7, 0.66, 0.55, 0))
+			g.lathe(Geo.at(0, head.y + 0.21, head.z + 0.21), [Vector2(0.03, 0.0), Vector2(0.035, 0.04), Vector2(0, 0.12)], 5, Color(1.0, 0.62, 0.2, 1.0))
+			g.box(Geo.at(0, head.y - 0.13, head.z + 0.14), Vector3(0.27, 0.15, 0.13), Color(0.13, 0.08, 0.05, 0))
+			g.box(Geo.at(0, 0.6, 0.155), Vector3(0.3, 0.42, 0.05), Geo.dim(LEATHER, 0.8))
+			g.lathe(Geo.at(0, 0, 0), [Vector2(0.27, 0.24), Vector2(0.225, 0.5)], 8, Geo.dim(c, 0.6), null, 0.82)
+			g.torus(Geo.at(-0.02, 0.72, 0, 0.0, 0.15, 0.85), 0.27, 0.035, 10, 4, Color(0.5, 0.4, 0.24, 0))
+			sleeve = Geo.dim(c, 0.8)
 		"wind_scholar":
 			hair.call(Color(0.42, 0.34, 0.2, 0), 0.05)
 			var cap := Color(0.14, 0.27, 0.17, 0)
@@ -238,6 +254,12 @@ func _human(id: String, c: Color) -> void:
 			arm.rod(Vector3(0, -0.4, 0.02), Vector3(0, -0.36, 0.14), 0.03, LEATHER)
 			arm.rod(Vector3(0, -0.36, 0.14), Vector3(0, -0.28, 0.4), 0.032, STEEL, 4)
 			arm.rod(Vector3(0, -0.28, 0.4), Vector3(0, -0.14, 0.58), 0.022, STEEL, 4)
+		if id == "mine_bandit" and d == 1:
+			# つるはし
+			arm.rod(Vector3(0, -0.42, -0.2), Vector3(0, -0.26, 0.56), 0.03, Shapes.WOOD, 5)
+			for q in [[0.0, 0.0, 0.17, 0.035], [0.17, 0.035, 0.32, 0.12]]:
+				for e in [-1, 1]:
+					arm.rod(Vector3(0, -0.27 + e * q[0], 0.52 - q[1]), Vector3(0, -0.27 + e * q[2], 0.52 - q[3]), 0.034 - q[0] * 0.08, STEEL, 4)
 		if id == "black_sail" and d == 1:
 			# 鉤縄
 			arm.rod(Vector3(0, -0.4, -0.05), Vector3(0, -0.4, 0.3), 0.035, IRON, 5)
@@ -522,6 +544,150 @@ func _rat(c: Color) -> void:
 		at = Vector3(0, 0, -0.155)
 
 
+## 岩トカゲ: 石の板をよろいのように背負った、低く長い体
+func _lizard(c: Color) -> void:
+	kind = "lizard"
+	beast = true
+	radius = 0.42
+	tall = 0.6
+	var skin := Geo.dim(c, 0.9)
+	var plate := Color(0.36, 0.335, 0.30, 0)
+	_body = Node3D.new()
+	add_child(_body)
+	var g := Geo.new()
+	g.ball(Geo.at(0, 0.27, 0.0), Vector3(0.27, 0.18, 0.46), 9, skin)
+	g.ball(Geo.at(0, 0.25, -0.28), Vector3(0.23, 0.16, 0.3), 8, Geo.dim(skin, 0.9))
+	# 首と、平たい頭
+	g.ball(Geo.at(0, 0.32, 0.5), Vector3(0.18, 0.13, 0.22), 8, Geo.dim(skin, 1.1))
+	g.box(Geo.at(0, 0.29, 0.66), Vector3(0.24, 0.1, 0.2), Geo.dim(skin, 1.15))
+	for d in [-1, 1]:
+		g.ball(Geo.at(d * 0.13, 0.41, 0.55), Vector3(0.045, 0.045, 0.045), 6, Color(1.0, 0.68, 0.16, 1.0))
+		g.lathe(Geo.at(d * 0.14, 0.36, 0.36, 0, -0.9, d * -0.5), [Vector2(0.05, 0.0), Vector2(0, 0.2)], 4, plate)
+	# 背の岩の板
+	for k in 5:
+		var z := 0.26 - k * 0.19
+		var s := 1.0 - absf(k - 1.5) * 0.13
+		for d in [-1, 1]:
+			g.lathe(Geo.at(d * 0.12 * s, 0.36 + 0.05 * s, z, 0.4 * d, -0.35, d * -0.35), [Vector2(0.15 * s, 0.0), Vector2(0.12 * s, 0.09), Vector2(0.03, 0.2 * s)], 5, Geo.dim(plate, 0.85 + 0.12 * (k % 3)))
+	_part(_body, g, Vector3.ZERO)
+	for q in [[-0.22, 0.24], [0.22, 0.24], [-0.21, -0.22], [0.21, -0.22]]:
+		var leg := Geo.new()
+		var e := Vector3(signf(q[0]) * 0.2, -0.04, 0.03)
+		leg.rod(Vector3.ZERO, e, 0.065, Geo.dim(skin, 0.95), 5)
+		leg.rod(e, e + Vector3(signf(q[0]) * 0.03, -0.17, 0.04), 0.055, skin, 5)
+		leg.box(Geo.at(e.x + signf(q[0]) * 0.04, -0.215, 0.12), Vector3(0.14, 0.05, 0.17), Geo.dim(skin, 0.8))
+		_limbs.append(_part(_body, leg, Vector3(q[0], 0.24, q[1])))
+	var prev: Node3D = _body
+	var at := Vector3(0, 0.25, -0.5)
+	for k in 4:
+		var t := Geo.new()
+		t.rod(Vector3.ZERO, Vector3(0, -0.02, -0.24), 0.13 - k * 0.03, Geo.dim(skin, 0.9), 6)
+		t.lathe(Geo.at(0, 0.08 - k * 0.02, -0.1, 0, -0.4), [Vector2(0.075 - k * 0.012, 0.0), Vector2(0, 0.14)], 4, plate)
+		var seg := _part(prev, t, at)
+		_tail.append(seg)
+		prev = seg
+		at = Vector3(0, -0.02, -0.22)
+
+
+## 穴グモ: 丸い腹に白い輪の模様、8本の長い脚
+func _spider(c: Color) -> void:
+	kind = "spider"
+	beast = true
+	radius = 0.42
+	tall = 0.7
+	var fur := Geo.dim(c, 0.62)
+	_body = Node3D.new()
+	add_child(_body)
+	var g := Geo.new()
+	g.ball(Geo.at(0, 0.46, -0.3, 0, 0.25), Vector3(0.28, 0.26, 0.33), 10, fur)
+	g.torus(Geo.at(0, 0.62, -0.36, 0, 0.35), 0.11, 0.03, 10, 4, Color(0.72, 0.68, 0.60, 0))
+	g.ball(Geo.at(0, 0.66, -0.35), Vector3(0.045, 0.04, 0.045), 5, Color(0.8, 0.30, 0.16, 0.25))
+	g.ball(Geo.at(0, 0.37, 0.1), Vector3(0.18, 0.15, 0.2), 8, Geo.dim(fur, 1.25))
+	for q in [[0.05, 0.43, 0.26, 0.036], [0.12, 0.44, 0.21, 0.026], [0.04, 0.5, 0.22, 0.022]]:
+		for d in [-1, 1]:
+			g.ball(Geo.at(d * q[0], q[1], q[2]), Vector3.ONE * q[3], 5, Color(1.0, 0.25, 0.12, 1.0))
+	for d in [-1, 1]:
+		g.rod(Vector3(d * 0.06, 0.3, 0.26), Vector3(d * 0.05, 0.18, 0.33), 0.03, Color(0.72, 0.62, 0.48, 0), 4)
+	_part(_body, g, Vector3.ZERO)
+	for k in 4:
+		for d in [-1, 1]:
+			var leg := Geo.new()
+			var knee := Vector3(d * 0.3, 0.27, 0)
+			var foot := Vector3(d * 0.62, -0.36, 0)
+			leg.rod(Vector3.ZERO, knee, 0.04, Geo.dim(fur, 1.3), 5)
+			leg.rod(knee, knee.lerp(foot, 0.55), 0.032, Geo.dim(fur, 0.95), 4)
+			leg.rod(knee.lerp(foot, 0.55), foot, 0.024, Geo.dim(fur, 1.5), 4)
+			var n := _part(_body, leg, Vector3(d * 0.12, 0.37, 0.18 - k * 0.09))
+			n.rotation.y = d * (k - 1.4) * 0.48
+			n.set_meta("a", n.rotation.y)
+			_limbs.append(n)
+
+
+## 岩喰いモグラ: 地面を割って上半身を出す。岩のついた背、大きな鉤爪、星の形の鼻
+func _mole(c: Color) -> void:
+	kind = "mole"
+	rooted = true
+	radius = 1.35
+	tall = 2.6
+	up = 0.0
+	_risen = 0.0
+	var fur := Geo.dim(c, 0.72)
+	var pink := Color(0.62, 0.30, 0.27, 0)
+	var claw := Color(0.74, 0.68, 0.55, 0)
+	var stone := Color(0.33, 0.29, 0.255, 0)
+	# 掘り上げた土と岩の輪（これは地面に残る）
+	var ring := Geo.new()
+	for k in 17:
+		var a := TAU * k / 17.0
+		var s := 0.42 + 0.22 * absf(sin(k * 2.3))
+		ring.lathe(Geo.at(sin(a) * 1.62, -0.08, cos(a) * 1.62, k * 1.3, 0.25 * sin(k), 0.2), [Vector2(s, 0.0), Vector2(s * 0.85, s * 0.6), Vector2(0, s * 1.05)], 5, Geo.dim(stone, 0.8 + 0.25 * (k % 3)))
+	ring.cyl(Geo.at(0, 0.0, 0), 1.5, 1.35, 0.04, 14, Color(0.05, 0.038, 0.03, 0))
+	_part(self, ring, Vector3.ZERO)
+	_body = Node3D.new()
+	add_child(_body)
+	var g := Geo.new()
+	g.lathe(Transform3D.IDENTITY, [Vector2(1.2, -1.2), Vector2(1.32, 0.0), Vector2(1.24, 0.9), Vector2(0.92, 1.65), Vector2(0.4, 2.02), Vector2(0, 2.08)], 12, fur, Geo.dim(fur, 0.9), 0.86)
+	g.lathe(Geo.at(0, 0, 0.16), [Vector2(0.86, -0.4), Vector2(0.98, 0.4), Vector2(0.7, 1.15), Vector2(0, 1.35)], 10, Color(0.42, 0.33, 0.24, 0), null, 0.95)
+	# 背と肩に食いこんだ岩と、銅の鉱石
+	for q in [[-0.75, 1.35, -0.45, 0.5], [0.7, 1.45, -0.5, 0.55], [0.0, 1.85, -0.55, 0.52], [-1.05, 0.75, -0.3, 0.42], [1.1, 0.8, -0.25, 0.4], [0.35, 1.2, -0.85, 0.5], [-0.4, 1.0, -0.9, 0.45]]:
+		var b := Geo.at(q[0], q[1], q[2], q[0] * 3.0, -0.7, -q[0] * 0.6)
+		g.lathe(b, [Vector2(q[3], -0.1), Vector2(q[3] * 0.8, q[3] * 0.55), Vector2(q[3] * 0.25, q[3] * 1.15), Vector2(0, q[3] * 1.2)], 6, Geo.dim(stone, 1.15))
+		g.lathe(b * Geo.at(q[3] * 0.35, q[3] * 0.4, q[3] * 0.3, 0, 0.4), [Vector2(0.12, 0.0), Vector2(0, 0.3)], 4, Color(0.75, 0.42, 0.16, 0.12))
+	_part(_body, g, Vector3.ZERO)
+	# 腕と鉤爪
+	for d in [-1, 1]:
+		var arm := Geo.new()
+		arm.rod(Vector3.ZERO, Vector3(d * 0.42, -0.35, 0.5), 0.36, Geo.dim(fur, 1.05), 8)
+		var h := Geo.at(d * 0.5, -0.42, 0.82, d * -0.25, 0.35)
+		arm.ball(h, Vector3(0.46, 0.2, 0.36), 9, pink)
+		for k in 5:
+			var a := (k - 2) * 0.27
+			var b := h * Geo.at(sin(a) * 0.4, 0.0, 0.18 + cos(a) * 0.12, a)
+			arm.lathe(b * Geo.at(0, 0, 0, 0, PI / 2 - 0.25), [Vector2(0.105, 0.0), Vector2(0.09, 0.3), Vector2(0, 0.72 - absf(k - 2) * 0.08)], 5, claw)
+		_limbs.append(_part(_body, arm, Vector3(d * 0.98, 1.05, 0.2)))
+	# 頭。とがった鼻先に、星の形のひげ
+	var head := Node3D.new()
+	head.position = Vector3(0, 1.5, 0.45)
+	_body.add_child(head)
+	var u := Geo.new()
+	u.ball(Geo.at(0, 0.12, 0.05), Vector3(0.66, 0.56, 0.62), 10, Geo.dim(fur, 1.12))
+	u.lathe(Geo.at(0, 0.0, 0.4, 0, PI / 2 + 0.1), [Vector2(0.44, 0.0), Vector2(0.3, 0.42), Vector2(0.17, 0.72), Vector2(0, 0.76)], 9, Geo.dim(fur, 1.2))
+	u.ball(Geo.at(0, -0.08, 1.15), Vector3(0.17, 0.17, 0.13), 7, pink)
+	for k in 11:
+		var a := TAU * k / 11.0
+		var b := Geo.at(0, -0.08, 1.17, 0, 0, a) * Geo.at(0, 0.13, 0, 0, 0.5)
+		u.lathe(b, [Vector2(0.055, 0.0), Vector2(0.04, 0.16), Vector2(0, 0.26)], 4, Geo.dim(pink, 1.15 if k % 2 else 0.95))
+	for d in [-1, 1]:
+		u.ball(Geo.at(d * 0.36, 0.33, 0.5), Vector3(0.085, 0.075, 0.07), 6, Color(1.0, 0.55, 0.12, 1.0))
+		u.box(Geo.at(d * 0.36, 0.45, 0.47, 0, 0.3, d * 0.4), Vector3(0.3, 0.08, 0.16), Geo.dim(fur, 0.7))
+		# 大きな前歯
+		u.box(Geo.at(d * 0.085, -0.36, 0.9, 0, 0.2), Vector3(0.14, 0.32, 0.08), claw)
+	_part(head, u, Vector3.ZERO)
+	_tail.append(head)
+	_tail.append(head)
+	_body.position.y = -3.4
+
+
 ## 毎コマの動き。speed は今の速さ（歩かなければ 0）
 func animate(dt: float, speed: float) -> void:
 	if still:
@@ -561,6 +727,35 @@ func animate(dt: float, speed: float) -> void:
 			var d := -1.0 if i == 0 else 1.0
 			_tail[i].rotation.x = -0.35 - 0.18 * sin(_phase * 0.8 + i * 1.4) - 0.25 * _pace
 			_tail[i].rotation.y = d * (0.12 + 0.12 * sin(_phase * 0.55 + i))
+		return
+	if kind == "lizard":
+		# 体をくねらせて走る
+		for i in 4:
+			_limbs[i].rotation.y = s * (0.55 if i in [0, 3] else -0.55) * _pace
+			_limbs[i].rotation.z = maxf(0.0, (1.0 if i in [0, 3] else -1.0) * cos(_phase)) * (0.3 if i % 2 else -0.3) * _pace
+		_body.rotation.y = s * 0.13 * _pace
+		_body.position.y = sin(_phase * 0.45) * 0.01
+		for i in _tail.size():
+			_tail[i].rotation.y = -sin(_phase * (1.0 if _pace > 0.1 else 0.5) - i * 0.6) * (0.12 + 0.16 * _pace)
+		return
+	if kind == "spider":
+		for i in 8:
+			var d := -1.0 if i % 2 == 0 else 1.0
+			var p := _phase * 1.5 + (PI if (i / 2 + i) % 2 else 0.0)
+			_limbs[i].rotation.y = float(_limbs[i].get_meta("a")) + sin(p) * 0.3 * _pace
+			_limbs[i].rotation.z = d * maxf(cos(p), 0.0) * 0.35 * _pace + d * 0.05 * sin(_phase * 0.6 + i)
+		_body.position.y = 0.03 * sin(_phase * 0.7)
+		return
+	if kind == "mole":
+		_risen = move_toward(_risen, up, dt * 1.5)
+		var e := 1.0 - pow(1.0 - _risen, 3.0)
+		_body.position.y = lerpf(-3.4, 0.0, e) + sin(_phase * 0.5) * 0.04
+		_body.rotation.z = sin(_phase * 0.35) * 0.03
+		for i in 2:
+			var d := -1.0 if i == 0 else 1.0
+			_limbs[i].rotation.x = -0.25 + 0.16 * sin(_phase * 0.55 + i * 1.6) - 1.3 * sin(PI * clampf(_risen, 0.0, 1.0))
+			_limbs[i].rotation.z = d * 0.08 * sin(_phase * 0.4)
+		_tail[0].rotation.x = 0.12 * sin(_phase * 0.7) - 0.3 * sin(PI * _risen)
 		return
 	if kind == "jaw":
 		_risen = move_toward(_risen, up, dt * 1.15)

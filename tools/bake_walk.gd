@@ -8,6 +8,7 @@ const OUT := "res://assets/walk/"
 const PARTS := {
 	"harbor_cellar": ["res://scenes/walk/warehouse_layout.gd", "res://tools/warehouse_build.gd"],
 	"sunken_canal": ["res://scenes/walk/canal_layout.gd", "res://tools/canal_build.gd"],
+	"collapsing_shaft": ["res://scenes/walk/shaft_layout.gd", "res://tools/shaft_build.gd"],
 	"fog_lighthouse": ["res://scenes/walk/lighthouse_layout.gd", "res://tools/lighthouse_build.gd"],
 }
 
@@ -30,7 +31,7 @@ func _bake(id: String) -> void:
 	var total := 0
 	var scene := Node3D.new()
 	scene.name = "Place"
-	for pair in [["Solid", b.solids], ["Floor", b.floors], ["Tower", b.tower], ["TowerFloor", b.tower_floor]]:
+	for pair in [["Solid", b.solids], ["Floor", b.floors], ["Tower", b.tower], ["TowerFloor", b.tower_floor], ["Spin", b.spin]]:
 		if pair[1].is_empty():
 			continue
 		var group := Node3D.new()
@@ -43,7 +44,7 @@ func _bake(id: String) -> void:
 				continue
 			total += g.verts.size()
 			var mi := MeshInstance3D.new()
-			mi.mesh = g.mesh(b.bake(g) if pair[0] in ["Solid", "Tower"] else null)
+			mi.mesh = g.mesh(b.bake(g) if pair[0] in ["Solid", "Tower", "Spin"] else null)
 			group.add_child(mi)
 			mi.owner = scene
 	var packed := PackedScene.new()
