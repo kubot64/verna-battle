@@ -607,7 +607,7 @@ func _draw_minimap() -> void:
 	var r := _mini_rect()
 	var k := r.size.x / _world_size.x
 	_map.draw_style_box(_plate(PLATE, 4), r.grow(4.0))
-	_map.draw_texture_rect(_art, r, false)
+	_map.draw_texture_rect(_art, r, false, Color(1.7, 1.7, 1.7))
 	for p in _world.get("places", []):
 		var at: Vector2 = r.position + Vector2(float(p["pos"][0]) * _world_size.x, float(p["pos"][1]) * _world_size.y) * k
 		_map.draw_circle(at, 3.4 if p.get("open", false) else 2.4, Color(0, 0, 0, 0.75))
