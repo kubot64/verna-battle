@@ -1,5 +1,5 @@
 extends Control
-## 歩くダンジョン（港の地下倉庫）。斜め見下ろしの3Dの倉庫を3人で歩き、見えている敵に触れると戦闘になる。
+## 歩くダンジョン（ヴェルナの3つ）。斜め見下ろしの3Dの場所を3人で歩き、見えている敵に触れると戦闘になる。
 ##
 ## - 画面を押した所へ歩く。押したまま動かすと、指のほうへ歩き続ける。矢印キーと WASD でも歩ける。
 ## - 敵の群れはダンジョンの階ごとに1つ（雑魚4つとボス）。倒した群れは消え、4つ倒すとボスの部屋の門が開く。
@@ -16,6 +16,7 @@ const Layout = preload("res://scenes/walk/walk_layout.gd")
 const LAYOUTS := {
 	"harbor_cellar": preload("res://scenes/walk/warehouse_layout.gd"),
 	"fog_lighthouse": preload("res://scenes/walk/lighthouse_layout.gd"),
+	"sunken_canal": preload("res://scenes/walk/canal_layout.gd"),
 }
 const FoeGroup = preload("res://scenes/walk/foe_group.gd")
 const Figure = preload("res://scenes/walk/figure.gd")
@@ -31,8 +32,6 @@ const LAMPS := 10
 const BODIES := 14
 ## 指を離したら止まる長押しの長さ（秒）。これより短ければ、押した所まで歩く
 const HOLD := 0.28
-## ボスにこれだけ近づくと、触れなくても戦闘になる（あいだに壁や物がないとき）
-const BOSS_NEAR := 3.4
 
 ## 一度作った道の網と読みこんだ立体を取っておく（戦闘から戻るのを速くする）
 static var _kept: Dictionary = {}
@@ -77,6 +76,11 @@ var _away := 0.0
 var _foot_glows: Array = []
 ## ボスと向き合って戦闘に入るまでの残り（0 なら何もない）
 var _facing_boss := 0.0
+## 水の下を泳ぐ大きな影（沈んだ運河通り）
+var _lurker: Array[Node3D] = []
+var _lurk_path := 0
+var _lurk_at := 0.0
+var _lurk_way := 1.0
 
 var _pressing := false
 var _press_time := 0.0
@@ -114,6 +118,7 @@ func _ready() -> void:
 	_build_party()
 	_build_foes()
 	_build_gate()
+	_build_lurker()
 	_build_ui()
 	resized.connect(_fit)
 	_fit()
@@ -153,13 +158,13 @@ func _build_view() -> void:
 	_cam = Camera3D.new()
 	_cam.projection = Camera3D.PROJECTION_ORTHOGONAL
 	_cam.near = 1.0
-	_cam.far = 80.0 if _layout.tower.is_empty() else 220.0
+	_cam.far = 220.0
 	_cam.basis = Basis(_r, _u, -_f)
 	_view.add_child(_cam)
 	_cam.make_current()
 	for k in ["solid", "floor", "water", "body"] + ([] if _layout.tower.is_empty() else ["tower"]):
 		var m := ShaderMaterial.new()
-		m.shader = load("res://scenes/walk/%s.gdshader" % k)
+		m.shader = load("res://scenes/walk/%s.gdshader" % ("pond" if k == "water" and _layout.look.has("pond") else k))
 		m.set_shader_parameter("light_map", load(DIR + _run.dungeon.id + "/light.res"))
 		m.set_shader_parameter("light_dir", load(DIR + _run.dungeon.id + "/dir.res"))
 		m.set_shader_parameter("height_map", load(DIR + _run.dungeon.id + "/height.res"))
@@ -172,6 +177,8 @@ func _build_view() -> void:
 		m.set_shader_parameter("fog_col", _layout.look["fog"])
 		m.set_shader_parameter("fog_power", _layout.look["fog_power"])
 		m.set_shader_parameter("sea_y", _layout.water_y)
+		m.set_shader_parameter("pond", 1.0 if _layout.look.has("pond") else 0.0)
+		m.set_shader_parameter("pond_y", _layout.water_y)
 		m.set_shader_parameter("sea", 1.0 if _layout.look["sea"] else 0.0)
 		_mats[k] = m
 	var house: Node3D = _kept[_run.dungeon.id]["place"].instantiate()
@@ -190,7 +197,7 @@ func _build_view() -> void:
 	_view.add_child(house)
 	var water := Geo.new()
 	var y: float = _layout.water_y
-	if _layout.look["sea"]:
+	if _layout.look["sea"] or _layout.look.has("pond"):
 		water.quad(Vector3(-90, y, _layout.H + 90), Vector3(_layout.W + 90, y, _layout.H + 90), Vector3(_layout.W + 90, y, -90), Vector3(-90, y, -90), Color.WHITE)
 	else:
 		for z in _layout.H:
@@ -217,6 +224,11 @@ func _build_view() -> void:
 			_tower.add_child(g)
 		else:
 			_view.add_child(g)
+			if l.has("green"):
+				if not _mats.has("green_glow"):
+					_mats["green_glow"] = _mats["glow"].duplicate()
+					_mats["green_glow"].set_shader_parameter("tint", Vector3(0.16, 0.85, 0.50))
+				g.material_override = _mats["green_glow"]
 		if l.has("foot"):
 			_foot_glows.append(g)
 	_build_beam()
@@ -322,7 +334,7 @@ func _can_stand(p: Vector2) -> bool:
 	if _run.guards_left() > 0:
 		if _layout.zone(p) != _layout.zone(_layout.start):
 			return false
-	return p.distance_to(_layout.homes.back()) > BOSS_NEAR + 0.8 or just_won >= 0
+	return p.distance_to(_layout.homes.back()) > _layout.boss_near + 0.8 or just_won >= 0
 
 
 func _build_foes() -> void:
@@ -358,7 +370,7 @@ func _make_group(i: int) -> FoeGroup:
 			off = Vector2.from_angle(PI * 0.25 + k * TAU / 3.0 + i) * (0.75 if fig.beast else 0.95)
 		else:
 			fig.rotation.y = randf() * TAU
-		if fig.beast and k == 0:
+		if fig.beast and k == 0 and fig.kind != "crab":
 			g.run_speed = 4.1
 		g.members.append({"node": fig, "off": off, "p": g.home + off})
 		fig.position = _up(g.home + off)
@@ -426,6 +438,115 @@ func _gate_nav(open: bool) -> void:
 		for x in range(a.x, b.x + 1):
 			var p := _layout.nav_pos(Vector2i(x, z))
 			_nav.set_point_solid(Vector2i(x, z), not open or not _layout.walkable(roundi(p.x - 0.27), roundi(p.y)) or not _layout.walkable(roundi(p.x + 0.27), roundi(p.y)))
+
+
+## 水の下を泳ぐ大きな影。ボスの手前の4組が残っているあいだ、仲間のいるあたりの水路を行き来する
+func _build_lurker() -> void:
+	if not _layout.look.has("lurker") or _run.guards_left() <= 0:
+		return
+	var c := Color(0.0002, 0.0006, 0.0005, 0)
+	for k in 9:
+		var g := Geo.new()
+		var w: float = [0.62, 1.0, 1.25, 1.35, 1.2, 0.9, 0.62, 0.42, 0.22][k]
+		g.ball(Transform3D.IDENTITY, Vector3(w, 0.42 if k else 0.3, 0.92), 8, c)
+		if k == 0:
+			g.ball(Geo.at(0, 0.02, 0.95), Vector3(0.42, 0.22, 0.85), 8, c)
+			for d in [-1, 1]:
+				g.ball(Geo.at(d * 0.34, 0.3, 0.2), Vector3(0.13, 0.11, 0.13), 6, Color(1.0, 0.85, 0.25, 1.0))
+		for d in [-1, 1]:
+			g.lathe(Geo.at(d * w * 0.3, 0.3, 0), [Vector2(0.18, 0.0), Vector2(0, 0.26)], 4, Geo.dim(c, 0.8))
+		if k in [2, 5]:
+			for d in [-1, 1]:
+				g.rod(Vector3(d * w * 0.8, -0.05, 0), Vector3(d * (w + 0.75), -0.25, -0.55), 0.17, c, 5)
+		var mi := MeshInstance3D.new()
+		mi.mesh = g.mesh()
+		mi.material_override = _mats["solid"]
+		_view.add_child(mi)
+		_lurker.append(mi)
+	_lurk_path = _lurk_near()
+	# 入ってすぐ、前の橋の下をくぐるところから見せる
+	_lurk_at = 6.0
+
+
+## 仲間にいちばん近い水路
+func _lurk_near() -> int:
+	var best := 0
+	var best_d := 1e9
+	for i in _layout.look["lurker"].size():
+		for p in _layout.look["lurker"][i]:
+			if p.distance_to(_pos) < best_d:
+				best_d = p.distance_to(_pos)
+				best = i
+	return best
+
+
+func _lurk_point(way: Array, at: float) -> Vector2:
+	at = maxf(at, 0.0)
+	for i in way.size() - 1:
+		var l: float = way[i].distance_to(way[i + 1])
+		if at <= l:
+			return way[i].lerp(way[i + 1], at / l)
+		at -= l
+	return way.back()
+
+
+func _step_lurker(dt: float) -> void:
+	if _lurker.is_empty():
+		return
+	var ways: Array = _layout.look["lurker"]
+	var long := 0.0
+	var way: Array = ways[_lurk_path]
+	for i in way.size() - 1:
+		long += way[i].distance_to(way[i + 1])
+	_lurk_at += dt * 3.4
+	if _lurk_at > long + 14.0:
+		# はしまで行ったら、いまいる所の水路に、行きと帰りを入れかえて出直す
+		_lurk_way = -_lurk_way
+		_lurk_at = 0.0
+		var next := _lurk_near()
+		if next != _lurk_path:
+			_lurk_path = next
+			_lurk_way = 1.0
+		return
+	for k in _lurker.size():
+		var at := _lurk_at - k * 1.05
+		var p := _lurk_point(way, at if _lurk_way > 0.0 else long - at)
+		var q := _lurk_point(way, at + 0.7 if _lurk_way > 0.0 else long - at - 0.7)
+		var side := (q - p).orthogonal().normalized() if q.distance_to(p) > 0.01 else Vector2.ZERO
+		p += side * sin(_lurk_at * 1.5 - k * 0.55) * (0.10 + 0.05 * k)
+		# 道のはしでは深くもぐる
+		var edge := minf(clampf(at / 5.0, 0.0, 1.0), clampf((long - at) / 5.0, 0.0, 1.0))
+		var y := lerpf(-3.6, _layout.water_y - 0.66, edge) + sin(_lurk_at * 0.7 - k * 0.4) * 0.10
+		_lurker[k].position = Vector3(p.x, y, p.y)
+		_lurker[k].visible = at > 0.0 and at < long
+		if q.distance_to(p) > 0.05:
+			_lurker[k].rotation.y = atan2(q.x - p.x, q.y - p.y)
+
+
+## 水から大きなものが上がるしぶきの輪
+func splash(at: Vector2) -> void:
+	Sfx.play("heavy", 0.55, -4.0)
+	for k in 3:
+		var g := Geo.new()
+		for i in 28:
+			var a := TAU * i / 28.0
+			var b := TAU * (i + 1) / 28.0
+			g.quad(Vector3(sin(a), 0, cos(a)), Vector3(sin(b), 0, cos(b)), Vector3(sin(b), 0, cos(b)) * 0.95, Vector3(sin(a), 0, cos(a)) * 0.95, Color.WHITE)
+		var mi := MeshInstance3D.new()
+		mi.mesh = g.mesh()
+		var m := StandardMaterial3D.new()
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.albedo_color = Color(0.55, 0.85, 0.74, 0.55)
+		mi.material_override = m
+		mi.position = Vector3(at.x - 1.4, _layout.water_y + 0.03, at.y - 1.4)
+		mi.scale = Vector3.ONE * 0.4
+		_view.add_child(mi)
+		var t := create_tween()
+		t.tween_interval(k * 0.22)
+		t.tween_property(mi, "scale", Vector3(5.5 + k, 1, 5.5 + k), 1.3).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
+		t.parallel().tween_property(m, "albedo_color:a", 0.0, 1.3)
+		t.tween_callback(mi.queue_free)
 
 
 func _build_ui() -> void:
@@ -771,7 +892,7 @@ func _process(dt: float) -> void:
 		for g in _groups:
 			if g.step(dt, _pos, _calm <= 0.0, self):
 				_alert(g)
-			if _calm <= 0.0 and g.boss and _pos.distance_to(g.pos) < BOSS_NEAR + 1.0 and g.reach(_pos) < BOSS_NEAR and clear_line(_pos, _pos.lerp(g.nearest(_pos), 0.8)):
+			if _calm <= 0.0 and g.boss and _pos.distance_to(g.pos) < _layout.boss_near + 1.0 and g.reach(_pos) < _layout.boss_near and clear_line(_pos, _pos.lerp(g.nearest(_pos), 0.8)):
 				_facing_boss = 0.6
 				_alert(g)
 				break
@@ -892,7 +1013,7 @@ func _safe_pos() -> Vector2:
 		var p := _behind(back)
 		var ok := free_at(p)
 		for g in _groups:
-			ok = ok and p.distance_to(g.home) > (BOSS_NEAR + 1.2 if g.boss else 2.4 + g.roam * 0.5)
+			ok = ok and p.distance_to(g.home) > (_layout.boss_near + 1.2 if g.boss else 2.4 + g.roam * 0.5)
 		if ok:
 			return p
 		back += 0.4
@@ -956,6 +1077,7 @@ func _step_view(dt: float) -> void:
 	_wide = lerpf(_wide, _wide_goal(), 1.0 - exp(-dt * 3.0))
 	_focus = _focus.lerp(_focus_goal(), 1.0 - exp(-dt * 7.0))
 	_step_tower()
+	_step_lurker(dt)
 	var h := _shown()
 	_cam.size = h
 	# 粒の大きさの単位で動かし、残りは画面に出すときにずらす（歩いても粒がちらつかない）

@@ -95,7 +95,14 @@ func step(dt: float, hero: Vector2, awake: bool, walk) -> bool:
 		var face := v
 		if boss or state == ALERT or (state == CHASE and d < 1.6):
 			face = hero - next if d < 9.0 else Vector2(0, 1)
-		if face.length() > 0.25 and not node.still:
+		if node.rooted:
+			# 水にひそむボスは、近づくと上がってきて、頭だけこちらへ向ける
+			if d < 10.5:
+				if node.up < 1.0:
+					walk.splash(next)
+				node.up = 1.0
+			node.aim(hero - next, minf(dt * 4.0, 1.0))
+		elif face.length() > 0.25 and not node.still:
 			node.rotation.y = lerp_angle(node.rotation.y, atan2(face.x, face.y), minf(dt * 9.0, 1.0))
 		node.animate(dt, v.length())
 	return found

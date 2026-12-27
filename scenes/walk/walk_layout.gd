@@ -22,6 +22,8 @@ var H := 64
 var water_y := -0.42
 ## 影のもとの絵に入れられる、いちばん高い所
 var height_scale := 4.0
+## 影のもとの絵に、height_scale を超える高さや水の底（負の高さ）も入れるか
+var tall_map := false
 var start := Vector2.ZERO
 ## 門（ボスの部屋の入口）の場所
 var gate := Vector2.ZERO
@@ -36,9 +38,11 @@ var view_min := 14.0
 ## 敵の群れの居場所。ダンジョンの階の順（最後がボス）。そばを歩き回る範囲も
 var homes: Array[Vector2] = []
 var roam: Array[float] = []
+## ボスにこれだけ近づくと、触れなくても戦闘になる（あいだに壁や物がないとき）
+var boss_near := 3.4
 ## マスごとの床の高さと、坂や階段: {"rect": Rect2, "axis": "x"か"z", "from", "to"（小さい座標の側と大きい座標の側の高さ）}
 var level := PackedFloat32Array()
-## 見た目: ambient（暗がりの色）、back（背景）、fog と fog_power（霧）、sea（まわりが海か）、beam（回る光の出どころ）、song（曲）
+## 見た目: ambient（暗がりの色）、back（背景）、fog と fog_power（霧）、sea（まわりが海か）、beam（回る光の出どころ）、song（曲）、pond（底まで透ける水に沈んだ町か）、lurker（水の下を泳ぐ影の道すじ）
 var look: Dictionary = {"ambient": Vector3(0.10, 0.145, 0.205), "back": Color.BLACK, "fog": Vector3.ZERO, "fog_power": 0.0, "sea": false, "song": "cellar"}
 ## 画面の下に何もない所を広く見せないための、いちばん手前の角（なければ null）
 var corner = null
@@ -106,6 +110,18 @@ func _rect(x0: int, z0: int, x1: int, z1: int, k: int) -> void:
 			kind[z * W + x] = k
 
 
+func _cell(x: int, z: int, y: float, k: int = FLOOR) -> void:
+	kind[z * W + x] = k
+	level[z * W + x] = y
+
+
+func _strip(x0: int, z0: int, x1: int, z1: int, y: float) -> void:
+	for z in range(z0, z1 + 1):
+		for x in range(x0, x1 + 1):
+			if at(x, z) == VOID:
+				_cell(x, z, y)
+
+
 func at(x: int, z: int) -> int:
 	return kind[z * W + x] if x >= 0 and z >= 0 and x < W and z < H else VOID
 
@@ -171,6 +187,14 @@ func _post_lamp(x: float, z: float, a: float, i: float = 2.2, r: float = 7.5) ->
 	_solid(x, z, 0.16, 0.16, 0.6)
 	var tip := Vector2(sin(a), cos(a)) * 0.5
 	lamps.append({"x": x + tip.x, "y": 1.75, "z": z + tip.y, "col": LANTERN_COL, "i": i, "r": r})
+
+
+## 鉄の柱に吊るしたランタン
+func _path_lamp(x: float, z: float, a: float, i: float = 2.3, r: float = 7.5) -> void:
+	_put("hook", x, z, a)
+	_solid(x, z, 0.14, 0.14, 0.3)
+	var tip := Vector2(sin(a), cos(a)) * 0.42
+	lamps.append({"x": x + tip.x, "y": ground(Vector2(x, z)) + 1.62, "z": z + tip.y, "col": LANTERN_COL, "i": i, "r": r})
 
 
 ## 灯りの影のもとになる高さ（1マスを SUB x SUB に分けた点ごと）

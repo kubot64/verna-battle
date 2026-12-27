@@ -150,24 +150,6 @@ func _bridge() -> void:
 				g.cyl(Geo.at(x + 0.55, L.water_y - 0.5, z + 0.46), 0.09, 0.07, y - L.water_y + 1.1, 6, WOOD_DARK)
 
 
-## 坂を石段にする
-func _steps() -> void:
-	for q in L.ramps:
-		var rect: Rect2 = q["rect"]
-		var drop: float = q["from"] - q["to"]
-		var n := int(ceil(drop / 0.19))
-		var dz := rect.size.y / n
-		var parts := 4
-		var pw := rect.size.x / parts
-		for i in n:
-			var z := rect.position.y + (i + 0.5) * dz
-			var y: float = q["from"] - drop * (i + 0.5) / n
-			var g := _g(solids, rect.get_center().x, z)
-			for k in parts:
-				var h := y - L.water_y + 0.6
-				g.box(Geo.at(rect.position.x + (k + 0.5) * pw, y - h / 2.0 + r(-0.012, 0.012), z), Vector3(pw - 0.02, h, dz + 0.02), _stone_col(rect.position.x + k, 1.6, z, 0.8))
-
-
 # --- 灯台の塔 ----------------------------------------------------------------
 
 func _ring_pt(a: float, rad: float, y: float) -> Vector3:
@@ -379,18 +361,6 @@ func _prop(p: Dictionary) -> void:
 	if _common(p, g, b):
 		return
 	match p["kind"]:
-		"hook":
-			# 羊飼いの杖のような鉄の柱に、船のランタン
-			g.cyl(b, 0.13, 0.09, 0.14, 6, IRON)
-			g.rod(b * Vector3(0, 0.1, 0), b * Vector3(0, 1.9, 0), 0.038, IRON, 5)
-			var q := Vector3(0, 1.9, 0)
-			for k in 6:
-				var t := PI * (k + 1) / 7.0
-				var e := Vector3(0, 1.9 + sin(t) * 0.21, 0.21 - cos(t) * 0.21)
-				g.rod(b * q, b * e, 0.034, IRON, 5)
-				q = e
-			g.rod(b * q, b * Vector3(0, 1.86, 0.42), 0.012, IRON, 3)
-			Shapes.lantern(g, b * Geo.at(0, 1.45, 0.42))
 		"boulder":
 			var s: float = p["s"]
 			for k in 3:
@@ -462,25 +432,6 @@ func _prop(p: Dictionary) -> void:
 			g.rod(b * Vector3(-0.3, 0.04, 0), b * Vector3(0.35, 0.04, 0.1), 0.035, IRON)
 			g.box(b * Geo.at(0.1, 0.12, -0.35), Vector3(0.5, 0.22, 0.26), Geo.dim(RED, 0.8))
 			g.rod(b * Vector3(-0.1, 0.3, -0.35), b * Vector3(0.3, 0.3, -0.35), 0.025, IRON)
-
-
-func _dinghy(g: Geo, b: Transform3D) -> void:
-	var n := 9
-	var ring := func(k: int) -> Array:
-		var t := float(k) / n * 2.0 - 1.0
-		var w := 0.55 * pow(maxf(1.0 - pow(absf(t), 2.6), 0.0), 0.6) + 0.03
-		var y := 0.32 + 0.2 * t * t
-		return [Vector3(-w, y, t * 1.4), Vector3(-w * 0.7, -0.12, t * 1.28), Vector3(w * 0.7, -0.12, t * 1.28), Vector3(w, y, t * 1.4)]
-	for k in n:
-		var q0: Array = ring.call(k)
-		var q1: Array = ring.call(k + 1)
-		var c := Geo.dim(WOOD, 0.95 if k % 2 else 0.8)
-		for i in 3:
-			g.quad(b * q0[i], b * q1[i], b * q1[i + 1], b * q0[i + 1], Geo.dim(c, 0.7))
-			g.quad(b * q0[i + 1], b * q1[i + 1], b * q1[i], b * q0[i], c)
-		for i in [0, 3]:
-			g.rod(b * q0[i], b * q1[i], 0.045, Geo.dim(WOOD, 1.2))
-	g.box(b * Geo.at(0, 0.2, 0.2), Vector3(0.95, 0.05, 0.22), WOOD)
 
 
 ## 灯台守の小屋。石の壁に、苔むした板屋根。窓に灯りがともる

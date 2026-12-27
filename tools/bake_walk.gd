@@ -7,6 +7,7 @@ const Layout = preload("res://scenes/walk/walk_layout.gd")
 const OUT := "res://assets/walk/"
 const PARTS := {
 	"harbor_cellar": ["res://scenes/walk/warehouse_layout.gd", "res://tools/warehouse_build.gd"],
+	"sunken_canal": ["res://scenes/walk/canal_layout.gd", "res://tools/canal_build.gd"],
 	"fog_lighthouse": ["res://scenes/walk/lighthouse_layout.gd", "res://tools/lighthouse_build.gd"],
 }
 

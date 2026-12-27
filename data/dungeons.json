@@ -17,7 +17,7 @@
     ["doll_bats"],
     ["storm_keeper_den"]
   ]},
-  {"id": "sunken_canal", "town": "verna", "name": "沈んだ運河通り", "stars": 3, "bg": "#1e2e28",
+  {"id": "sunken_canal", "town": "verna", "name": "沈んだ運河通り", "stars": 3, "bg": "#1e2e28", "walk": true,
    "desc": "水に沈んだ古い商店街。殻の硬いカニと素早い盗賊が、弱った者から襲ってくる。",
    "floors": [
     ["crab_thief", "thief_pair"],

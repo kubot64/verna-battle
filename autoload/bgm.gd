@@ -49,6 +49,17 @@ const SONGS := {
 		{"wave": "sine", "vol": 0.10, "attack": 0.05, "notes":
 			"E2 - - - - - - - - - - - B1 - - - A1 - - - - - - - - - - - E2 - - - G1 - - - - - - - - - - - D2 - - - B1 - - - - - - - - - - - F#2 - - -"},
 	]},
+	# 沈んだ運河通りを歩く: 水の底の町のワルツ。ゆらゆらと回るオルゴールに、低い水の動き
+	"canal": {"bpm": 104, "tracks": [
+		{"wave": "sine", "vol": 0.05, "attack": 0.01, "notes":
+			"D4 A4 F4 D5 A4 F4 . . C4 A4 F4 C5 A4 F4 . . Bb3 G4 D4 Bb4 G4 D4 . . A3 E4 C#4 A4 E4 C#4 . . D4 A4 F4 E5 A4 F4 . . C4 A4 F4 F5 C5 A4 . . Bb3 F4 D4 D5 Bb4 F4 . . A3 E4 C#4 G4 E4 C#4 . ."},
+		{"wave": "triangle", "vol": 0.036, "attack": 0.7, "notes":
+			"D3+F3+A3 - - - - - - - C3+F3+A3 - - - - - - - Bb2+D3+G3 - - - - - - - A2+C#3+E3 - - - - - - - D3+F3+A3 - - - - - - - C3+F3+A3 - - - - - - - Bb2+D3+F3 - - - - - - - A2+C#3+G3 - - - - - - -"},
+		{"wave": "triangle", "vol": 0.06, "attack": 0.06, "notes":
+			". . . . . . . . . . A4 - - G4 F4 - D4 - - - - - F4 - E4 - - - - - - - . . F4 - - A4 D5 - C5 - - - A4 - F4 - Bb4 - - A4 G4 - F4 - E4 - - - C#4 - - -"},
+		{"wave": "sine", "vol": 0.11, "attack": 0.04, "notes":
+			"D2 - - - - - A1 - F2 - - - - - C2 - G2 - - - - - D2 - A1 - - - - - E2 - D2 - - - - - A1 - F2 - - - - - C2 - Bb1 - - - - - F2 - A1 - - - - - E2 -"},
+	]},
 	# 通常戦闘: 速い8分の低音と太鼓で走る。短調で、主旋律は角ばった音色
 	"battle": {"bpm": 140, "tracks": [
 		{"drums": true, "vol": 0.16, "notes":

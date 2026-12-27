@@ -25,6 +25,7 @@ func _init() -> void:
 	_setup(46, 60)
 	water_y = -1.35
 	height_scale = 8.0
+	tall_map = true
 	start = Vector2(38.4, 52.4)
 	gate = TOWER + OUT * (PORCH - 0.25)
 	gate_a = PI / 4
@@ -89,18 +90,6 @@ func view(p: Vector2) -> Variant:
 	return Vector2(1.25, 0.31).lerp(Vector2(1.62, 0.15), 1.0 - smoothstep(2.0, 11.0, d))
 
 
-func _cell(x: int, z: int, y: float, k: int = FLOOR) -> void:
-	kind[z * W + x] = k
-	level[z * W + x] = y
-
-
-func _strip(x0: int, z0: int, x1: int, z1: int, y: float) -> void:
-	for z in range(z0, z1 + 1):
-		for x in range(x0, x1 + 1):
-			if at(x, z) == VOID:
-				_cell(x, z, y)
-
-
 func _blob(c: Vector2, r: Vector2, y: float) -> void:
 	for z in range(int(c.y - r.y) - 1, int(c.y + r.y) + 2):
 		for x in range(int(c.x - r.x) - 1, int(c.x + r.x) + 2):
@@ -119,14 +108,6 @@ func _floor_height(px: float, pz: float) -> float:
 	if Vector2(px, pz).distance_to(TOWER) <= TOWER_R:
 		return TOP
 	return super(px, pz)
-
-
-## 鉄の柱に吊るしたランタン
-func _path_lamp(x: float, z: float, a: float, i: float = 2.3, r: float = 7.5) -> void:
-	_put("hook", x, z, a)
-	_solid(x, z, 0.14, 0.14, 0.3)
-	var tip := Vector2(sin(a), cos(a)) * 0.42
-	lamps.append({"x": x + tip.x, "y": ground(Vector2(x, z)) + 1.62, "z": z + tip.y, "col": LANTERN_COL, "i": i, "r": r})
 
 
 func _rock(x: float, z: float, s: float) -> void:
