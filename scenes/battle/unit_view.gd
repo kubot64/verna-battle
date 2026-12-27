@@ -45,6 +45,11 @@ var knock := 0.0:
 	set(v):
 		knock = v
 		queue_redraw()
+## 仲間をかばうとき、その仲間の前へずれる量
+var slide := Vector2.ZERO:
+	set(v):
+		slide = v
+		queue_redraw()
 var glow := 0.0:
 	set(v):
 		glow = v
@@ -108,7 +113,7 @@ func body_global_position() -> Vector2:
 
 ## 体の中心（この図形の中の座標）
 func body_center() -> Vector2:
-	return Vector2(size.x / 2.0, BODY_CENTER_Y)
+	return Vector2(size.x / 2.0, BODY_CENTER_Y) + slide
 
 
 ## 体の中心から足もと（地面）までの距離。効果のひびや炎をここから出す
@@ -121,7 +126,7 @@ func _draw() -> void:
 		return
 	var alive := hp > 0
 	var is_party: bool = unit.side == 0
-	var center := Vector2(size.x / 2.0, BODY_CENTER_Y)
+	var center := Vector2(size.x / 2.0, BODY_CENTER_Y) + slide
 	# 攻撃するときは相手のほうへ踏み込む（味方は上へ、敵は下へ）
 	center.y += lunge * (-1.0 if is_party else 1.0)
 	center.y += knock * (1.0 if is_party else -1.0)

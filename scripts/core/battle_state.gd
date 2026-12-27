@@ -49,6 +49,10 @@ extends RefCounted
 ##   {"type": "buff", "actor": uid, "actor_name", "skill_name", "text"}（味方全員に補助）
 ##   味方全員を回復する術の action は "target" が使った人の uid、"target_name" が "味方全員"、続けて heal が人数ぶん
 ##   守りの kind "ward"（岩の守り）は味方全員の受けるダメージを減らす
+## かばう・影縫い:
+##   {"type": "cover", "actor": かばった味方の uid, "actor_name", "target": 狙われていた味方の uid, "target_name"}（続く damage は actor に来る）
+##   telegraph_fail に "pinned": true が付くと、影縫いで大技が止まった
+##   {"type": "pin_resist", "actor": 敵の uid, "actor_name", "text"}（警戒していて、影縫いが効かなかった）
 
 const Battler = preload("res://scripts/core/battler.gd")
 const TurnOrder = preload("res://scripts/core/turn_order.gd")
@@ -111,6 +115,14 @@ var telegraph: Dictionary = {}
 var _charge_due: Dictionary = {}
 ## このターンに構えた大技を出そうとしている雑魚の uid -> 狙っている味方の uid。先に倒せば出ない
 var _charging: Dictionary = {}
+## 影縫いで大技を止められた敵の uid（このターンだけ）
+var _pinned: Dictionary = {}
+## このターンに予告した大技を出そうとしている、雑魚の構えでない敵（ボス）の uid -> {"skill", "wary"}
+var _big_move: Dictionary = {}
+## 影縫いで止められて警戒している敵の uid。次に予告する大技は止められない
+var _wary: Dictionary = {}
+## 影潜みのあと、不意打ちができる味方の uid -> {"turn": 使えるターン, "mult": 威力の倍率}
+var ambush: Dictionary = {}
 ## 煙幕に隠れている味方の uid -> {"turns": 残りターン, "hide": 狙われにくさ, "evade": 攻撃が外れる率}
 var smoke: Dictionary = {}
 ## 味方の状態（uid -> {"poison": 残りターン, "chill": 残りターン}）。毒はターンの終わりにHPが減り、凍えは気力がたまらない
@@ -148,6 +160,10 @@ func setup(encounter_id: String, lap: int = 0, carry_hp: bool = false, rest_heal
 	telegraph.clear()
 	_charge_due.clear()
 	_charging.clear()
+	_pinned.clear()
+	_big_move.clear()
+	_wary.clear()
+	ambush.clear()
 	_actions_used.clear()
 	_hits_taken.clear()
 	_last_attacker.clear()
@@ -251,6 +267,8 @@ func resolve_turn(party_commands: Array) -> Array:
 	_spell_power.clear()
 	_defending.clear()
 	_charging.clear()
+	_pinned.clear()
+	_big_move.clear()
 
 	# 行動する者の uid -> コマンドの配列（ボスは1ターンに2回動く）
 	var commands: Dictionary = {}
@@ -275,6 +293,8 @@ func resolve_turn(party_commands: Array) -> Array:
 				list.append({"actor": e, "skill": planned["skill"], "target": aim, "telegraphed": true})
 				if _is_charge(e):
 					_charging[e.uid] = str(planned.get("target", ""))
+				else:
+					_big_move[e.uid] = planned
 				telegraph.erase(e.uid)
 			else:
 				# 木箱の陰に隠れている間は、動きが少ない（covered_actions）
@@ -298,6 +318,11 @@ func resolve_turn(party_commands: Array) -> Array:
 		if _charging.has(e.uid) and order.has(e):
 			order.erase(e)
 			order.append(e)
+	# 影縫いは、素早さに関係なく最初に動く（ボスの大技より先に当てるため）
+	for m in party:
+		if _uses_pin(m, commands):
+			order.erase(m)
+			order.push_front(m)
 	if outcome != Outcome.ONGOING:
 		order.clear()
 	_rolls.clear()
@@ -401,9 +426,12 @@ func _start_defense(cmd: Dictionary, events: Array) -> bool:
 			"skill": skill.id, "kind": kind,
 			"mult": float(skill.defend.get("mult", 1.0)),
 			"nullify": bool(skill.defend.get("nullify", false)),
+			"cover": kind == "cover",
 			"dodge": bool(skill.defend.get("dodge", false)),
 			"counter": str(skill.defend.get("counter", "")),
 		}
+		if skill.defend.has("ambush"):
+			ambush[actor.uid] = {"turn": turn + 1, "mult": float(skill.defend["ambush"])}
 	progress.add_use(actor.def_id, skill.id)
 	_actions_used[actor.uid] = int(_actions_used.get(actor.uid, 0)) + 1
 	events.append({
@@ -436,8 +464,12 @@ func can_use(member, skill_id: String) -> bool:
 func auto_party_commands() -> Array:
 	var result: Array = []
 	var items_left: Dictionary = progress.items.duplicate()
+	var plan := _auto_counters()
 	for m in party:
 		if not m.is_alive() or m.skills.is_empty():
+			continue
+		if plan["by"].has(m.uid):
+			result.append(plan["by"][m.uid])
 			continue
 		var hurt = _heal_target(m, null)
 		var hurt_ratio: float = float(hurt.hp) / hurt.max_hp if hurt != null else 1.0
@@ -449,7 +481,7 @@ func auto_party_commands() -> Array:
 		var aimed := false
 		for e_uid in telegraph:
 			var aim_uid: String = str(telegraph[e_uid].get("target", ""))
-			if aim_uid == "" or aim_uid == m.uid:
+			if (aim_uid == "" or aim_uid == m.uid) and not plan["safe"].has(e_uid):
 				aimed = true
 		# 落盤の予告も、全員に来る大技と同じに扱う
 		if hazard_next().get("kind", "") == "rockfall":
@@ -460,7 +492,7 @@ func auto_party_commands() -> Array:
 			if not wards.is_empty():
 				result.append({"actor": m, "skill": wards[0], "target": null})
 				continue
-			var own: Array = m.skills.filter(func(s): return can_use(m, s) and s != "guard" and _data.skills[s].defend.get("kind", "") in ["parry", "stance"])
+			var own: Array = m.skills.filter(func(s): return can_use(m, s) and s != "guard" and _data.skills[s].defend.get("kind", "") in ["parry", "stance", "veil"])
 			var only_one := false
 			for e_uid in telegraph:
 				if str(telegraph[e_uid].get("target", "")) == m.uid:
@@ -489,6 +521,10 @@ func auto_party_commands() -> Array:
 		var defenses: Array = m.skills.filter(func(s): return can_use(m, s) and not _data.skills[s].defend.is_empty())
 		if not defenses.is_empty() and minf(own_ratio, hurt_ratio) < 0.4 and _rng.randf() < 0.5:
 			var pick: String = defenses[_rng.randi_range(0, defenses.size() - 1)]
+			# かばうのは、自分に余裕があって仲間が弱っているとき。自分が弱っていれば防御
+			if _data.skills[pick].defend.get("kind", "") == "cover":
+				result.append({"actor": m, "skill": "guard" if own_ratio < 0.4 else pick, "target": null})
+				continue
 			if (_data.skills[pick].defend.get("kind", "") == "smoke" and not smoke.has(m.uid)) or own_ratio < 0.4:
 				result.append({"actor": m, "skill": pick, "target": null})
 				continue
@@ -518,6 +554,32 @@ func auto_party_commands() -> Array:
 				target = weak_foes[_rng.randi_range(0, weak_foes.size() - 1)]
 		result.append({"actor": m, "skill": skill_id, "target": target})
 	return result
+
+
+## 自動対戦用。予告された大技を、影縫いで止めるか、かばって受けるかを先に決める。
+## "by": 味方の uid -> コマンド、"safe": 任せたのでほかの味方が守らなくてよい敵の uid
+func _auto_counters() -> Dictionary:
+	var by: Dictionary = {}
+	var safe: Dictionary = {}
+	for m in alive(party):
+		for skill_id in m.skills:
+			var skill = _data.skills[skill_id]
+			var covers: bool = skill.defend.get("kind", "") == "cover"
+			if not (skill.pin or covers) or not can_use(m, skill_id) or by.has(m.uid):
+				continue
+			for e in alive(enemies):
+				if not telegraph.has(e.uid) or safe.has(e.uid):
+					continue
+				var aim_uid: String = str(telegraph[e.uid].get("target", ""))
+				if skill.pin and (telegraph[e.uid].get("wary", false) or not _telegraph_ready(e)):
+					continue
+				if covers and (aim_uid == "" or aim_uid == m.uid or float(m.hp) / m.max_hp < 0.4):
+					continue
+				if _rng.randf() < 0.8:
+					by[m.uid] = {"actor": m, "skill": skill_id, "target": e if skill.pin else null}
+					safe[e.uid] = true
+					break
+	return {"by": by, "safe": safe}
 
 
 func alive(units: Array) -> Array:
@@ -555,6 +617,13 @@ func _make_battler(unit_def, uid: String, side: int, display_name: String):
 
 func _execute(cmd: Dictionary, events: Array) -> void:
 	var actor = cmd["actor"]
+	# 影縫いで大技を止められた: 雑魚はそのターン動けず、ボスはいつもの行動を1回だけする
+	if cmd.get("telegraphed", false):
+		_big_move.erase(actor.uid)
+		if _pinned.has(actor.uid):
+			if _is_charge(actor):
+				return
+			cmd = _choose_enemy_command(actor)
 	# 木箱投げのように木箱が要る大技は、木箱が全部壊れていたら使えない。いつもの行動にする
 	if cmd.get("telegraphed", false) and not _telegraph_ready(actor):
 		events.append({"type": "telegraph_fail", "actor": actor.uid, "actor_name": actor.name,
@@ -603,8 +672,8 @@ func _execute(cmd: Dictionary, events: Array) -> void:
 		target = _random_alive(_opponents_of(actor))
 		if target == null:
 			return
-	# 木箱に隠れた敵は狙えない。代わりに木箱に当たる
-	if actor.side == Battler.SIDE_PARTY and skill.target != "all":
+	# 木箱に隠れた敵は狙えない。代わりに木箱に当たる（影縫いは影に届く）
+	if actor.side == Battler.SIDE_PARTY and skill.target != "all" and not skill.pin:
 		var cover = _cover_of(target)
 		if cover != null:
 			events.append({"type": "blocked", "target": target.uid, "target_name": target.name, "cover": cover.uid, "cover_name": cover.name})
@@ -666,20 +735,83 @@ func _execute(cmd: Dictionary, events: Array) -> void:
 		power *= float(_data.rules.get("resonance_power", 1.2))
 		# 属性を帯びた共鳴なら、属性のない技にもその属性が乗る
 		_chain_element = _chain.element
+	# 影潜みの次のターンは、不意打ちで威力が上がる
+	if actor.side == Battler.SIDE_PARTY and _ambush_ready(actor):
+		power *= float(ambush[actor.uid]["mult"])
+	var landed := false
 	# 連撃（hits）は、同じ相手に続けて当てる。守りは1回ごとに効く
 	for n in skill.hits:
 		if not target.is_alive() or not actor.is_alive():
 			break
+		# 仲間がかばっていれば、代わりにその仲間に当たる
+		var struck = _cover_for(actor, target)
+		if struck != target and n == 0:
+			events.append({"type": "cover", "actor": struck.uid, "actor_name": struck.name, "target": target.uid, "target_name": target.name})
 		var before := events.size()
-		_hit(actor, skill, target, roundi(power), linked, events)
+		_hit(actor, skill, struck, roundi(power), linked, events)
 		# 連撃は何回目の当たりかを付ける（画面で「1回目」「2回目」と分けて見せる）
 		if skill.hits > 1:
 			for k in range(before, events.size()):
-				if events[k]["type"] == "damage" and events[k]["target"] == target.uid:
+				if events[k]["type"] == "damage" and events[k]["target"] == struck.uid:
 					events[k]["hit_no"] = n + 1
 					events[k]["hit_total"] = skill.hits
 					break
+		if skill.pin:
+			landed = landed or events[before]["type"] == "damage"
 	_chain_element = ""
+	if landed and target.is_alive():
+		_pin(target, skill, events)
+
+
+## この味方が、いま影縫い（素早さに関係なく最初に動く技）を使うところか。気力が足りなければ通常攻撃になるので違う
+func _uses_pin(m, commands: Dictionary) -> bool:
+	if not commands.has(m.uid) or commands[m.uid].is_empty():
+		return false
+	var skill = _data.skills.get(commands[m.uid][0].get("skill", ""))
+	return skill != null and skill.pin and m.ki >= skill.cost
+
+
+## 影縫いが当たった: その敵がこのターンに出そうとしている大技を止める。
+## 雑魚の構えは必ず止まる。ボスは一度止めると警戒し、次に予告する大技は止められない
+func _pin(target, skill, events: Array) -> void:
+	if _charging.has(target.uid):
+		_pinned[target.uid] = true
+		_charge_failed(target, _charging[target.uid], "stop", events)
+		events[-1]["pinned"] = true
+		_charging.erase(target.uid)
+		return
+	if not _big_move.has(target.uid) or not _telegraph_ready(target):
+		return
+	var planned: Dictionary = _big_move[target.uid]
+	if planned.get("wary", false):
+		events.append({"type": "pin_resist", "actor": target.uid, "actor_name": target.name,
+			"text": "%sは警戒していて、%sでは止まらない" % [target.name, skill.name]})
+		return
+	_pinned[target.uid] = true
+	_big_move.erase(target.uid)
+	_wary[target.uid] = true
+	events.append({"type": "telegraph_fail", "pinned": true, "actor": target.uid, "actor_name": target.name,
+		"target": str(planned.get("target", "")),
+		"text": "%sで、%sの%sが止まった" % [skill.name, target.name, _data.skills[planned["skill"]].name]})
+
+
+## 敵の1人狙いの攻撃を、代わりに受ける味方（かばう）。いなければ target のまま。
+## 狙われた味方が自分でよける・受け流すなら、任せる
+func _cover_for(actor, target):
+	if actor.side != Battler.SIDE_ENEMY or target.side != Battler.SIDE_PARTY:
+		return target
+	var own: Dictionary = _defending.get(target.uid, {})
+	if own.get("nullify", false) or own.get("dodge", false) or own.get("cover", false):
+		return target
+	for m in alive(party):
+		if m != target and _defending.get(m.uid, {}).get("cover", false):
+			return m
+	return target
+
+
+## 影潜みの次のターンか（不意打ちができる）
+func _ambush_ready(actor) -> bool:
+	return int(ambush.get(actor.uid, {}).get("turn", -1)) == turn
 
 
 ## この技で火の嵐になるか: いま続いている共鳴に、火と風のもう片方が入っている
@@ -837,7 +969,7 @@ func _hit(actor, skill, target, power: int, linked: bool, events: Array) -> void
 		if guard.get("dodge", false):
 			# 構え: よけて、代わりに打ち返す
 			_hits_taken[target.uid] = int(_hits_taken.get(target.uid, 0)) + 1
-			events.append({"type": "parry", "kind": "stance", "target": target.uid, "target_name": target.name, "attacker": actor.uid})
+			events.append({"type": "parry", "kind": str(guard["kind"]), "target": target.uid, "target_name": target.name, "attacker": actor.uid})
 			var counter = _data.skills.get(guard["counter"])
 			if counter != null and actor.is_alive() and target.is_alive() and actor != _hazard_actor:
 				events.append({
@@ -921,7 +1053,7 @@ func _link_entry(unit, commands: Dictionary) -> Dictionary:
 		return {}
 	# 木箱に隠れた敵を狙った技は、その木箱に当たる
 	var cover = _cover_of(target)
-	return {"unit": unit, "skill": skill, "target": cover if cover != null else target}
+	return {"unit": unit, "skill": skill, "target": cover if cover != null and not skill.pin else target}
 
 
 ## a のすぐあとに b がつながる型で、このターンにまだ判定に外れていないか
@@ -1176,7 +1308,8 @@ func _plan_telegraphs(events: Array) -> void:
 ## 大技を予告する。aim は狙う味方（全体なら null）
 func _announce(e, skill, aim, events: Array) -> void:
 	var aim_uid: String = aim.uid if aim != null else ""
-	telegraph[e.uid] = {"skill": skill.id, "target": aim_uid}
+	telegraph[e.uid] = {"skill": skill.id, "target": aim_uid, "wary": _wary.has(e.uid)}
+	_wary.erase(e.uid)
 	events.append({"type": "telegraph", "actor": e.uid, "actor_name": e.name,
 		"skill": skill.id, "skill_name": skill.name, "target": aim_uid,
 		"text": _telegraph_text(e, "warn", aim)})
@@ -1228,8 +1361,23 @@ func telegraph_notes() -> Array:
 		var planned: Dictionary = telegraph[e.uid]
 		var aim = _find_member(str(planned.get("target", "")))
 		notes.append({"actor": e, "skill": _data.skills.get(planned["skill"]), "target": aim,
-			"hint": _telegraph_text(e, "hint", aim)})
+			"hint": _with_counters(_telegraph_text(e, "hint", aim), planned, aim)})
 	return notes
+
+
+## 予告の説明に、出撃している仲間のかばう・影縫いを足す。長くなりすぎないよう、リオとガルドの手の説明（技のボタンにもある）は代わりに省く
+func _with_counters(hint: String, planned: Dictionary, aim) -> String:
+	var text := ""
+	for m in alive(party):
+		for skill_id in m.skills:
+			var skill = _data.skills[skill_id]
+			if skill.pin:
+				text += "。警戒していて%sでは止まらない" % skill.name if planned.get("wary", false) else "。%sの%sで止まる" % [m.name, skill.name]
+			elif skill.defend.get("kind", "") == "cover" and aim != null and aim != m:
+				text += "。%sがかばえる" % m.name
+	if text == "":
+		return hint
+	return "。".join(Array(hint.split("。")).filter(func(s): return not ["リオなら", "リオは", "ガルドなら", "ガルドは"].any(func(w): return s.contains(w)))) + text
 
 
 ## その敵が、そのターンに霧に隠れているか
@@ -1479,4 +1627,6 @@ func status_text(m) -> String:
 		parts.append("追風")
 	if b.get("sight", false):
 		parts.append("鷹目")
+	if int(ambush.get(m.uid, {}).get("turn", -1)) == turn + 1:
+		parts.append("不意打ち")
 	return " ".join(PackedStringArray(parts))

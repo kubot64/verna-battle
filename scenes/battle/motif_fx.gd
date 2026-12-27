@@ -27,6 +27,10 @@ extends Control
 ##   sound    : 広がる音の波の弧
 ##   web      : 張りついていく蜘蛛の糸
 ##   poison   : 立ちのぼる毒の泡
+##   gate     : 上から落ちてくる、先のとがった鉄格子
+##   banner   : 風になびいて広がる旗
+##   shadow   : 足もとに広がる影と、そこから突き出す黒い刃
+##   moon     : 辺りが暗くなり、細い月がひとつ光る
 
 var motif := ""
 var dir := ""
@@ -401,6 +405,101 @@ func _m_pierce() -> void:
 		var t := clampf(progress * 1.4 - _r[i + 10] * 0.3, 0.0, 1.0)
 		var p := n * off + d * lerpf(-90.0, 40.0, t) * k
 		draw_line(p, p - d * 26.0 * k, _c((1.0 - t) * 0.8), 1.5)
+
+
+func _m_gate() -> void:
+	var k := _k()
+	var fall := minf(progress / 0.22, 1.0)
+	var a := clampf((1.0 - progress) * 1.6, 0.0, 1.0)
+	var w := 92.0 * k
+	var bottom := lerpf(-130.0, ground, fall * fall)
+	var top := bottom - 96.0 * k
+	var bars := 5 + tier
+	for i in bars:
+		var x := lerpf(-w / 2.0, w / 2.0, i / float(bars - 1))
+		draw_line(Vector2(x, top), Vector2(x, bottom - 12.0), _c(a * 0.9), 4.0)
+		draw_colored_polygon(PackedVector2Array([Vector2(x - 5, bottom - 14.0), Vector2(x + 5, bottom - 14.0), Vector2(x, bottom)]), Color(1, 1, 1, a))
+	for j in 3:
+		var y := lerpf(top + 6.0, bottom - 24.0, j / 2.0)
+		draw_line(Vector2(-w / 2.0 - 4.0, y), Vector2(w / 2.0 + 4.0, y), _c(a * 0.7), 3.0)
+	# 落ちきったところで、足もとに砂ぼこり
+	if fall >= 1.0:
+		var t := (progress - 0.22) / 0.78
+		for i in 6 + 2 * tier:
+			var x := (_r[i] - 0.5) * w * (1.2 + t)
+			draw_circle(Vector2(x, ground - 12.0 * _r[i + 20] * t), (3.0 + 7.0 * _r[i + 40]) * (0.5 + t), Color(0.8, 0.76, 0.7, 0.4 * (1.0 - t)))
+
+
+func _m_banner() -> void:
+	var k := _k()
+	var a := clampf((1.0 - progress) * 1.5, 0.0, 1.0)
+	var open := minf(progress / 0.35, 1.0)
+	var length := 118.0 * k * open
+	var h := 40.0 * k
+	var left := -52.0 * k
+	var top := PackedVector2Array()
+	var low := PackedVector2Array()
+	for i in 17:
+		var u := i / 16.0
+		var sway := sin(u * 7.0 - progress * 14.0) * 9.0 * u * k
+		top.append(Vector2(left + length * u, -h * 0.75 + sway))
+		# 先が二つに割れた旗
+		low.append(Vector2(left + length * u, h * 0.45 + sway))
+	var tip := (top[16] + low[16]) / 2.0 - Vector2(22.0 * k * open, 0)
+	var poly := top.duplicate()
+	poly.append(tip)
+	low.reverse()
+	poly.append_array(low)
+	if open > 0.1:
+		draw_colored_polygon(poly, _c(a * 0.62))
+		draw_polyline(top, Color(1, 1, 1, a), 2.0)
+		low.reverse()
+		draw_polyline(low, Color(1, 1, 1, a * 0.7), 1.5)
+	# 旗ざお（槍）
+	draw_line(Vector2(left, -h * 1.15), Vector2(left, h * 1.2), Color(1, 1, 1, a), 3.0)
+
+
+func _m_shadow() -> void:
+	var k := _k()
+	var a := clampf((1.0 - progress) * 1.5, 0.0, 1.0)
+	var grow := minf(progress / 0.25, 1.0)
+	var g := Vector2(0, ground)
+	var pool := PackedVector2Array()
+	for i in 28:
+		var t := TAU * i / 28.0
+		pool.append(g + Vector2(cos(t) * 62.0 * k * grow, sin(t) * 15.0 * k * grow))
+	draw_colored_polygon(pool, Color(0.05, 0.02, 0.1, a * 0.85))
+	draw_polyline(pool, _c(a * 0.8), 1.5)
+	# 影から突き出す細い刃
+	var n := 3 + 2 * tier
+	for i in n:
+		var x := lerpf(-44.0, 44.0, (i + 0.5) / n) * k
+		var up := (34.0 + 40.0 * _r[i]) * k * sin(PI * minf(progress / 0.75, 1.0))
+		var lean := x * 0.25
+		var root := g + Vector2(x, 0)
+		if up > 2.0:
+			draw_colored_polygon(PackedVector2Array([root + Vector2(-5, 0), root + Vector2(5, 0), root + Vector2(lean, -up)]), Color(0.1, 0.04, 0.2, a))
+			draw_line(root + Vector2(5, 0), root + Vector2(lean, -up), _c(a), 1.8)
+
+
+func _m_moon() -> void:
+	var k := _k()
+	var a := clampf((1.0 - progress) * 1.5, 0.0, 1.0)
+	var grow := 0.7 + 0.3 * _e()
+	draw_circle(Vector2.ZERO, 66.0 * k * grow, Color(0.03, 0.02, 0.08, a * 0.6))
+	# 細い月: 外の弧と、ずらした内の弧のあいだ
+	var r := 46.0 * k * grow
+	var pts := PackedVector2Array()
+	for i in 21:
+		pts.append(Vector2.from_angle(lerpf(-PI * 0.62, PI * 0.62, i / 20.0)) * r)
+	for i in 21:
+		var t := lerpf(1.0, -1.0, i / 20.0)
+		var end := Vector2.from_angle(PI * 0.62) * r
+		pts.append(Vector2(end.x + (r * 0.72 - end.x) * (1.0 - t * t), end.y * t))
+	draw_colored_polygon(pts, Color(1, 1, 1, a).lerp(_c(a), 0.35))
+	for i in 3 + 2 * tier:
+		var p := Vector2.from_angle(_r[i] * TAU) * (50.0 + 34.0 * _r[i + 20]) * k
+		draw_circle(p, 1.2 + 1.6 * _r[i + 40], Color(1, 1, 1, a * 0.9))
 
 
 func _m_dash() -> void:

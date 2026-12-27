@@ -1,6 +1,7 @@
 extends Control
 ## 仲間の顔（戦闘と同じ「色の丸に目」の描き方に、ひとりずつ目印を足す）。
-## リオ: 赤いバンダナ、ガルド: 鉱夫のヘルメットとランプ、ノア: 額のゴーグル。
+## リオ: 赤いバンダナ、ガルド: 鉱夫のヘルメットとランプ、ノア: 額のゴーグル、
+## リッツ: 青い房の付いた鉄兜、シズ: 頭巾と口もとの覆い。
 
 ## party.json の id（courier / brawler / gunner）
 var member_id := "":
@@ -97,6 +98,28 @@ func _draw() -> void:
 			for sx in [-1.0, 1.0]:
 				draw_arc(head + Vector2(sx * hr * 0.32, -hr * 0.05), hr * 0.22, 0, TAU, 16, Color(0.2, 0.15, 0.1), 1.6, true)
 			draw_line(head + Vector2(-hr * 0.1, -hr * 0.05), head + Vector2(hr * 0.1, -hr * 0.05), Color(0.2, 0.15, 0.1), 1.4)
+		"lancer":
+			# 城門を守る騎士: 鉄の兜と、なびく青い房
+			draw_colored_polygon(PackedVector2Array([
+				head + Vector2(-hr * 0.12, -hr * 1.0), head + Vector2(hr * 0.35, -hr * 1.42), head + Vector2(hr * 1.0, -hr * 1.22),
+				head + Vector2(hr * 1.32, -hr * 0.62), head + Vector2(hr * 0.86, -hr * 0.86), head + Vector2(hr * 0.3, -hr * 0.9)]), Color(0.2, 0.36, 0.78))
+			draw_colored_polygon(PackedVector2Array([
+				head + Vector2(-hr * 1.06, hr * 0.42), head + Vector2(-hr * 1.04, -hr * 0.4), head + Vector2(-hr * 0.66, -hr * 0.92),
+				head + Vector2(0, -hr * 1.1), head + Vector2(hr * 0.66, -hr * 0.92), head + Vector2(hr * 1.04, -hr * 0.4),
+				head + Vector2(hr * 1.06, hr * 0.42), head + Vector2(hr * 0.74, hr * 0.3), head + Vector2(hr * 0.72, -hr * 0.34),
+				head + Vector2(-hr * 0.72, -hr * 0.34), head + Vector2(-hr * 0.74, hr * 0.3)]), Color(0.5, 0.54, 0.62))
+			draw_rect(Rect2(head + Vector2(-hr * 1.02, -hr * 0.46), Vector2(hr * 2.04, hr * 0.15)), Color(0.85, 0.7, 0.32))
+			draw_line(head + Vector2(0, -hr * 1.08), head + Vector2(0, -hr * 0.46), Color(0.72, 0.76, 0.84), hr * 0.1)
+		"shadow":
+			# 夜回りの影使い: 濃い紫の頭巾と、口もとの覆い
+			draw_colored_polygon(PackedVector2Array([
+				head + Vector2(-hr * 1.1, hr * 0.7), head + Vector2(-hr * 1.08, -hr * 0.35), head + Vector2(-hr * 0.62, -hr * 0.98),
+				head + Vector2(hr * 0.1, -hr * 1.28), head + Vector2(hr * 0.66, -hr * 0.94), head + Vector2(hr * 1.08, -hr * 0.35),
+				head + Vector2(hr * 1.1, hr * 0.7), head + Vector2(hr * 0.74, hr * 0.5), head + Vector2(hr * 0.7, -hr * 0.3),
+				head + Vector2(0, -hr * 0.62), head + Vector2(-hr * 0.7, -hr * 0.3), head + Vector2(-hr * 0.74, hr * 0.5)]), Color(0.2, 0.15, 0.32))
+			draw_colored_polygon(PackedVector2Array([
+				head + Vector2(-hr * 0.9, hr * 0.12), head + Vector2(0, hr * 0.24), head + Vector2(hr * 0.9, hr * 0.12),
+				head + Vector2(hr * 0.72, hr * 0.72), head + Vector2(0, hr * 1.04), head + Vector2(-hr * 0.72, hr * 0.72)]), Color(0.28, 0.21, 0.44))
 		"foreman":
 			# ドルムの親方: 古いヘルメットと白いひげ
 			draw_colored_polygon(PackedVector2Array([

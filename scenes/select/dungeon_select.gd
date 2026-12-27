@@ -268,17 +268,19 @@ func _boss_name(g) -> String:
 
 ## このダンジョンで閃ける技の数と、もう覚えた数
 func _learn_text(g) -> String:
+	# まだ来ていない仲間の武器の技は、数に入れない
+	var families: Array = RunState.roster().map(func(m): return m.weapon_family)
 	var targets: Dictionary = {}
 	for v in GameData.data.derivations:
-		if v.dungeons.has(g.id):
+		if v.dungeons.has(g.id) and families.has(v.family):
 			targets[v.to] = v.family
 	var learned := 0
 	for skill_id in targets:
 		for m in RunState.roster():
 			if m.weapon_family == targets[skill_id] and RunState.progress.learned.get(m.id, []).has(skill_id):
 				learned += 1
-	# 数えるのは、この地だけで閃く剣・拳・銃の技（術の派生技はどの地でも閃くので数に入れない）
-	return "閃いた剣・拳・銃の技 %d / %d" % [learned, targets.size()]
+	# 数えるのは、この地だけで閃く武器の技（術の派生技はどの地でも閃くので数に入れない）
+	return "閃いた武器の技 %d / %d" % [learned, targets.size()]
 
 
 func _record(g) -> String:

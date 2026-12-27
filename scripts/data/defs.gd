@@ -20,7 +20,7 @@ class SkillDef:
 	var heal: int
 	## 回復する相手の最大HPに対する割合（足し算で加える）。強くなっても回復が追いつくように
 	var heal_ratio: float
-	## 守りの技（target が "self"）の効き目。kind: guard / parry / stance / smoke、
+	## 守りの技（target が "self"）の効き目。kind: guard / parry / stance / smoke / ward / cover（仲間を狙う攻撃を代わりに受ける）/ veil（よけて、次のターンの技が ambush 倍）、
 	## mult（受けるダメージの倍率）、ki（たまる気力）、counter（斬り返しの技のID）、endure（HP1で踏みとどまる）、miss（敵の攻撃が外れる率）
 	var defend: Dictionary = {}
 	## ボタンに出す短い説明（守りの技）
@@ -33,6 +33,8 @@ class SkillDef:
 	var inflict: Dictionary = {}
 	## 味方全員にかける補助（target が "party"）{"agility": 足す素早さ, "sight": 霧でも外さず弱点を突く, "turns": 数}
 	var buff: Dictionary = {}
+	## 当たれば、予告した大技を止める（影縫い）。素早さに関係なく最初に動き、物陰に隠れた敵にも届く
+	var pin: bool = false
 	## 味方全員の状態（毒・凍え）を消す（target が "party" の回復の術）
 	var cleanse: bool = false
 
@@ -56,6 +58,7 @@ class SkillDef:
 		s.inflict = d.get("inflict", {})
 		s.buff = d.get("buff", {})
 		s.cleanse = bool(d.get("cleanse", false))
+		s.pin = bool(d.get("pin", false))
 		return s
 
 

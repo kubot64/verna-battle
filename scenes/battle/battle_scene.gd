@@ -36,6 +36,8 @@ const DELAYS := {
 	"miss": 0.4,
 	"parry": 0.4,
 	"smoke_end": 0.0,
+	"cover": 0.35,
+	"pin_resist": 0.8,
 	"blocked": 0.35,
 	"telegraph": 1.4,
 	"enrage": 1.2,
@@ -80,6 +82,7 @@ const HITSTOP_MAX := 0.13
 const HIT_STYLES := {
 	"slash": {"sound": "slash", "stop": 0.8, "shake": 0.8, "knock": 0.7, "color": "#bfe6ff"},
 	"strike": {"sound": "punch", "stop": 1.3, "shake": 1.1, "knock": 1.6, "color": "#ffc060"},
+	"thrust": {"sound": "slash", "stop": 0.9, "shake": 0.85, "knock": 1.1, "color": "#dfe8ff"},
 	"shot": {"sound": "hit", "stop": 0.55, "shake": 0.7, "knock": 0.6, "color": "#ffe866"},
 	"bite": {"sound": "bite", "stop": 0.9, "shake": 0.9, "knock": 0.8, "color": "#ff6060"},
 	"blunt": {"sound": "thud", "stop": 1.25, "shake": 1.4, "knock": 1.2, "color": "#d8b080"},
@@ -103,6 +106,7 @@ const FX_TIER_BASE := [0.08, 0.3, 0.5, 0.72]
 ## 武器の系統 → 当たり方の型（技が型を決めていないとき、たとえば「攻撃」）
 const FAMILY_STYLE := {
 	"sword": "slash", "martial": "strike", "gun": "shot", "beast": "bite", "blunt": "blunt",
+	"spear": "thrust", "dagger": "slash",
 }
 ## 敵の狙い方の説明（戦闘の始めに記録へ出す）
 const TARGET_RULE_TEXT := {
@@ -560,6 +564,7 @@ func _play_hit(view, amount: int, intensity: float, linked: bool, big: bool, car
 		var spell: bool = hit.get("element", "") != ""
 		var main := _spawn_fx(here, hit["style"], fx_color, fx_strength * (0.7 if spell else 1.0), int(hit["count"]), 0.26 + 0.06 * tier + 0.12 * intensity, maxi(tier - 1, 0) if spell else tier)
 		main.ground = ground
+		main.from_dir = source
 		main.mirror = multi and hit_no % 2 == 0
 		# 技ごとの見た目の種類（蹴りの軌跡・波・光など）を重ねる
 		var motif: String = str(hit.get("motif", ""))
@@ -1157,6 +1162,31 @@ func _pop_text(view, text: String, color: Color) -> void:
 	tween.tween_callback(label.queue_free)
 
 
+## かばう人が仲間の前へ滑りこみ、少しして元の場所へ戻る（並びの中の位置は変えず、見た目だけずらす）
+func _slide_to(view, ally) -> void:
+	view.z_index = 1
+	var tween := create_tween()
+	tween.tween_property(view, "slide", (ally.global_position - view.global_position) + Vector2(0, -16.0), 0.12).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tween.tween_interval(0.75)
+	tween.tween_property(view, "slide", Vector2.ZERO, 0.2).set_trans(Tween.TRANS_QUAD)
+	tween.tween_callback(func(): view.z_index = 0)
+
+
+## 影縫いで大技が止まった: 影が足もとをとらえ、敵が固まる
+func _play_pinned(view) -> void:
+	var m := MotifFx.new()
+	m.setup(_spot(view), "shadow", Color(0.69, 0.53, 1.0), 0.6, 2)
+	m.ground = view.ground_offset()
+	add_child(m)
+	var mt := create_tween()
+	mt.tween_property(m, "progress", 1.0, 0.8).from(0.0)
+	mt.tween_callback(m.queue_free)
+	view.glow_color = Color(0.55, 0.4, 1.0)
+	create_tween().tween_property(view, "glow", 0.0, 0.9).from(1.2)
+	_show_banner("大技を止めた！", Color(0.8, 0.68, 1.0))
+	Sfx.play("chime", 0.7, -2.0)
+
+
 ## 守りを構えている味方の頭の上の印（ターンの終わりまで）
 func _mark_guard(uid: String, text: String) -> void:
 	if not _views.has(uid):
@@ -1449,7 +1479,10 @@ func _add_skill_button(member, skill_id: String, last_choice: String) -> void:
 		# 攻撃は気力を使わず、ためる
 		sub = "威力%d　気力+%d" % [skill.power, int(GameData.data.rules.get("ki_gain_on_attack", 1))]
 	else:
-		sub = "%s威力%d　気力%d　%s" % [_element_prefix(skill), skill.power, skill.cost, CHAIN_SHORT.get(skill.chain, "")]
+		sub = "%s威力%s　気力%d　%s" % [_element_prefix(skill), str(skill.power) + ("×%d" % skill.hits if skill.hits > 1 else ""), skill.cost, CHAIN_SHORT.get(skill.chain, "")]
+		if skill.pin:
+			# 影縫い: 威力より、大技を止めることが大事なので、それを出す
+			sub = "大技を止める　気力%d　%s" % [skill.cost, CHAIN_SHORT.get(skill.chain, "")]
 	var storm := _completes_storm(skill)
 	if storm:
 		sub = "火の嵐になる　気力%d" % skill.cost
@@ -1850,6 +1883,24 @@ func _arrange_chains(events: Array) -> Array:
 						ev["chain_link"] = links
 						last_hit = idx
 						last_hit_link = links
+	# 影縫いの知らせは、共鳴の途中に割りこませず、共鳴が片づいてから出す（その共鳴で倒れたら出さない）
+	for idx in range(result.size() - 1, -1, -1):
+		var ev: Dictionary = result[idx]
+		if not (ev.get("pinned", false) or ev["type"] == "pin_resist"):
+			continue
+		var down := false
+		for j in range(idx + 1, result.size()):
+			if result[j]["type"] == "chain_start":
+				break
+			down = down or (result[j]["type"] == "down" and result[j]["target"] == ev["actor"])
+			if result[j].get("chain_end", false):
+				down = down or (j + 1 < result.size() and result[j + 1]["type"] == "down" and result[j + 1]["target"] == ev["actor"])
+				if down:
+					ev = ev.duplicate()
+					ev["pinned"] = false
+				result.insert(j + 1, ev)
+				result.remove_at(idx)
+				break
 	return result
 
 
@@ -2020,7 +2071,13 @@ func _show_event(ev: Dictionary) -> void:
 			_log_line("　煙で狙いがそれて、%s への攻撃は外れた" % ev["target_name"])
 		"parry":
 			var pview = _views[ev["target"]]
-			if ev.get("kind", "parry") == "stance":
+			if ev.get("kind", "parry") == "veil":
+				# 影潜み: 影に沈んでよける
+				_pop_text(pview, "影に沈んだ", Color(0.75, 0.6, 1.0))
+				create_tween().tween_property(pview, "self_modulate:a", 1.0, 0.35).from(0.15)
+				Sfx.play("swing", 1.5, -6.0)
+				_log_line("[color=#%s]　%s は影に沈んで攻撃をよけた[/color]" % [GUARD_COLOR.to_html(false), ev["target_name"]])
+			elif ev.get("kind", "parry") == "stance":
 				# 構え: よけて打ち返す
 				_pop_text(pview, "見切った！", Color(1.0, 0.8, 0.5))
 				create_tween().tween_property(pview, "knock", 0.0, 0.3).from(-14.0)
@@ -2032,6 +2089,19 @@ func _show_event(ev: Dictionary) -> void:
 				_spawn_fx(_spot(pview), "slash", Color(0.85, 0.95, 1.0), 0.6, 2, 0.3)
 				Sfx.play("chime", 1.3, -4.0)
 				_log_line("[color=#%s]　%s は攻撃を受け流した（無傷）[/color]" % [GUARD_COLOR.to_html(false), ev["target_name"]])
+		"cover":
+			# かばう: 狙われた仲間の前へ飛び出す（このあとのダメージは、かばった人に来る）
+			var cview = _views[ev["actor"]]
+			var saved = _views[ev["target"]]
+			saved.targeted = false
+			cview.targeted = true
+			_slide_to(cview, saved)
+			_pop_text(cview, "かばった！", GUARD_COLOR)
+			Sfx.play("swing", 0.8, -2.0)
+			_log_line("[color=#%s]　%s が %s をかばった[/color]" % [GUARD_COLOR.to_html(false), ev["actor_name"], ev["target_name"]])
+		"pin_resist":
+			_pop_text(_views[ev["actor"]], "警戒している", WARN_COLOR)
+			_log_line("　%s" % ev["text"])
 		"blocked":
 			# 木箱に阻まれた: 隠れた敵の上に印を出し、攻撃は木箱へ
 			var bview = _views[ev["target"]]
@@ -2135,6 +2205,8 @@ func _show_event(ev: Dictionary) -> void:
 		"telegraph_fail":
 			_clear_warn(ev["actor"])
 			_clear_warn(str(ev.get("target", "")))
+			if ev.get("pinned", false):
+				_play_pinned(_views[ev["actor"]])
 			_log_line("[color=#%s]　%s[/color]" % [GUARD_COLOR.to_html(false), ev["text"]])
 		"enrage":
 			var eview = _views[ev["actor"]]
