@@ -42,7 +42,7 @@ var roam: Array[float] = []
 var boss_near := 3.4
 ## マスごとの床の高さと、坂や階段: {"rect": Rect2, "axis": "x"か"z", "from", "to"（小さい座標の側と大きい座標の側の高さ）}
 var level := PackedFloat32Array()
-## 見た目: ambient（暗がりの色）、back（背景）、fog と fog_power（霧）、sea（まわりが海か）、beam（回る光の出どころ）、song（曲）、pond（底まで透ける水に沈んだ町か）、lurker（水の下を泳ぐ影の道すじ）
+## 見た目: ambient（暗がりの色）、back（背景）、fog と fog_power（霧）、sea（まわりが海か）、beam（回る光の出どころ）、song（曲）、pond（底まで透ける水に沈んだ町か）、lurker（水の下を泳ぐ影の道すじ）、dry（水面を作らない）、motes（空中を舞う粉）、spin（塔に付いて回る物のまんなか）、stir（戦闘の仕掛けの気配: "rockfall"、"blizzard"、"crystal"）
 var look: Dictionary = {"ambient": Vector3(0.10, 0.145, 0.205), "back": Color.BLACK, "fog": Vector3.ZERO, "fog_power": 0.0, "sea": false, "song": "cellar"}
 ## 画面の下に何もない所を広く見せないための、いちばん手前の角（なければ null）
 var corner = null
@@ -119,6 +119,23 @@ func _strip(x0: int, z0: int, x1: int, z1: int, y: float) -> void:
 	for z in range(z0, z1 + 1):
 		for x in range(x0, x1 + 1):
 			if at(x, z) == VOID:
+				_cell(x, z, y)
+
+
+## 橋
+func _span(x0: int, z0: int, x1: int, z1: int, y: float) -> void:
+	for z in range(z0, z1 + 1):
+		for x in range(x0, x1 + 1):
+			_cell(x, z, y, BRIDGE)
+
+
+## 縁のでこぼこした丸い床
+func _blob(c: Vector2, r: Vector2, y: float) -> void:
+	for z in range(int(c.y - r.y) - 1, int(c.y + r.y) + 2):
+		for x in range(int(c.x - r.x) - 1, int(c.x + r.x) + 2):
+			var d := Vector2((x - c.x) / r.x, (z - c.y) / r.y)
+			var a := d.angle()
+			if d.length() <= 1.0 + 0.07 * sin(a * 3.0 + c.x) + 0.05 * sin(a * 5.0 + c.y) and at(x, z) == VOID:
 				_cell(x, z, y)
 
 

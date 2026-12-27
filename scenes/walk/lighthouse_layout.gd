@@ -90,15 +90,6 @@ func view(p: Vector2) -> Variant:
 	return Vector2(1.25, 0.31).lerp(Vector2(1.62, 0.15), 1.0 - smoothstep(2.0, 11.0, d))
 
 
-func _blob(c: Vector2, r: Vector2, y: float) -> void:
-	for z in range(int(c.y - r.y) - 1, int(c.y + r.y) + 2):
-		for x in range(int(c.x - r.x) - 1, int(c.x + r.x) + 2):
-			var d := Vector2((x - c.x) / r.x, (z - c.y) / r.y)
-			var a := d.angle()
-			if d.length() <= 1.0 + 0.07 * sin(a * 3.0 + c.x) + 0.05 * sin(a * 5.0 + c.y) and at(x, z) == VOID:
-				_cell(x, z, y)
-
-
 ## 石畳なら 0、草と土なら 1
 func turf(x: int, z: int) -> float:
 	return 1.0 if x > 33 or z > 22 else 0.0

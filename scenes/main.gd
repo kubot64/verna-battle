@@ -65,7 +65,7 @@ func _show_credits() -> void:
 ## 酒場。閉じたら行き先を選ぶ画面に戻る
 func _show_tavern() -> void:
 	_clear()
-	WalkReady.idle = true
+	WalkReady.begin(_town)
 	var tavern := Tavern.new()
 	tavern.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(tavern)
@@ -98,7 +98,7 @@ func _clear() -> void:
 ## 島の地図。港町ヴェルナを選んで入ると、行き先を選ぶ画面
 func _show_map() -> void:
 	_clear()
-	WalkReady.idle = true
+	WalkReady.begin(RunState.map_place)
 	var world := WorldMap.new()
 	world.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(world)
@@ -126,7 +126,7 @@ func _start_trial(kind: String) -> void:
 
 func _show_select() -> void:
 	_clear()
-	WalkReady.idle = true
+	WalkReady.begin(_town)
 	var select := DungeonSelect.new()
 	select.town = _town
 	select.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)

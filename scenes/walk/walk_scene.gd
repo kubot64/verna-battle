@@ -71,6 +71,17 @@ var _lurk_path := 0
 var _lurk_at := 0.0
 var _lurk_way := 1.0
 
+## 空中を舞う粉（坑道の土ぼこり、峠の雪、採掘場のきらめき）
+var _motes: MeshInstance3D
+var _drift := Vector3.ZERO
+## 塔に付いて回る物（巻き上げ塔の車輪）
+var _spin: Node3D
+var _clock := 0.0
+## 戦闘の仕掛けの気配（落盤・吹雪）。次に起こるまでの秒と、いまの強さ
+var _stir_wait := 5.0
+var _gust := 0.0
+var _shake := 0.0
+
 var _pressing := false
 var _press_time := 0.0
 var _press_at := Vector2.ZERO
@@ -105,6 +116,7 @@ func _ready() -> void:
 	_build_foes()
 	_build_gate()
 	_build_lurker()
+	_build_motes()
 	_build_ui()
 	resized.connect(_fit)
 	_fit()
@@ -451,8 +463,109 @@ func _step_lurker(dt: float) -> void:
 			_lurker[k].rotation.y = atan2(q.x - p.x, q.y - p.y)
 
 
+## 空中の粉。仲間のまわりだけに置き、シェーダーの中で回す（motes.gdshader）
+func _build_motes() -> void:
+	_spin = _tower.get_node_or_null("Spin") if _tower != null else null
+	if not _layout.look.has("motes"):
+		return
+	var d: Dictionary = _layout.look["motes"]
+	_mats["motes"] = WalkReady.motes_mat(_run.dungeon.id)
+	_motes = MeshInstance3D.new()
+	_motes.mesh = WalkReady.motes_mesh(_run.dungeon.id)
+	_motes.material_override = _mats["motes"]
+	_motes.extra_cull_margin = 500.0
+	_view.add_child(_motes)
+	_drift = d["flow"] * 20.0
+
+
+## 坑道のきしみと落石、峠の吹雪。見せるだけで、歩くじゃまはしない
+func _step_stir(dt: float) -> void:
+	_clock += dt
+	if _spin != null:
+		# 車輪は、きしみながらゆっくり行きつ戻りつする
+		var c: Vector3 = _layout.look["spin"]
+		var a := sin(_clock * 0.21) * 1.4 + sin(_clock * 0.9) * 0.05
+		var turn := Basis(Vector3(sin(PI / 4), 0, cos(PI / 4)), a)
+		_spin.transform = Transform3D(turn, c - turn * c)
+	_shake = maxf(_shake - dt * 1.6, 0.0)
+	_gust = maxf(_gust - dt * 0.35, 0.0)
+	if _layout.look.has("stir") and dt > 0.0:
+		_stir_wait -= dt
+		if _stir_wait <= 0.0:
+			_stir_wait = randf_range(9.0, 14.0)
+			_stir()
+	if _motes == null:
+		return
+	var d: Dictionary = _layout.look["motes"]
+	var blow := smoothstep(0.0, 1.0, minf(_gust, 1.0))
+	_drift += (d["flow"] as Vector3).lerp(d.get("gust", d["flow"]), blow) * dt
+	_mats["motes"].set_shader_parameter("center", _up(_pos, 2.0) + _u * 5.0)
+	_mats["motes"].set_shader_parameter("drift", _drift)
+	_mats["motes"].set_shader_parameter("amount", lerpf(d["amount"], 1.0, blow))
+	_mats["motes"].set_shader_parameter("streak", (d.get("streak", Vector2.ZERO) as Vector2) * (0.25 + blow))
+
+
+func _stir() -> void:
+	match _layout.look["stir"]:
+		"rockfall":
+			# 天井がきしみ、道から外れた所へ小石が落ちる
+			_shake = 1.0
+			Sfx.play("heavy", 0.42, -13.0)
+			var at := _pos + Vector2.from_angle(randf() * TAU) * randf_range(3.0, 5.5)
+			for k in 7:
+				var g := Geo.new()
+				var s := randf_range(0.07, 0.2)
+				g.box(Geo.at(0, 0, 0, randf() * 3.0, randf() * 3.0), Vector3(s, s * 0.8, s), Color(0.34, 0.28, 0.235, 0))
+				var mi := MeshInstance3D.new()
+				mi.mesh = g.mesh()
+				mi.material_override = _mats["body"]
+				var p := at + Vector2(randf_range(-0.9, 0.9), randf_range(-0.9, 0.9))
+				var y: float = _layout.ground(p) if _layout.walkable(roundi(p.x), roundi(p.y)) else -9.0
+				mi.position = Vector3(p.x, y + 11.0, p.y)
+				_view.add_child(mi)
+				var t := create_tween()
+				t.tween_interval(0.25 + k * 0.07)
+				t.tween_property(mi, "position:y", y + s * 0.4, 0.75).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+				t.tween_property(mi, "position:y", y + 0.25, 0.1).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+				t.tween_property(mi, "position:y", y + s * 0.4, 0.1).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+				t.tween_interval(1.2)
+				t.tween_property(mi, "scale", Vector3.ONE * 0.01, 0.4)
+				t.tween_callback(mi.queue_free)
+		"blizzard":
+			_gust = 2.4
+
+
+## 地面を割って出てくるときに飛び散るかけら
+func _burst(at: Vector2) -> void:
+	Sfx.play("heavy", 0.5, -2.0)
+	_shake = 1.6
+	var y: float = _layout.ground(at)
+	for k in 22:
+		var g := Geo.new()
+		var s := randf_range(0.12, 0.42)
+		g.box(Geo.at(0, 0, 0, randf() * 3.0, randf() * 3.0), Vector3(s, s * 0.8, s), (_layout.look.get("rubble", Color(0.34, 0.27, 0.215, 0)) as Color).darkened(randf() * 0.3))
+		var mi := MeshInstance3D.new()
+		mi.mesh = g.mesh()
+		mi.material_override = _mats["body"]
+		var dir := Vector2.from_angle(TAU * k / 22.0 + randf())
+		mi.position = Vector3(at.x + dir.x, y, at.y + dir.y)
+		_view.add_child(mi)
+		var far := dir * randf_range(1.6, 3.4)
+		var up := randf_range(1.0, 2.8)
+		var time := 0.35 + up * 0.13
+		var t := create_tween()
+		t.tween_method(func(q: float): mi.position = Vector3(at.x + dir.x + far.x * q, y + 4.0 * up * q * (1.0 - q) + 0.05, at.y + dir.y + far.y * q), 0.0, 1.0, time * 2.0)
+		t.parallel().tween_property(mi, "rotation", Vector3(randf() * 9.0, randf() * 5.0, 0), time * 2.0)
+		t.tween_interval(0.8 + randf())
+		t.tween_property(mi, "scale", Vector3.ONE * 0.01, 0.35)
+		t.tween_callback(mi.queue_free)
+
+
 ## 水から大きなものが上がるしぶきの輪
 func splash(at: Vector2) -> void:
+	if not _layout.look.has("pond"):
+		_burst(at)
+		return
 	Sfx.play("heavy", 0.55, -4.0)
 	for k in 3:
 		var g := Geo.new()
@@ -678,7 +791,7 @@ func _ground(p: Vector2) -> Vector2:
 			y = _layout.ground(g)
 	var on := Vector2(q.x, q.z)
 	# 塔の扉のある側を押したら、扉へ向かう
-	if _tower != null and _away <= 0.0 and _layout.zone(_pos) == 0:
+	if _tower != null and not _layout.door.is_empty() and _away <= 0.0 and _layout.zone(_pos) == 0:
 		var t: Vector2 = _layout.tower["at"]
 		var foot := Vector3(t.x, _layout.ground(_layout.door["in"]), t.y)
 		if absf((at - foot).dot(_r)) < _layout.tower["r"] and (at - foot).dot(_u) > -2.4 and _pos.distance_to(_layout.door["in"]) < 11.0:
@@ -1009,12 +1122,13 @@ func _step_view(dt: float) -> void:
 	_focus = _focus.lerp(_focus_goal(), 1.0 - exp(-dt * 7.0))
 	_step_tower()
 	_step_lurker(dt)
+	_step_stir(dt)
 	var h := _shown()
 	_cam.size = h
 	# 粒の大きさの単位で動かし、残りは画面に出すときにずらす（歩いても粒がちらつかない）
 	var px := h / _view.size.y
-	var a := _focus.dot(_r)
-	var b := _focus.dot(_u)
+	var a := _focus.dot(_r) + sin(_clock * 47.0) * _shake * 0.05
+	var b := _focus.dot(_u) + sin(_clock * 39.0) * _shake * 0.05
 	var sa := roundf(a / px) * px
 	var sb := roundf(b / px) * px
 	_cam.position = _r * sa + _u * sb + _f * (_focus.dot(_f) - 60.0)
@@ -1022,8 +1136,9 @@ func _step_view(dt: float) -> void:
 	var hand := _lantern.global_position if _lantern.is_inside_tree() else _up(_pos, 1.0)
 	hand.y = _up(_pos, 1.05).y
 	_hand = _hand.lerp(hand, 1.0 - exp(-dt * 16.0)) if dt > 0.0 else hand
-	for k in ["solid", "floor", "water", "body"] + ([] if _tower == null else ["tower"]):
-		_mats[k].set_shader_parameter("hand", _hand)
+	for k in ["solid", "floor", "water", "body", "tower", "motes"]:
+		if _mats.has(k):
+			_mats[k].set_shader_parameter("hand", _hand)
 	if _beam != null:
 		_beam_a = wrapf(_beam_a + dt * TAU / 17.0, 0.0, TAU)
 		_beam.rotation.y = -_beam_a
@@ -1073,9 +1188,13 @@ func _step_tower() -> void:
 	_tower.transform = Transform3D(Basis.from_scale(Vector3.ONE * s), Vector3(p.x - at.x * s, 0, p.y - at.y * s))
 	_mats["tower"].set_shader_parameter("away", _away)
 	var near := _away <= 0.0
+	if _mats.has("far_glow"):
+		_mats["far_glow"].set_shader_parameter("sink", smoothstep(0.0, 0.05, _away))
+	# 塔の上へ登れる所だけ: 塔が遠いあいだは、上の床と扉を見せない
+	if _layout.door.is_empty():
+		return
 	_tower.get_parent().get_node("TowerFloor").visible = near
 	_gate.visible = near
-	_mats["far_glow"].set_shader_parameter("sink", smoothstep(0.0, 0.05, _away))
 	for g in _foot_glows:
 		g.visible = near
 	for g in _groups:
@@ -1097,5 +1216,6 @@ func _lamps() -> void:
 	p.append(Vector4(_hand.x, _hand.y, _hand.z, 0))
 	q.append(Vector4(1.0, 0.6, 0.27, 0) * 0.5)
 	for k in ["floor", "water"]:
-		_mats[k].set_shader_parameter("lamp_pos", p)
-		_mats[k].set_shader_parameter("lamp_col", q)
+		if _mats.has(k):
+			_mats[k].set_shader_parameter("lamp_pos", p)
+			_mats[k].set_shader_parameter("lamp_col", q)

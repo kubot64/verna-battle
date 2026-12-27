@@ -60,6 +60,17 @@ const SONGS := {
 		{"wave": "sine", "vol": 0.11, "attack": 0.04, "notes":
 			"D2 - - - - - A1 - F2 - - - - - C2 - G2 - - - - - D2 - A1 - - - - - E2 - D2 - - - - - A1 - F2 - - - - - C2 - Bb1 - - - - - F2 - A1 - - - - - E2 -"},
 	]},
+	# 崩れかけの坑道を歩く: 重い車輪がきしむような低い拍に、鎚を打つような短い音がこだまする
+	"mine": {"bpm": 96, "tracks": [
+		{"wave": "sine", "vol": 0.12, "attack": 0.02, "notes":
+			"C2 - . C2 . . G1 - C2 - . C2 . . Eb2 - Ab1 - . Ab1 . . Eb2 - Ab1 - . Ab1 . . G1 - F1 - . F1 . . C2 - F1 - . F1 . . Ab1 - G1 - . G1 . . D2 - G1 - . G1 . . B1 -"},
+		{"wave": "triangle", "vol": 0.036, "attack": 0.5, "notes":
+			"C3+Eb3+G3 - - - - - - - - - - - - - - - C3+Eb3+Ab3 - - - - - - - - - - - - - - - C3+F3+Ab3 - - - - - - - - - - - - - - - B2+D3+G3 - - - - - - - B2+F3+G3 - - - - - - -"},
+		{"wave": "triangle", "vol": 0.05, "attack": 0.004, "notes":
+			". . G5 . . . . G5 . . . . Eb5 . . . . . Ab5 . . . . Ab5 . . . . C5 . . . . . F5 . . . . F5 . . . . Ab5 . . . . . D5 . . . . D5 . . . . G5 . . ."},
+		{"wave": "triangle", "vol": 0.058, "attack": 0.07, "notes":
+			"G4 - - - F4 - Eb4 - C4 - - - - - - - . . Eb4 - F4 - G4 - Ab4 - - - G4 - - - F4 - - - Ab4 - G4 - F4 - - - C4 - - - D4 - - - Eb4 - D4 - B3 - - - - - - -"},
+	]},
 	# 通常戦闘: 速い8分の低音と太鼓で走る。短調で、主旋律は角ばった音色
 	"battle": {"bpm": 140, "tracks": [
 		{"drums": true, "vol": 0.16, "notes":

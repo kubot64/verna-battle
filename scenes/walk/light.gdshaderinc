@@ -10,6 +10,8 @@ uniform float height_scale = 4.0;
 // 霧。低い所ほど濃く、手元のランタンのまわりは晴れる
 uniform vec3 fog_col = vec3(0.0);
 uniform float fog_power = 0.0;
+// 底の見えない谷: 足もとからこれだけ下で、霧や暗がりにすっかり沈む（0 なら使わない）
+uniform float abyss = 0.0;
 // 灯台の回る光: xyz は出どころ、w は強さ。向きは水平の向き
 uniform vec4 beam_from = vec4(0.0);
 uniform vec2 beam_dir = vec2(1.0, 0.0);
@@ -90,6 +92,7 @@ vec3 veil(vec3 c, vec3 p, float k) {
 	// 塔の上から見下ろす下の景色は、霧の海に沈む
 	a = max(a, smoothstep(3.0, 22.0, hand.y - 1.05 - p.y) * (0.72 + 0.4 * fog_noise(p.xz * 0.6)) * min(fog_power, 1.0));
 	a = min(a, 0.97);
+	if (abyss > 0.0) { a = max(a, smoothstep(1.5, abyss, hand.y - 1.05 - p.y)); }
 	// 水の中には霧をかけない
 	if (pond > 0.5 && p.y < pond_y - 0.01) { return c; }
 	vec3 lm = texture(light_map, (p.xz + 0.5) / map_size).rgb;

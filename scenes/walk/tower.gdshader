@@ -7,6 +7,8 @@ uniform sampler2D grain : filter_linear_mipmap, repeat_enable;
 uniform float away = 0.0;
 uniform vec3 look = vec3(0.0, -1.0, 0.0);
 uniform float sea_y = 0.0;
+// 遠いとき、根もとが粒になって消える高さの範囲
+uniform vec2 melt = vec2(1.0, 13.0);
 varying vec3 w;
 varying vec3 wn;
 varying vec3 baked;
@@ -42,6 +44,6 @@ void fragment() {
 	// 遠い塔の根もとは、霧の中へ粒になって溶けこむ
 	vec2 px = floor(FRAGCOORD.xy);
 	float dot4 = fract(52.9829189 * fract(dot(px, vec2(0.06711056, 0.00583715))));
-	if (away > 0.0 && smoothstep(1.0, 13.0, w.y + (drift - 0.5) * 5.0) + (1.0 - min(away * 6.0, 1.0)) < dot4) { discard; }
+	if (away > 0.0 && smoothstep(melt.x, melt.y, w.y + (drift - 0.5) * 5.0) + (1.0 - min(away * 6.0, 1.0)) < dot4) { discard; }
 	ALBEDO = to_screen(mix(c, fog_col * mix(1.0, 0.9, away), clamp(f, 0.0, 0.96) * (1.0 - COLOR.a * 0.75)));
 }

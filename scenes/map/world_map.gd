@@ -864,6 +864,7 @@ func _arrive() -> void:
 	_walk_to = ""
 	_walk_pts = PackedVector2Array()
 	RunState.map_place = _piece_place
+	WalkReady.begin(_piece_place)
 	RunState.save_game()
 	_update_enter()
 	_redraw()
