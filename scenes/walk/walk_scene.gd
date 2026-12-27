@@ -24,14 +24,15 @@ const Geo = preload("res://scenes/walk/geo.gd")
 const DIR := "res://assets/walk/"
 
 const ELEV := 0.74
-## 画面の横に入る広さ（マス）と、縦の下限
+## 画面の横に入る広さ（マス）。縦の下限は間取りの view_min
 const VIEW_W := 11.0
-const VIEW_H_MIN := 14.0
 const SPEED := 5.3
 const LAMPS := 10
 const BODIES := 14
 ## 指を離したら止まる長押しの長さ（秒）。これより短ければ、押した所まで歩く
 const HOLD := 0.28
+## ボスにこれだけ近づくと、触れなくても戦闘になる（あいだに壁や物がないとき）
+const BOSS_NEAR := 3.4
 
 ## 一度作った道の網と読みこんだ立体を取っておく（戦闘から戻るのを速くする）
 static var _kept: Dictionary = {}
@@ -54,6 +55,8 @@ var _u := Vector3.ZERO
 var _view_h := 24.0
 var _focus := Vector3.ZERO
 var _zoom := 1.0
+## 場所ごとの、画面に入る広さの倍率（_layout.view）
+var _wide := 1.0
 
 var _party: Array = []
 var _pos := Vector2.ZERO
@@ -67,6 +70,13 @@ var _gate_open := false
 var _beam: Node3D
 var _beam_a := 0.6
 var _gate_said := 0.0
+## 遠くからも見せる塔と、その遠さ（0 なら本当の場所）
+var _tower: Node3D
+var _away := 0.0
+## 塔の根もとの灯り。塔が本当の場所にあるときだけ見せる
+var _foot_glows: Array = []
+## ボスと向き合って戦闘に入るまでの残り（0 なら何もない）
+var _facing_boss := 0.0
 
 var _pressing := false
 var _press_time := 0.0
@@ -107,6 +117,7 @@ func _ready() -> void:
 	_build_ui()
 	resized.connect(_fit)
 	_fit()
+	_wide = _wide_goal()
 	_focus = _focus_goal()
 	_lamps()
 	_step_view(0.0)
@@ -142,11 +153,11 @@ func _build_view() -> void:
 	_cam = Camera3D.new()
 	_cam.projection = Camera3D.PROJECTION_ORTHOGONAL
 	_cam.near = 1.0
-	_cam.far = 80.0
+	_cam.far = 80.0 if _layout.tower.is_empty() else 220.0
 	_cam.basis = Basis(_r, _u, -_f)
 	_view.add_child(_cam)
 	_cam.make_current()
-	for k in ["solid", "floor", "water", "body"]:
+	for k in ["solid", "floor", "water", "body"] + ([] if _layout.tower.is_empty() else ["tower"]):
 		var m := ShaderMaterial.new()
 		m.shader = load("res://scenes/walk/%s.gdshader" % k)
 		m.set_shader_parameter("light_map", load(DIR + _run.dungeon.id + "/light.res"))
@@ -160,6 +171,7 @@ func _build_view() -> void:
 		m.set_shader_parameter("ambient_col", _layout.look["ambient"])
 		m.set_shader_parameter("fog_col", _layout.look["fog"])
 		m.set_shader_parameter("fog_power", _layout.look["fog_power"])
+		m.set_shader_parameter("sea_y", _layout.water_y)
 		m.set_shader_parameter("sea", 1.0 if _layout.look["sea"] else 0.0)
 		_mats[k] = m
 	var house: Node3D = _kept[_run.dungeon.id]["place"].instantiate()
@@ -167,11 +179,19 @@ func _build_view() -> void:
 		m.material_override = _mats["solid"]
 	for m in house.get_node("Floor").get_children():
 		m.material_override = _mats["floor"]
+	if house.has_node("Tower"):
+		_tower = house.get_node("Tower")
+		for m in _tower.get_children():
+			m.material_override = _mats["tower"]
+			# 動かして見せるので、画面の外の判定は広めにとる
+			m.extra_cull_margin = 200.0
+		for m in house.get_node("TowerFloor").get_children():
+			m.material_override = _mats["floor"]
 	_view.add_child(house)
 	var water := Geo.new()
 	var y: float = _layout.water_y
 	if _layout.look["sea"]:
-		water.quad(Vector3(-40, y, _layout.H + 40), Vector3(_layout.W + 40, y, _layout.H + 40), Vector3(_layout.W + 40, y, -40), Vector3(-40, y, -40), Color.WHITE)
+		water.quad(Vector3(-90, y, _layout.H + 90), Vector3(_layout.W + 90, y, _layout.H + 90), Vector3(_layout.W + 90, y, -90), Vector3(-90, y, -90), Color.WHITE)
 	else:
 		for z in _layout.H:
 			for x in _layout.W:
@@ -186,8 +206,19 @@ func _build_view() -> void:
 		if l.has("hidden") and not l.has("glow"):
 			continue
 		var g := _glow(l.get("glow", 3.4 if not l.has("table") else 1.6))
-		g.position = Vector3(l["x"], l["y"] - 0.02, l["z"])
-		_view.add_child(g)
+		g.position = l.get("at", Vector3(l["x"], l["y"] - 0.02, l["z"]))
+		if l.has("tower"):
+			# 塔と同じように、遠いあいだは陸のうしろに隠れる
+			if not _mats.has("far_glow"):
+				_mats["far_glow"] = _mats["glow"].duplicate()
+				_mats["far_glow"].set_shader_parameter("look", _f)
+				_mats["far_glow"].set_shader_parameter("sea_y", _layout.water_y)
+			g.material_override = _mats["far_glow"]
+			_tower.add_child(g)
+		else:
+			_view.add_child(g)
+		if l.has("foot"):
+			_foot_glows.append(g)
 	_build_beam()
 	_ring = MeshInstance3D.new()
 	var rg := Geo.new()
@@ -218,7 +249,7 @@ func _build_beam() -> void:
 		return
 	_beam = Node3D.new()
 	_beam.position = _layout.look["beam"]
-	_view.add_child(_beam)
+	(_tower if _tower != null else _view).add_child(_beam)
 	var m := ShaderMaterial.new()
 	m.shader = load("res://scenes/walk/beam.gdshader")
 	var st := SurfaceTool.new()
@@ -227,10 +258,10 @@ func _build_beam() -> void:
 		for up in 2:
 			var side := Vector3(0, 0, 1) if up == 0 else Vector3(0, 1, 0)
 			var p := []
-			for q in [[0.0, 0.9], [1.0, 0.9], [1.0, 30.0], [0.0, 30.0]]:
-				var wide: float = 0.35 + q[1] * 0.105
+			for q in [[0.0, 1.2], [1.0, 1.2], [1.0, 60.0], [0.0, 60.0]]:
+				var wide: float = 0.6 + q[1] * 0.10
 				# 遠くほど少し下がる
-				p.append([Vector3(way * q[1], -q[1] * 0.10, 0) + side * wide * (q[0] * 2.0 - 1.0), Vector2(q[0], q[1] / 30.0)])
+				p.append([Vector3(way * q[1], -q[1] * 0.10, 0) + side * wide * (q[0] * 2.0 - 1.0), Vector2(q[0], q[1] / 60.0)])
 			for i in [0, 1, 2, 0, 2, 3]:
 				st.set_uv(p[i][1])
 				st.add_vertex(p[i][0])
@@ -255,8 +286,10 @@ func _glow(size: float) -> MeshInstance3D:
 
 func _build_party() -> void:
 	_pos = _run.walk_pos if _run.walk_pos != null else _layout.start
-	if not free_at(_pos):
-		_pos = _near_free(_pos)
+	if not _can_stand(_pos):
+		_pos = _layout.start
+		if _run.guards_left() <= 0:
+			_pos = _layout.gate + Vector2(0, 1.6) if _layout.door.is_empty() else _layout.door["up"]
 	for i in RunState.progress.lineup.size():
 		var id := str(RunState.progress.lineup[i])
 		var col := Color.WHITE
@@ -280,6 +313,16 @@ func _build_party() -> void:
 		_trail.append(_pos)
 	_place_party(0.0, 0.0)
 	_hand = _up(_pos, 1.05)
+
+
+## 前に閉じた場所から始めてよいか。間取りが変わって床でない、門の先なのに門が閉じている、ボスのすぐそば、なら入口から
+func _can_stand(p: Vector2) -> bool:
+	if not free_at(p):
+		return false
+	if _run.guards_left() > 0:
+		if _layout.zone(p) != _layout.zone(_layout.start):
+			return false
+	return p.distance_to(_layout.homes.back()) > BOSS_NEAR + 0.8 or just_won >= 0
 
 
 func _build_foes() -> void:
@@ -325,8 +368,10 @@ func _make_group(i: int) -> FoeGroup:
 ## 門の格子と、倒した群れの数だけともる4つの灯り
 func _build_gate() -> void:
 	_gate = Node3D.new()
-	_gate.position = _up(_layout.gate + Vector2(0, 0.75))
-	_gate.position.y = _layout.ground(_layout.gate + Vector2(0, 1.2))
+	var out := Vector2(sin(_layout.gate_a), cos(_layout.gate_a))
+	_gate.position = _up(_layout.gate + out * (0.75 if _layout.door.is_empty() else 0.0))
+	_gate.position.y = _layout.ground(_layout.gate + out * 1.2)
+	_gate.rotation.y = _layout.gate_a
 	_view.add_child(_gate)
 	var g := Geo.new()
 	for k in 8:
@@ -343,7 +388,7 @@ func _build_gate() -> void:
 	for k in n:
 		var lamp := Node3D.new()
 		lamp.name = "Lamp%d" % k
-		lamp.position = Vector3((k - (n - 1) / 2.0) * 0.7, 2.14, 0.3)
+		lamp.position = Vector3((k - (n - 1) / 2.0) * 0.7, 2.14 if _layout.door.is_empty() else 2.75, 0.3 if _layout.door.is_empty() else 0.55)
 		_gate.add_child(lamp)
 		_light_lamp(k, k < lit)
 	_set_gate(lit >= n)
@@ -372,6 +417,9 @@ func _set_gate(open: bool) -> void:
 
 
 func _gate_nav(open: bool) -> void:
+	# 扉は通り抜けず、近づくと別の床へ移る（_doors）
+	if not _layout.door.is_empty():
+		return
 	var a := _layout.nav_cell(_layout.gate + Vector2(-1.4, 0.45))
 	var b := _layout.nav_cell(_layout.gate + Vector2(1.4, 1.1))
 	for z in range(a.y, b.y + 1):
@@ -463,7 +511,7 @@ func _fit() -> void:
 	if s.x < 2 or s.y < 2:
 		return
 	var asp := s.x / s.y
-	_view_h = maxf(VIEW_W / asp, VIEW_H_MIN)
+	_view_h = maxf(VIEW_W / asp, _layout.view_min)
 	# 1つの粒が画面の約1点ぶん。横長の大きな画面では粗くして軽くする
 	var k := minf(1.0, 900.0 / maxf(s.x, s.y))
 	_view.size = Vector2i(int(ceil(s.x * k)), int(ceil(s.y * k)))
@@ -501,6 +549,8 @@ func _near_free(p: Vector2) -> Vector2:
 				var q := c + Vector2i(dx, dz)
 				if _nav.is_in_boundsv(q) and not _nav.is_point_solid(q):
 					var at := _layout.nav_pos(q)
+					if _layout.zone(at) != _layout.zone(_pos):
+						continue
 					var d := at.distance_squared_to(p)
 					if d < best_d:
 						best_d = d
@@ -563,7 +613,7 @@ func _gui_input(ev: InputEvent) -> void:
 
 ## 画面の点が指す床の場所
 func _ground(p: Vector2) -> Vector2:
-	var h := _view_h * _zoom
+	var h := _shown()
 	var w := h * size.x / size.y
 	var at := _focus + _r * ((p.x / size.x - 0.5) * w) + _u * ((0.5 - p.y / size.y) * h)
 	# 段のある所では、当たった床の高さで取り直す
@@ -574,7 +624,19 @@ func _ground(p: Vector2) -> Vector2:
 		var g := Vector2(q.x, q.z)
 		if _layout.walkable(roundi(g.x), roundi(g.y)):
 			y = _layout.ground(g)
-	return Vector2(q.x, q.z)
+	var on := Vector2(q.x, q.z)
+	# 塔の扉のある側を押したら、扉へ向かう
+	if _tower != null and _away <= 0.0 and _layout.zone(_pos) == 0:
+		var t: Vector2 = _layout.tower["at"]
+		var foot := Vector3(t.x, _layout.ground(_layout.door["in"]), t.y)
+		if absf((at - foot).dot(_r)) < _layout.tower["r"] and (at - foot).dot(_u) > -2.4 and _pos.distance_to(_layout.door["in"]) < 11.0:
+			return _layout.door["in"]
+	return on
+
+
+## いま画面の縦に入っている広さ
+func _shown() -> float:
+	return _view_h * _zoom * _wide
 
 
 ## 床の上の点。lift だけ浮かせる
@@ -699,7 +761,9 @@ func _place_party(dt: float, speed: float) -> void:
 
 func _process(dt: float) -> void:
 	dt = minf(dt, 0.05)
-	if not _busy:
+	if _facing_boss > 0.0:
+		_face_boss(dt)
+	elif not _busy:
 		_calm = maxf(_calm - dt, 0.0)
 		if _pressing:
 			_press_time += dt
@@ -707,16 +771,71 @@ func _process(dt: float) -> void:
 		for g in _groups:
 			if g.step(dt, _pos, _calm <= 0.0, self):
 				_alert(g)
+			if _calm <= 0.0 and g.boss and _pos.distance_to(g.pos) < BOSS_NEAR + 1.0 and g.reach(_pos) < BOSS_NEAR and clear_line(_pos, _pos.lerp(g.nearest(_pos), 0.8)):
+				_facing_boss = 0.6
+				_alert(g)
+				break
 			if _calm <= 0.0 and g.touches(_pos):
 				_encounter(g)
 				break
-		_check_gate(dt)
+		if _facing_boss <= 0.0:
+			_check_gate(dt)
+			_doors()
 	_step_view(dt)
+
+
+## ボスの前まで来た。足を止めて向き合い、ひと呼吸おいて戦闘へ
+func _face_boss(dt: float) -> void:
+	var g = _groups.back()
+	_pressing = false
+	_goal = null
+	_path.clear()
+	_facing = (g.pos - _pos).normalized()
+	_place_party(dt, 0.0)
+	g.step(dt, _pos, false, self)
+	_facing_boss -= dt
+	if _facing_boss <= 0.0:
+		_encounter(g)
+
+
+## 別の床へつながる扉。近づくと暗くなって、上（下）に出る
+func _doors() -> void:
+	var d: Dictionary = _layout.door
+	if d.is_empty() or _busy:
+		return
+	if _layout.zone(_pos) == 0:
+		if _gate_open and _pos.distance_to(d["in"]) < 0.7:
+			_cross(d["up"], -(d["in"] - _layout.tower["at"]).normalized())
+	elif _pos.distance_to(d["out"]) < 0.5:
+		_cross(d["down"], (d["in"] - _layout.tower["at"]).normalized())
+
+
+func _cross(to: Vector2, face: Vector2) -> void:
+	_busy = true
+	_pressing = false
+	_goal = null
+	_path.clear()
+	var t := create_tween()
+	t.tween_method(func(v): _set_screen("fade", v), 1.0, 0.0, 0.28)
+	t.tween_callback(func():
+		_pos = to
+		_facing = face
+		_trail.clear()
+		for k in 20:
+			_trail.append(to - face * 1.2 * (1.0 - k / 19.0))
+		_place_party(0.0, 0.0)
+		_wide = _wide_goal()
+		_focus = _focus_goal()
+		_hand = _up(_pos, 1.05)
+		_calm = 0.5
+		_run.walk_pos = to
+		_busy = false)
+	t.tween_method(func(v): _set_screen("fade", v), 0.0, 1.0, 0.4)
 
 
 func _check_gate(dt: float) -> void:
 	_gate_said = maxf(_gate_said - dt, 0.0)
-	var d := _pos.distance_to(_layout.gate + Vector2(0, 1.6))
+	var d := _pos.distance_to(_layout.gate + Vector2(0, 1.6) if _layout.door.is_empty() else _layout.door["in"])
 	if not _gate_open and d < 1.1 and _gate_said <= 0.0:
 		_gate_said = 6.0
 		_say("見張りがあと%d組いる" % _run.guards_left())
@@ -725,7 +844,12 @@ func _check_gate(dt: float) -> void:
 ## 見つかった。頭の上に「！」
 func _alert(g) -> void:
 	Sfx.play("chime", 1.5, -8.0)
+	# 積み荷などでなく、動ける者の上に出す
 	var node: Node3D = g.members[0]["node"]
+	for m in g.members:
+		if not m["node"].still:
+			node = m["node"]
+			break
 	var geo := Geo.new()
 	var c := Color(1.0, 0.72, 0.18, 0.8)
 	geo.lathe(Transform3D.IDENTITY, [Vector2(0.045, 0.2), Vector2(0.085, 0.58), Vector2(0, 0.6)], 6, c)
@@ -768,7 +892,7 @@ func _safe_pos() -> Vector2:
 		var p := _behind(back)
 		var ok := free_at(p)
 		for g in _groups:
-			ok = ok and p.distance_to(g.home) > 2.4 + g.roam * 0.5
+			ok = ok and p.distance_to(g.home) > (BOSS_NEAR + 1.2 if g.boss else 2.4 + g.roam * 0.5)
 		if ok:
 			return p
 		back += 0.4
@@ -809,7 +933,15 @@ func _show_beaten() -> void:
 
 # --- 絵 --------------------------------------------------------------------
 
+func _wide_goal() -> float:
+	var v = _layout.view(_pos)
+	return v.x if v != null else 1.0
+
+
 func _focus_goal() -> Vector3:
+	var v = _layout.view(_pos)
+	if v != null:
+		return _up(_pos, 0.0) + _u * ((0.5 - v.y) * _view_h * _wide)
 	# 進む先（上）が少し広く見えるように、仲間をまんなかより下に置く
 	var up := Vector3(_f.x, 0, _f.z).normalized()
 	var g := _up(_pos, 0.6) + up * 1.6
@@ -821,8 +953,10 @@ func _focus_goal() -> Vector3:
 
 
 func _step_view(dt: float) -> void:
+	_wide = lerpf(_wide, _wide_goal(), 1.0 - exp(-dt * 3.0))
 	_focus = _focus.lerp(_focus_goal(), 1.0 - exp(-dt * 7.0))
-	var h := _view_h * _zoom
+	_step_tower()
+	var h := _shown()
 	_cam.size = h
 	# 粒の大きさの単位で動かし、残りは画面に出すときにずらす（歩いても粒がちらつかない）
 	var px := h / _view.size.y
@@ -830,17 +964,17 @@ func _step_view(dt: float) -> void:
 	var b := _focus.dot(_u)
 	var sa := roundf(a / px) * px
 	var sb := roundf(b / px) * px
-	_cam.position = _r * sa + _u * sb + _f * (_focus.dot(_f) - 40.0)
+	_cam.position = _r * sa + _u * sb + _f * (_focus.dot(_f) - 60.0)
 	_set_screen("shift", Vector2((a - sa) / px / _view.size.x, -(b - sb) / px / _view.size.y))
 	var hand := _lantern.global_position if _lantern.is_inside_tree() else _up(_pos, 1.0)
 	hand.y = _up(_pos, 1.05).y
 	_hand = _hand.lerp(hand, 1.0 - exp(-dt * 16.0)) if dt > 0.0 else hand
-	for k in ["solid", "floor", "water", "body"]:
+	for k in ["solid", "floor", "water", "body"] + ([] if _tower == null else ["tower"]):
 		_mats[k].set_shader_parameter("hand", _hand)
 	if _beam != null:
 		_beam_a = wrapf(_beam_a + dt * TAU / 17.0, 0.0, TAU)
 		_beam.rotation.y = -_beam_a
-		var from: Vector3 = _beam.position
+		var from: Vector3 = _layout.look["beam"]
 		for k in ["solid", "floor", "water", "body"]:
 			_mats[k].set_shader_parameter("beam_from", Vector4(from.x, from.y, from.z, 1.15))
 			_mats[k].set_shader_parameter("beam_dir", Vector2(cos(_beam_a), sin(_beam_a)))
@@ -864,6 +998,36 @@ func _step_view(dt: float) -> void:
 		_ring_t = minf(_ring_t + dt * 2.6, 1.0)
 		_ring.visible = _ring_t < 1.0
 		_ring.scale = Vector3.ONE * lerpf(0.42, 0.12, _ring_t)
+
+
+## 遠い塔の見せ方。画面は遠近のない斜め見下ろしなので、そのままでは塔が画面の外になる。
+## 離れているあいだは小さくして仲間の向こうの空に置き、近づくほど大きく、本当の場所へ近づける
+func _step_tower() -> void:
+	if _tower == null:
+		return
+	var t: Dictionary = _layout.tower
+	var at: Vector2 = t["at"]
+	var up := _layout.zone(_pos) == 1
+	_away = 0.0 if up else smoothstep(t["near"], t["mid"], _pos.distance_to(at))
+	var k := smoothstep(t["mid"], t["far"], _pos.distance_to(at))
+	# 遠いあいだは、画面の上に屋根まで入る大きさにする
+	var v = _layout.view(_pos)
+	var room: float = (1.0 - v.y) * _view_h * _wide - lerpf(t["up"][0], t["up"][1], k) - 0.8
+	var s := lerpf(1.0, clampf(room / (t["tall"] * cos(ELEV)), 0.3, lerpf(t["scale"][0], t["scale"][1], k)), _away)
+	# 画面でのずれを、床の上のずれに直す
+	var far: Vector2 = _pos + Vector2(_r.x, _r.z) * lerpf(t["side"][0], t["side"][1], k) + Vector2(_f.x, _f.z).normalized() * (lerpf(t["up"][0], t["up"][1], k) / sin(ELEV))
+	var p := at.lerp(far, _away)
+	_tower.transform = Transform3D(Basis.from_scale(Vector3.ONE * s), Vector3(p.x - at.x * s, 0, p.y - at.y * s))
+	_mats["tower"].set_shader_parameter("away", _away)
+	var near := _away <= 0.0
+	_tower.get_parent().get_node("TowerFloor").visible = near
+	_gate.visible = near
+	_mats["far_glow"].set_shader_parameter("sink", smoothstep(0.0, 0.05, _away))
+	for g in _foot_glows:
+		g.visible = near
+	for g in _groups:
+		for m in g.members:
+			m["node"].visible = near or _layout.zone(g.home) == _layout.zone(_pos)
 
 
 ## 水と床に映す灯り。いま見えている所に近いものだけ

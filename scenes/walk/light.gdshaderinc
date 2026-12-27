@@ -66,6 +66,9 @@ vec3 veil(vec3 c, vec3 p, float k) {
 	float low = 1.0 - smoothstep(-1.6, 2.4, p.y - (hand.y - 1.05) * 0.65);
 	float near = smoothstep(1.5, 8.5, length(p.xz - hand.xz));
 	float a = clamp(low * (0.25 + 0.95 * fog_noise(p.xz)) * (0.30 + 0.70 * near) * fog_power, 0.0, 0.9) * k;
+	// 塔の上から見下ろす下の景色は、霧の海に沈む
+	a = max(a, smoothstep(3.0, 22.0, hand.y - 1.05 - p.y) * (0.72 + 0.4 * fog_noise(p.xz * 0.6)) * min(fog_power, 1.0));
+	a = min(a, 0.97);
 	vec3 lm = texture(light_map, (p.xz + 0.5) / map_size).rgb;
 	return mix(c, fog_col + lm * lm * 0.55 + beam_light(p, vec3(0.0, 1.0, 0.0)) * 0.25, a);
 }

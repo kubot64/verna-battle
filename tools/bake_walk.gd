@@ -29,7 +29,9 @@ func _bake(id: String) -> void:
 	var total := 0
 	var scene := Node3D.new()
 	scene.name = "Place"
-	for pair in [["Solid", b.solids], ["Floor", b.floors]]:
+	for pair in [["Solid", b.solids], ["Floor", b.floors], ["Tower", b.tower], ["TowerFloor", b.tower_floor]]:
+		if pair[1].is_empty():
+			continue
 		var group := Node3D.new()
 		group.name = pair[0]
 		scene.add_child(group)
@@ -40,7 +42,7 @@ func _bake(id: String) -> void:
 				continue
 			total += g.verts.size()
 			var mi := MeshInstance3D.new()
-			mi.mesh = g.mesh(b.bake(g) if pair[0] == "Solid" else null)
+			mi.mesh = g.mesh(b.bake(g) if pair[0] in ["Solid", "Tower"] else null)
 			group.add_child(mi)
 			mi.owner = scene
 	var packed := PackedScene.new()
@@ -62,7 +64,11 @@ func _check(id: String, l: Layout) -> void:
 	var nav := l.nav()
 	var from := l.nav_cell(l.start)
 	var steps: Array = []
-	for p in l.homes + ([l.gate + Vector2(0, 2)] as Array[Vector2]):
+	for p in l.homes + ([l.gate + Vector2(0, 2) if l.door.is_empty() else l.door["in"]] as Array[Vector2]):
+		if l.zone(p) != l.zone(l.start):
+			from = l.nav_cell(l.door["up"])
+		else:
+			from = l.nav_cell(l.start)
 		var path := nav.get_id_path(from, l.nav_cell(p))
 		steps.append(path.size())
 		if path.is_empty():

@@ -27,6 +27,9 @@ var rng := RandomNumberGenerator.new()
 var noise := FastNoiseLite.new()
 var solids: Dictionary = {}
 var floors: Dictionary = {}
+## 遠くからも見せる塔（別に動かすので分けておく）と、その上の床
+var tower: Dictionary = {}
+var tower_floor: Dictionary = {}
 
 
 func _init(layout: Layout) -> void:
@@ -439,13 +442,19 @@ func bake(g: Geo) -> PackedByteArray:
 	return out
 
 
+## 床の灯りを調べる高さ
+func _lit_y(px: float, pz: float) -> float:
+	return L.ground(Vector2(px, pz)) if L.walkable(roundi(px), roundi(pz)) else 0.0
+
+
 ## 床の灯り（rgb）と水たまり（a）、灯りの向き、影のもとの高さ
 func maps() -> Dictionary:
 	var w := W * SUB
 	var h := H * SUB
 	var lm := Image.create(w, h, false, Image.FORMAT_RGBA8)
 	var ld := Image.create(w, h, false, Image.FORMAT_RGBA8)
-	var hm := Image.create(w, h, false, Image.FORMAT_R8)
+	# 高い塔のある場所では、細かさを落とさずに高い値も入れる
+	var hm := Image.create(w, h, false, Image.FORMAT_R8 if L.tower.is_empty() else Image.FORMAT_RH)
 	for z in h:
 		for x in w:
 			var px := (x + 0.5) / SUB - 0.5
@@ -458,7 +467,7 @@ func maps() -> Dictionary:
 			if not near:
 				continue
 			var dir := [Vector3(0, 0.02, 0)]
-			var c := encode(light(Vector3(px, 0.05, pz), Vector3.ZERO, dir))
+			var c := encode(light(Vector3(px, _lit_y(px, pz) + 0.05, pz), Vector3.ZERO, dir))
 			# 水ぎわほど濡れている。水路から離れても、ところどころに水たまり
 			var edge := 9.0
 			for a in range(-2, 3):

@@ -107,3 +107,16 @@ func touches(hero: Vector2) -> bool:
 		if hero.distance_to(m["p"]) < 0.42 + m["node"].radius:
 			return true
 	return false
+
+
+## hero にいちばん近い敵の場所と、そこまでの距離
+func nearest(hero: Vector2) -> Vector2:
+	var best: Vector2 = members[0]["p"]
+	for m in members:
+		if hero.distance_to(m["p"]) < hero.distance_to(best):
+			best = m["p"]
+	return best
+
+
+func reach(hero: Vector2) -> float:
+	return hero.distance_to(nearest(hero))

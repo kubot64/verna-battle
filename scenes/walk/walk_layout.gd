@@ -25,6 +25,14 @@ var height_scale := 4.0
 var start := Vector2.ZERO
 ## 門（ボスの部屋の入口）の場所
 var gate := Vector2.ZERO
+## 門の向き（0 なら手前 +z を向く）
+var gate_a := 0.0
+## 門が別の床へつながる扉のとき: in に近づくと up に出て、out に近づくと down に戻る（なければ空）
+var door: Dictionary = {}
+## 遠くからも見せる塔: at と r（根もと）。仲間からの距離が near より近ければ本当の場所。mid と far では、scale の大きさで、画面の side・up だけずれた所に見せる（tall は屋根までの高さ）
+var tower: Dictionary = {}
+## 画面の縦に入る広さの下限（倍率をかける前）
+var view_min := 14.0
 ## 敵の群れの居場所。ダンジョンの階の順（最後がボス）。そばを歩き回る範囲も
 var homes: Array[Vector2] = []
 var roam: Array[float] = []
@@ -64,6 +72,16 @@ func ground(p: Vector2) -> float:
 			var t := (p.x - q.position.x) / q.size.x if r["axis"] == "x" else (p.y - q.position.y) / q.size.y
 			return lerpf(r["from"], r["to"], t)
 	return level_at(roundi(p.x), roundi(p.y))
+
+
+## 歩いて行き来できない床を分ける番号（塔の上など）
+func zone(_p: Vector2) -> int:
+	return 0
+
+
+## 見せ方: x は画面に入る広さの倍率、y は仲間の足もとの高さ（画面の下から）。null なら決まった見せ方
+func view(_p: Vector2) -> Variant:
+	return null
 
 
 func on_ramp(p: Vector2) -> bool:

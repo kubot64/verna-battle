@@ -15,7 +15,7 @@ func build() -> void:
 	_coast()
 	for z in H:
 		for x in W:
-			if L.at(x, z) == Layout.FLOOR and not L.on_ramp(Vector2(x, z)) and L.level_at(x, z) < Light.TOP:
+			if L.at(x, z) == Layout.FLOOR and not L.on_ramp(Vector2(x, z)) and L.zone(Vector2(x, z)) == 0:
 				_floor(x, z)
 	_bridge()
 	_steps()
@@ -34,11 +34,14 @@ func _rock_height(x: float, z: float) -> float:
 	var cz := roundi(z)
 	for a in range(-4, 5):
 		for b in range(-4, 5):
-			if L.at(cx + a, cz + b) != Layout.FLOOR:
+			if L.at(cx + a, cz + b) != Layout.FLOOR or L.zone(Vector2(cx + a, cz + b)) != 0:
 				continue
 			var d := Vector2(maxf(absf(x - cx - a) - 0.5, 0.0), maxf(absf(z - cz - b) - 0.5, 0.0)).length()
 			var y: float = minf(L.ground(Vector2(cx + a, cz + b)), 1.5)
 			best = maxf(best, y - 0.03 - d * 0.42 - d * d * 0.42)
+	# 塔の立つ岩
+	var t := maxf(Vector2(x, z).distance_to(Light.TOWER) - Light.FOOT_R - 0.7, 0.0)
+	best = maxf(best, 1.3 - t * 0.35 - t * t * 0.32)
 	if best < -5.0:
 		return best
 	var n := (wn(x + 20.0, z, 0.55) - 0.5) * 1.5 + (wn(x, z + 9.0, 1.4) - 0.5) * 0.55
@@ -67,7 +70,10 @@ func _coast() -> void:
 		for i in nx:
 			var x := -3.5 + i * step
 			var z := -3.5 + j * step
-			if L.at(roundi(x + 0.25), roundi(z + 0.25)) == Layout.FLOOR:
+			if L.at(roundi(x + 0.25), roundi(z + 0.25)) == Layout.FLOOR and L.zone(Vector2(x + 0.25, z + 0.25)) == 0:
+				continue
+			# 塔の真下は岩を張らない（塔を遠くに見せているあいだ、岩のうしろに隠れないように）
+			if Vector2(x + 0.25, z + 0.25).distance_to(Light.TOWER) < Light.FOOT_R - 0.5:
 				continue
 			var a := hh[j * (nx + 1) + i]
 			var b := hh[j * (nx + 1) + i + 1]
@@ -82,7 +88,7 @@ func _coast() -> void:
 	# 床の縁の、海へ落ちる面
 	for z in H:
 		for x in W:
-			if L.at(x, z) != Layout.FLOOR or L.level_at(x, z) >= Light.TOP:
+			if L.at(x, z) != Layout.FLOOR or L.zone(Vector2(x, z)) != 0:
 				continue
 			for q in [Vector2i(0, 1), Vector2i(1, 0)]:
 				if L.at(x + q.x, z + q.y) == Layout.FLOOR and absf(L.level_at(x + q.x, z + q.y) - L.level_at(x, z)) < 0.05:
@@ -101,7 +107,7 @@ func _rock_col(x: float, y: float, z: float, a: Vector3, b: Vector3, c: Vector3)
 	var k := r(0.78, 1.14) * (0.78 + 0.44 * wn(x, z, 0.6))
 	var col := Geo.dim(ROCKC, k)
 	# 平らで海から離れた所は草、波の届く所は暗く濡れる
-	var grass := smoothstep(0.72, 0.93, up) * smoothstep(-0.55, 0.0, y) * (1.0 if z > 26.5 else 0.35)
+	var grass := smoothstep(0.72, 0.93, up) * smoothstep(-0.55, 0.0, y) * (1.0 if x > 33.0 else 0.3)
 	col = col.lerp(Geo.dim(GRASS, r(0.8, 1.2)), grass)
 	return col.lerp(Color(col.r * 0.42, col.g * 0.50, col.b * 0.56, 0), 1.0 - smoothstep(L.water_y + 0.1, L.water_y + 0.8, y))
 
@@ -149,8 +155,7 @@ func _steps() -> void:
 	for q in L.ramps:
 		var rect: Rect2 = q["rect"]
 		var drop: float = q["from"] - q["to"]
-		var grand: bool = q["from"] >= Light.TOP
-		var n := int(ceil(drop / (0.20 if grand else 0.19)))
+		var n := int(ceil(drop / 0.19))
 		var dz := rect.size.y / n
 		var parts := 4
 		var pw := rect.size.x / parts
@@ -159,17 +164,8 @@ func _steps() -> void:
 			var y: float = q["from"] - drop * (i + 0.5) / n
 			var g := _g(solids, rect.get_center().x, z)
 			for k in parts:
-				var h := y - (0.0 if grand else L.water_y) + 0.6
-				var c := _stone_col(rect.position.x + k, 1.6, z, 1.05 if grand else 0.8)
-				g.box(Geo.at(rect.position.x + (k + 0.5) * pw, y - h / 2.0 + r(-0.012, 0.012), z), Vector3(pw - 0.02, h, dz + 0.02), c)
-		if grand:
-			# 両わきの石の手すり
-			for d in [-1, 1]:
-				for i in n:
-					var z := rect.position.y + (i + 0.5) * dz
-					var y: float = q["from"] - drop * (i + 0.5) / n
-					_g(solids, 14, z).box(Geo.at(Light.TOWER.x + d * 1.76, y / 2.0 + 0.2, z), Vector3(0.36, y + 0.85, dz + 0.01), Geo.dim(PLASTER, r(0.82, 1.0)))
-				_g(solids, 14, 18).ball(Geo.at(Light.TOWER.x + d * 1.76, 2.5, 18.35), Vector3(0.24, 0.24, 0.24), 8, Geo.dim(STONE, 0.9))
+				var h := y - L.water_y + 0.6
+				g.box(Geo.at(rect.position.x + (k + 0.5) * pw, y - h / 2.0 + r(-0.012, 0.012), z), Vector3(pw - 0.02, h, dz + 0.02), _stone_col(rect.position.x + k, 1.6, z, 0.8))
 
 
 # --- 灯台の塔 ----------------------------------------------------------------
@@ -178,44 +174,133 @@ func _ring_pt(a: float, rad: float, y: float) -> Vector3:
 	return Vector3(Light.TOWER.x + sin(a) * rad, y, Light.TOWER.y + cos(a) * rad)
 
 
+## 高さ y での塔の半径。根もとが太く、首へ向かってすぼまる
+func _girth(y: float) -> float:
+	return lerpf(Light.NECK_R, Light.FOOT_R - 0.45, pow(1.0 - clampf(y / 24.5, 0.0, 1.0), 1.6))
+
+
+## こちらを向いた側だけに、石を1段ならべる
+func _course(y0: float, y1: float, r0: float, r1: float, w0: float, col: Callable, depth: float = 0.05) -> void:
+	var a0 := PI / 4 - deg_to_rad(100.0)
+	var a1 := PI / 4 + deg_to_rad(100.0)
+	var g := _g(tower, 0, 0)
+	var back := Geo.dim(PLASTER, 0.2)
+	var a := a0 + r(0.0, w0 / r0)
+	while a < a1:
+		var w := w0 / r0 * r(0.75, 1.25)
+		var d := r(0.0, depth)
+		var c: Color = col.call(a + w / 2.0, (y0 + y1) / 2.0)
+		g.quad(_ring_pt(a, r0 - 0.06, y0), _ring_pt(a + w, r0 - 0.06, y0), _ring_pt(a + w, r1 - 0.06, y1), _ring_pt(a, r1 - 0.06, y1), back)
+		var e := 0.018 / r0
+		g.quad(_ring_pt(a + e, r0 + d, y0 + 0.018), _ring_pt(a + w - e, r0 + d, y0 + 0.018), _ring_pt(a + w - e, r1 + d, y1 - 0.018), _ring_pt(a + e, r1 + d, y1 - 0.018), c)
+		a += w
+
+
+## 灯台。岩の上の石の根もと、赤い帯の入った白い胴、張り出しと、その奥に灯室
 func _tower() -> void:
-	var R: float = Light.TOWER_R
 	var top: float = Light.TOP
-	# 壁: 白い漆喰に赤い帯。こちらを向いた側だけ
-	var y := L.water_y - 0.3
-	var a0 := deg_to_rad(-62.0)
-	var a1 := deg_to_rad(152.0)
-	while y < top - 0.05:
-		var ch := minf(0.46, top - y)
-		if y + ch > top - 0.2:
-			ch = top - y
-		var a := a0 + r(0.0, 0.05)
-		while a < a1:
-			var w := r(0.12, 0.2)
-			var d := r(0.0, 0.05)
-			var band := y > 2.35 and y < 3.25
-			var stain := 1.0 - smoothstep(-0.8, 1.6, y + (wn(a * 6.0, y, 0.9) - 0.5) * 1.6)
-			var c := Geo.dim(RED if band else PLASTER, r(0.86, 1.08))
-			c = c.lerp(Color(0.17, 0.20, 0.17, 0), stain * 0.75)
-			var mid := _ring_pt(a + w / 2.0, R, y)
-			var g := _g(solids, clampf(mid.x, 0, W), clampf(mid.z, 0, H))
-			g.quad(_ring_pt(a, R - 0.05, y), _ring_pt(a + w, R - 0.05, y), _ring_pt(a + w, R - 0.05, y + ch), _ring_pt(a, R - 0.05, y + ch), Geo.dim(c, 0.35))
-			g.quad(_ring_pt(a + 0.004, R + d, y + 0.015), _ring_pt(a + w - 0.004, R + d, y + 0.015), _ring_pt(a + w - 0.004, R + d, y + ch - 0.015), _ring_pt(a + 0.004, R + d, y + ch - 0.015), c)
-			a += w
-		y += ch
-	# 縁の石と、床の石畳（中心から輪に並べる）
+	var R: float = Light.TOWER_R
+	var g := _g(tower, 0, 0)
+	# 根もと
+	var stone := func(a: float, y: float) -> Color: return _stone_col(a * 5.0, y - 0.7, a * 3.0, 0.95)
+	var y := -1.6
+	while y < 2.9:
+		_course(y, y + 0.62, Light.FOOT_R + 0.12, Light.FOOT_R + 0.05, 1.15, stone, 0.09)
+		y += 0.62
+	_course(y, y + 0.3, Light.FOOT_R + 0.3, Light.FOOT_R + 0.3, 1.4, func(_a, _y): return Geo.dim(STONE, r(1.0, 1.2)))
+	_shelf(Light.FOOT_R + 0.3, 5.3, y + 0.3, Geo.dim(STONE, 1.0))
+	# 胴: 白い漆喰と、赤い帯が2本
+	y += 0.3
+	var wall := func(a: float, yy: float) -> Color:
+		var red := (yy > 8.6 and yy < 12.9) or (yy > 17.2 and yy < 21.0)
+		var c := Geo.dim(RED if red else PLASTER, (1.25 if red else 1.38) * r(0.92, 1.06) * (0.86 + 0.26 * wn(a * 4.0, yy * 0.5, 0.8)))
+		# 潮と雨の筋
+		var stain := smoothstep(0.62, 0.9, wn(a * 11.0, yy * 0.12, 0.9)) * 0.45 + (1.0 - smoothstep(2.8, 6.5, yy + (wn(a * 6.0, yy, 0.9) - 0.5) * 2.5)) * 0.55
+		return c.lerp(Color(0.17, 0.20, 0.18, 0), stain)
+	while y < 24.4:
+		_course(y, y + 0.58, _girth(y), _girth(y + 0.58), 1.0, wall, 0.035)
+		y += 0.58
+	# 張り出しを支える持ち送り
+	var flare := [[y, Light.NECK_R], [25.6, 4.35], [26.6, 5.1], [27.3, 5.95], [27.6, R + 0.02], [top + 0.02, R + 0.02]]
+	for k in flare.size() - 1:
+		var dark := 0.62 if k in [1, 2, 3] else 0.95
+		_course(flare[k][0], flare[k + 1][0], flare[k][1], flare[k + 1][1], 1.05, func(_a, _y): return Geo.dim(STONE, r(0.85, 1.05) * dark), 0.03)
+	for k in 13:
+		var a := PI / 4 + deg_to_rad(-96.0 + k * 16.0)
+		var m := Geo.at(Light.TOWER.x, 0, Light.TOWER.y, a)
+		g.box(m * Geo.at(0, 26.55, 4.95, 0, 0.62), Vector3(0.34, 2.1, 0.5), Geo.dim(STONE, 0.9))
+	# 窓。灯りのともった小さな窓が、螺旋の階段に沿ってのぼる
+	for k in 7:
+		var yy := 5.4 + k * 2.75
+		var a := PI / 4 + deg_to_rad([34.0, 2.0, -36.0, 30.0, -4.0, -38.0, 14.0][k])
+		var m := Geo.at(Light.TOWER.x, yy, Light.TOWER.y, a) * Geo.at(0, 0, _girth(yy + 0.5))
+		g.box(m * Geo.at(0, 0.5, 0.0), Vector3(0.86, 1.3, 0.22), Geo.dim(STONE, 0.85))
+		g.box(m * Geo.at(0, 0.5, 0.05), Vector3(0.5, 0.94, 0.18), Color(1.0, 0.60, 0.24, 0.85))
+		g.box(m * Geo.at(0, 0.5, 0.13), Vector3(0.06, 0.94, 0.06), WOOD_DARK)
+		g.box(m * Geo.at(0, 0.55, 0.13), Vector3(0.5, 0.06, 0.06), WOOD_DARK)
+		g.box(m * Geo.at(0, -0.2, 0.08), Vector3(1.0, 0.13, 0.3), Geo.dim(STONE, 1.1))
+	_porch()
+	_gallery(top, R)
+	_lamp_room()
+
+
+## 輪の形の平らな棚
+func _shelf(r0: float, r1: float, y: float, c: Color) -> void:
+	var g := _g(tower, 0, 0)
+	for i in 40:
+		var b0 := TAU * i / 40
+		var b1 := TAU * (i + 1) / 40
+		g.quad(_ring_pt(b0, r0, y), _ring_pt(b1, r0, y), _ring_pt(b1, r1, y), _ring_pt(b0, r1, y), c)
+
+
+## 扉のひさし。石の柱と切妻、奥に灯りのもれる入口（格子は歩く画面の側で作る）
+func _porch() -> void:
+	var g := _g(tower, 0, 0)
+	var m := Geo.at(Light.TOWER.x, 1.5, Light.TOWER.y, PI / 4)
+	var z1: float = Light.PORCH
+	var z0 := 5.6
+	for d in [-1, 1]:
+		var y := 0.0
+		while y < 3.2:
+			g.box(m * Geo.at(d * 1.8, y + 0.26, (z0 + z1) / 2.0), Vector3(0.86 + r(-0.02, 0.03), 0.5, z1 - z0 + r(-0.02, 0.03)), _stone_col(d * 2.0, y + 0.6, y, 1.05))
+			y += 0.52
+	# 上の壁と切妻
+	g.box(m * Geo.at(0, 3.45, (z0 + z1) / 2.0), Vector3(4.5, 0.7, z1 - z0 + 0.06), Geo.dim(STONE, 1.05))
+	g.box(m * Geo.at(0, 4.0, (z0 + z1) / 2.0), Vector3(4.9, 0.36, z1 - z0 + 0.3), Geo.dim(STONE, 1.2))
+	var f := z1 + 0.05
+	g.tri(m * Vector3(-2.3, 4.15, f), m * Vector3(2.3, 4.15, f), m * Vector3(0, 5.7, f), Geo.dim(PLASTER, 0.95))
+	for d in [-1, 1]:
+		var e := [Vector3(d * 2.6, 4.05, f + 0.22), Vector3(d * 2.6, 4.05, z0 - 0.6), Vector3(0, 5.95, z0 - 0.6), Vector3(0, 5.95, f + 0.22)]
+		var c := Color(0.20, 0.215, 0.235, 0)
+		if d == 1:
+			g.quad(m * e[0], m * e[1], m * e[2], m * e[3], c)
+		else:
+			g.quad(m * e[3], m * e[2], m * e[1], m * e[0], c)
+		g.rod(m * e[0], m * e[3], 0.13, Geo.dim(STONE, 1.1), 5)
+	# 奥の入口: 暗がりに、上へ続く石段が灯りに浮かぶ
+	g.box(m * Geo.at(0, 1.6, z0 + 0.1), Vector3(2.9, 3.2, 0.1), Color(0.10, 0.06, 0.035, 0.25))
+	for k in 6:
+		g.box(m * Geo.at(0.1 + k * 0.14, 0.13 + k * 0.3, z0 + 1.0 - k * 0.15), Vector3(2.2 - k * 0.28, 0.28, 0.5), Color(0.42, 0.27, 0.15, 0.10 + k * 0.03))
+	g.box(m * Geo.at(0, 0.03, z1 + 0.35), Vector3(3.4, 0.1, 0.9), Geo.dim(STONE, 1.1))
+	for d in [-1, 1]:
+		Shapes.lantern(g, m * Geo.at(d * 1.8, 2.0, z1 + 0.3))
+		g.rod(m * Vector3(d * 1.8, 2.5, z1), m * Vector3(d * 1.8, 2.5, z1 + 0.34), 0.035, IRON)
+
+
+## 張り出しの床、縁の石、鉄の柵、下りの石段の口
+func _gallery(top: float, R: float) -> void:
+	var g := _g(tower, 0, 0)
+	var f := _g(tower_floor, 0, 0)
 	var n := 48
+	for k in 4:
+		_shelf((R - 0.1) * (4 - k) / 4.0, (R - 0.1) * (3 - k) / 4.0, top - 0.06, Geo.dim(PAVE, 0.8))
 	for i in n:
 		var b0 := TAU * i / n
 		var b1 := TAU * (i + 1) / n
-		var gate_side := absf(wrapf((b0 + b1) / 2.0, -PI, PI)) < 0.30
-		var g := _g(solids, Light.TOWER.x, Light.TOWER.y)
-		if not gate_side:
-			var c := _stone_col(i, 2.0, i * 0.7, 1.15)
-			g.quad(_ring_pt(b0, R + 0.16, top - 0.22), _ring_pt(b1, R + 0.16, top - 0.22), _ring_pt(b1, R + 0.16, top + 0.12), _ring_pt(b0, R + 0.16, top + 0.12), c)
-			g.quad(_ring_pt(b0, R + 0.16, top + 0.12), _ring_pt(b1, R + 0.16, top + 0.12), _ring_pt(b1, R - 0.32, top + 0.12), _ring_pt(b0, R - 0.32, top + 0.12), Geo.dim(c, 1.1))
-			g.quad(_ring_pt(b1, R - 0.32, top - 0.02), _ring_pt(b0, R - 0.32, top - 0.02), _ring_pt(b0, R - 0.32, top + 0.12), _ring_pt(b1, R - 0.32, top + 0.12), Geo.dim(c, 0.7))
-		var f := _g(floors, Light.TOWER.x, Light.TOWER.y)
+		var c := _stone_col(i, 2.0, i * 0.7, 1.15)
+		g.quad(_ring_pt(b0, R + 0.16, top - 0.22), _ring_pt(b1, R + 0.16, top - 0.22), _ring_pt(b1, R + 0.16, top + 0.16), _ring_pt(b0, R + 0.16, top + 0.16), c)
+		g.quad(_ring_pt(b0, R + 0.16, top + 0.16), _ring_pt(b1, R + 0.16, top + 0.16), _ring_pt(b1, R - 0.3, top + 0.16), _ring_pt(b0, R - 0.3, top + 0.16), Geo.dim(c, 1.1))
+		g.quad(_ring_pt(b1, R - 0.3, top - 0.02), _ring_pt(b0, R - 0.3, top - 0.02), _ring_pt(b0, R - 0.3, top + 0.16), _ring_pt(b1, R - 0.3, top + 0.16), Geo.dim(c, 0.7))
 		for k in 8:
 			var r0 := R * k / 8.0
 			var r1 := R * (k + 1) / 8.0
@@ -228,37 +313,59 @@ func _tower() -> void:
 					if k == 6:
 						s *= 0.55
 					f.cols.append(Color(PAVE.r * s, PAVE.g * s, PAVE.b * s, 0))
-	# 手前は低い鉄の柵、奥は割れた窓の枠
-	var m := 24
+	var m := 32
 	for i in m:
-		var b0 := TAU * i / m
-		var b1 := TAU * (i + 1) / m
-		var mid := wrapf((b0 + b1) / 2.0, -PI, PI)
-		var g := _g(solids, Light.TOWER.x, Light.TOWER.y)
-		var rr := R - 0.08
-		var back := mid > deg_to_rad(128.0) or mid < deg_to_rad(-38.0)
-		if back:
-			var p0 := _ring_pt(b0, rr, top)
-			var p1 := _ring_pt(b1, rr, top)
-			g.rod(p0, p0 + Vector3(0, 3.1, 0), 0.075, IRON, 6)
-			for yy in [0.55, 1.75, 3.05]:
-				g.rod(p0 + Vector3(0, yy, 0), p1 + Vector3(0, yy, 0), 0.05 if yy < 3.0 else 0.1, IRON, 5)
-			# 腰板と、ところどころ残った硝子
-			g.quad(p1, p0, p0 + Vector3(0, 0.55, 0), p1 + Vector3(0, 0.55, 0), Geo.dim(PLASTER, r(0.6, 0.8)))
-			g.quad(p0, p1, p1 + Vector3(0, 0.55, 0), p0 + Vector3(0, 0.55, 0), Geo.dim(PLASTER, r(0.6, 0.8)))
-			if i % 3 != 1:
-				var cut := r(0.5, 1.15)
-				g.tri(p0 + Vector3(0, 0.6, 0), p1 + Vector3(0, 0.6, 0), p0 + Vector3(0, 0.6 + cut, 0), GLASS)
-				g.tri(p1 + Vector3(0, 0.6, 0), p0 + Vector3(0, 0.6, 0), p0 + Vector3(0, 0.6 + cut, 0), GLASS)
-				g.tri(p0 + Vector3(0, 3.0, 0), p1 + Vector3(0, 3.0, 0), p1 + Vector3(0, 3.0 - cut, 0), GLASS)
-				g.tri(p1 + Vector3(0, 3.0, 0), p0 + Vector3(0, 3.0, 0), p1 + Vector3(0, 3.0 - cut, 0), GLASS)
-		elif absf(mid) > 0.36:
-			var p0 := _ring_pt(b0, rr, top)
-			var p1 := _ring_pt(b1, rr, top)
-			for t in 3:
-				var q := p0.lerp(p1, t / 3.0)
-				g.rod(q, q + Vector3(0, 0.62, 0), 0.03 if t else 0.05, IRON, 4)
-			g.rod(p0 + Vector3(0, 0.62, 0), p1 + Vector3(0, 0.62, 0), 0.045, IRON, 4)
+		var p0 := _ring_pt(TAU * i / m, R - 0.06, top + 0.12)
+		var p1 := _ring_pt(TAU * (i + 1) / m, R - 0.06, top + 0.12)
+		for t in 3:
+			var q := p0.lerp(p1, t / 3.0)
+			g.rod(q, q + Vector3(0, 0.75, 0), 0.03 if t else 0.055, IRON, 4)
+		for yy in [0.4, 0.75]:
+			g.rod(p0 + Vector3(0, yy, 0), p1 + Vector3(0, yy, 0), 0.045 if yy > 0.5 else 0.025, IRON, 4)
+	# 上がってきた石段の口
+	var b := Geo.at(Light.TOWER.x, top, Light.TOWER.y, PI / 4)
+	g.box(b * Geo.at(0, 0.02, 5.35), Vector3(1.7, 0.05, 1.0), Color(0.03, 0.025, 0.02, 0.0))
+	for k in 3:
+		g.box(b * Geo.at(0, 0.05, 5.05 + k * 0.27), Vector3(1.4, 0.02, 0.2), Color(0.42, 0.26, 0.14, 0.16 - k * 0.05))
+	for d in [-1, 1]:
+		g.box(b * Geo.at(d * 0.92, 0.12, 5.35), Vector3(0.16, 0.24, 1.15), Geo.dim(STONE, 1.05))
+	# わきのランタン
+	for d in [-1, 1]:
+		var q := b * Geo.at(d * 5.3, 0, 0.8)
+		g.cyl(q, 0.12, 0.09, 0.14, 6, IRON)
+		g.rod(q * Vector3(0, 0.1, 0), q * Vector3(0, 1.75, 0), 0.04, IRON, 5)
+		Shapes.lantern(g, q * Geo.at(0, 1.25, 0.12))
+
+
+## 灯室: 大きなレンズを、鉄の骨と割れ残った硝子、銅の丸屋根でおおう
+func _lamp_room() -> void:
+	var g := _g(tower, 0, 0)
+	var top: float = Light.TOP
+	var b := Geo.at(Light.LENS.x, top, Light.LENS.y, PI / 4)
+	var R := 2.15
+	g.cyl(b, R + 0.25, R + 0.2, 0.45, 16, Geo.dim(STONE, 1.0))
+	g.cyl(b * Geo.at(0, 0.45, 0), 1.0, 0.8, 0.5, 12, Geo.dim(BRASS, 0.8))
+	for k in 9:
+		var t := (k - 4) / 4.0
+		var rad := 1.25 - 0.42 * t * t
+		g.lathe(b * Geo.at(0, 1.0 + k * 0.27, 0), [Vector2(rad - 0.08, 0.0), Vector2(rad + 0.1, 0.12), Vector2(rad - 0.08, 0.25)], 14, Color(1.0, 0.90, 0.66, 0.9 - absf(t) * 0.35))
+	var n := 10
+	for k in n:
+		var a := TAU * (k + 0.5) / n
+		var c := TAU * (k + 1.5) / n
+		var p0 := Vector3(sin(a) * R, 0.45, cos(a) * R)
+		var p1 := Vector3(sin(c) * R, 0.45, cos(c) * R)
+		g.rod(b * p0, b * (p0 + Vector3(0, 3.3, 0)), 0.07, IRON, 5)
+		for yy in [1.65, 3.3]:
+			g.rod(b * (p0 + Vector3(0, yy, 0)), b * (p1 + Vector3(0, yy, 0)), 0.05, IRON, 4)
+		if k % 3 != 1:
+			var cut := r(0.3, 0.7)
+			g.tri(b * (p0 + Vector3(0, 0.05, 0)), b * (p1 + Vector3(0, 0.05, 0)), b * (p0 + Vector3(0, cut, 0)), GLASS)
+			g.tri(b * (p1 + Vector3(0, 3.25, 0)), b * (p0 + Vector3(0, 3.25, 0)), b * (p1 + Vector3(0, 3.25 - cut, 0)), GLASS)
+	var copper := Color(0.16, 0.30, 0.27, 0)
+	g.lathe(b * Geo.at(0, 3.72, 0), [Vector2(R + 0.35, 0.0), Vector2(R + 0.35, 0.16), Vector2(R * 0.92, 0.75), Vector2(R * 0.6, 1.3), Vector2(0.28, 1.65), Vector2(0.2, 1.95), Vector2(0, 1.98)], 14, copper, Geo.dim(copper, 0.8))
+	g.ball(b * Geo.at(0, 5.85, 0), Vector3(0.22, 0.22, 0.22), 8, BRASS)
+	g.rod(b * Vector3(0, 5.9, 0), b * Vector3(0, 7.2, 0), 0.05, IRON)
 
 
 # --- 置き物 ------------------------------------------------------------------
@@ -355,8 +462,6 @@ func _prop(p: Dictionary) -> void:
 			g.rod(b * Vector3(-0.3, 0.04, 0), b * Vector3(0.35, 0.04, 0.1), 0.035, IRON)
 			g.box(b * Geo.at(0.1, 0.12, -0.35), Vector3(0.5, 0.22, 0.26), Geo.dim(RED, 0.8))
 			g.rod(b * Vector3(-0.1, 0.3, -0.35), b * Vector3(0.3, 0.3, -0.35), 0.025, IRON)
-		"lens":
-			_lens(g, b)
 
 
 func _dinghy(g: Geo, b: Transform3D) -> void:
@@ -440,28 +545,12 @@ func _cottage(g: Geo, b: Transform3D) -> void:
 	g.box(b * Geo.at(-1.1, h + 1.62, -0.35), Vector3(0.62, 0.14, 0.62), Geo.dim(STONE, 0.9))
 
 
-## 灯室のレンズ。真鍮の台の上に、硝子の輪を重ねた大きな灯り
-func _lens(g: Geo, b: Transform3D) -> void:
-	g.cyl(b, 1.05, 0.95, 0.22, 12, IRON)
-	g.cyl(b * Geo.at(0, 0.22, 0), 0.6, 0.5, 0.55, 10, Geo.dim(BRASS, 0.8))
-	g.cyl(b * Geo.at(0, 0.77, 0), 0.82, 0.82, 0.1, 12, BRASS)
-	for k in 7:
-		var t := (k - 3) / 3.0
-		var rad := 0.68 - 0.22 * t * t
-		g.lathe(b * Geo.at(0, 1.02 + k * 0.215, 0), [Vector2(rad - 0.05, 0.0), Vector2(rad + 0.06, 0.09), Vector2(rad - 0.05, 0.19)], 12, Color(1.0, 0.90, 0.66, 0.85 - absf(t) * 0.35))
-	for k in 6:
-		var a := TAU * k / 6.0
-		g.rod(b * Vector3(sin(a) * 0.74, 0.82, cos(a) * 0.74), b * Vector3(sin(a) * 0.74, 2.6, cos(a) * 0.74), 0.035, BRASS)
-	g.cyl(b * Geo.at(0, 2.56, 0), 0.8, 0.55, 0.14, 12, BRASS)
-	g.cyl(b * Geo.at(0, 2.7, 0), 0.5, 0.08, 0.3, 10, Geo.dim(BRASS, 0.8))
-
-
 func _litter() -> void:
 	for t in 520:
-		var x := r(6, 38)
-		var z := r(18, 61)
+		var x := r(18, 43)
+		var z := r(10, 56)
 		var cell := L.at(roundi(x), roundi(z))
-		if cell != Layout.FLOOR or L.on_ramp(Vector2(x, z)):
+		if cell != Layout.FLOOR or L.on_ramp(Vector2(x, z)) or L.zone(Vector2(x, z)) != 0:
 			continue
 		var y := L.level_at(roundi(x), roundi(z))
 		if height_at(x, z) > y + 0.05:
@@ -499,5 +588,7 @@ func maps() -> Dictionary:
 				continue
 			var c := encode(light(Vector3(px, L.water_y, pz), Vector3.ZERO, []))
 			c.a = smoothstep(-1.5, 0.1, _rock_height(px, pz) - L.water_y)
+			if Vector2(px, pz).distance_to(Light.TOWER) < Light.FOOT_R:
+				c.a = 0.0
 			lm.set_pixel(x, z, c)
 	return out
