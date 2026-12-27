@@ -7,7 +7,7 @@
      "desc": "リオの拠点の港町。"},
     {"id": "mine_village", "name": "鉱山村ドルム", "kind": "village", "icon": "mine", "pos": [0.40, 0.12], "open": true, "native": "brawler", "native_line": "坑道の匂いだ。親方は元気かな。",
      "desc": "北の山あいの鉱山の村。ガルドの故郷。"},
-    {"id": "factory_town", "name": "工場町クランツ", "kind": "town", "icon": "factory", "pos": [0.78, 0.55], "open": false, "native": "gunner", "native_line": "煙突の煙を見ると落ち着くんだ。",
+    {"id": "factory_town", "name": "工場町クランツ", "kind": "town", "icon": "factory", "pos": [0.78, 0.55], "open": true, "native": "gunner", "native_line": "煙突の煙を見ると落ち着くんだ。",
      "desc": "東の、煙突と歯車の町。ノアの育った町。"},
     {"id": "capital", "name": "王都アストリア", "kind": "city", "icon": "castle", "pos": [0.47, 0.48], "open": false,
      "natives": [{"id": "lancer", "line": "城門に立つと背筋が伸びる。"}, {"id": "shadow", "line": "屋根の上なら迷わない。"}],

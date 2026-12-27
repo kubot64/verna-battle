@@ -35,6 +35,8 @@ class SkillDef:
 	var buff: Dictionary = {}
 	## 当たれば、予告した大技を止める（影縫い）。素早さに関係なく最初に動き、物陰に隠れた敵にも届く
 	var pin: bool = false
+	## 使った者が、そこで倒れる（ぜんまいネズミの はじけ飛び）
+	var self_down: bool = false
 	## 味方全員の状態（毒・凍え）を消す（target が "party" の回復の術）
 	var cleanse: bool = false
 
@@ -59,6 +61,7 @@ class SkillDef:
 		s.buff = d.get("buff", {})
 		s.cleanse = bool(d.get("cleanse", false))
 		s.pin = bool(d.get("pin", false))
+		s.self_down = bool(d.get("self_down", false))
 		return s
 
 
@@ -93,7 +96,8 @@ class UnitDef:
 	## 敵の行動の重み。[{"skill": id, "weight": 数}] の形
 	var ai: Array = []
 	## ボスの仕掛け（cover: 隠れる物の敵ID、telegraph: 予告つきの大技、half_target_rule: HPが半分を切ったあとの狙い方、
-	## prop: 動かない置き物で、倒さなくても勝てる）
+	## prop: 動かない置き物で、倒さなくても勝てる、
+	## arms: 腕の敵ID（腕も prop で、それぞれ自分の技で動く）、armed_actions: 腕が残っているあいだの行動の回数、arm_skill: この腕を壊すと止まる技）
 	var gimmick: Dictionary = {}
 	## 属性の弱点と耐性（敵）。術の属性がここにあれば1.5倍・0.5倍
 	var weak: Array = []

@@ -11,6 +11,7 @@ const PARTS := {
 	"collapsing_shaft": ["res://scenes/walk/shaft_layout.gd", "res://tools/shaft_build.gd"],
 	"frozen_pass": ["res://scenes/walk/pass_layout.gd", "res://tools/pass_build.gd"],
 	"sealed_quarry": ["res://scenes/walk/quarry_layout.gd", "res://tools/quarry_build.gd"],
+	"gear_works": ["res://scenes/walk/gearworks_layout.gd", "res://tools/gearworks_build.gd"],
 	"fog_lighthouse": ["res://scenes/walk/lighthouse_layout.gd", "res://tools/lighthouse_build.gd"],
 }
 
@@ -47,6 +48,23 @@ func _bake(id: String) -> void:
 			total += g.verts.size()
 			var mi := MeshInstance3D.new()
 			mi.mesh = g.mesh(b.bake(g) if pair[0] in ["Solid", "Tower", "Spin"] else null)
+			group.add_child(mi)
+			mi.owner = scene
+	# まわる歯車（Turns）と、流れるベルト（Movers）は、1つずつ別の節にする
+	for pair in [["Turns", b.turns], ["Movers", b.movers]]:
+		if pair[1].is_empty():
+			continue
+		var group := Node3D.new()
+		group.name = pair[0]
+		scene.add_child(group)
+		group.owner = scene
+		for part in pair[1]:
+			total += part["g"].verts.size()
+			var mi := MeshInstance3D.new()
+			mi.mesh = part["g"].mesh(b.bake_turn(part) if pair[0] == "Turns" else b.bake(part["g"]))
+			for k in part:
+				if k != "g":
+					mi.set_meta(k, part[k])
 			group.add_child(mi)
 			mi.owner = scene
 	var packed := PackedScene.new()

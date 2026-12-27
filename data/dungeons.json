@@ -57,5 +57,14 @@
     ["stone_doll_pair", "doll_mite"],
     ["quarry_guard", "sentinel_mite"],
     ["stone_guardian_den"]
+  ]},
+  {"id": "gear_works", "town": "factory_town", "name": "止まらない歯車工場", "stars": 6, "bg": "#2c1f1a", "walk": true,
+   "desc": "職人が去っても動きつづける工場。はじけ飛ぶネズミ、仲間を直す直し屋、炎を吐く炉番がいる。",
+   "floors": [
+    ["windup_trio", "assembly_rat"],
+    ["assembly_rat", "assembly_mender", "windup_trio"],
+    ["assembly_mender", "assembly_pair"],
+    ["stoker_crew", "stoker_doll"],
+    ["assembler_den"]
   ]}
 ]

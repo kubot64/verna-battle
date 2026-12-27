@@ -33,5 +33,12 @@
   {"id": "stone_doll_pair", "name": "石人形", "threat": 0, "enemies": ["stone_doll", "stone_doll"]},
   {"id": "sentinel_mite", "name": "封印の番兵と結晶ムシ", "threat": 1, "enemies": ["seal_sentinel", "crystal_mite"]},
   {"id": "quarry_guard", "name": "採掘場の番人たち", "threat": 1, "enemies": ["seal_sentinel", "stone_doll", "crystal_mite"]},
-  {"id": "stone_guardian_den", "name": "石の守護者", "threat": 2, "enemies": ["crystal", "stone_guardian", "crystal"]}
+  {"id": "stone_guardian_den", "name": "石の守護者", "threat": 2, "enemies": ["crystal", "stone_guardian", "crystal"]},
+  {"id": "windup_trio", "name": "ぜんまいネズミの群れ", "threat": 0, "enemies": ["windup_rat", "windup_rat", "windup_rat"]},
+  {"id": "assembly_rat", "name": "組み立て人形とネズミ", "threat": 0, "enemies": ["assembly_doll", "windup_rat"]},
+  {"id": "assembly_mender", "name": "組み立て人形と直し屋", "threat": 0, "enemies": ["assembly_doll", "mender"]},
+  {"id": "assembly_pair", "name": "組み立て人形", "threat": 0, "enemies": ["assembly_doll", "assembly_doll"]},
+  {"id": "stoker_crew", "name": "炉の番人たち", "threat": 1, "enemies": ["stoker", "windup_rat", "mender"]},
+  {"id": "stoker_doll", "name": "炉番と組み立て人形", "threat": 1, "enemies": ["stoker", "assembly_doll"]},
+  {"id": "assembler_den", "name": "暴走組み立て機", "threat": 2, "enemies": ["rivet_arm", "weld_arm", "assembler", "sledge_arm"]}
 ]

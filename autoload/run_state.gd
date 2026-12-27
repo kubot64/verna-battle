@@ -83,10 +83,14 @@ func note_floor_reached() -> void:
 	best_floor[id] = maxi(int(best_floor.get(id, 0)), dungeon.floor_index + 1)
 
 
-## ダンジョンをどれも1回以上踏破したか。town を渡すとその町だけ、空なら全部（スタッフロールは全部の6つで流す）
+## スタッフロールを流すまでに踏破する町。あとから増えた町（工場町クランツ）は含めない
+const CREDITS_TOWNS := ["verna", "mine_village"]
+
+
+## ダンジョンをどれも1回以上踏破したか。town を渡すとその町だけ、空ならヴェルナとドルムの6つ（スタッフロールを流す区切り）
 func all_cleared(town: String = "") -> bool:
 	for g in GameData.data.dungeons:
-		if (town == "" or g.town == town) and int(clears.get(g.id, 0)) <= 0:
+		if (g.town == town if town != "" else CREDITS_TOWNS.has(g.town)) and int(clears.get(g.id, 0)) <= 0:
 			return false
 	return true
 

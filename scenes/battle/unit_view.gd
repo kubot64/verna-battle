@@ -116,6 +116,11 @@ func body_center() -> Vector2:
 	return Vector2(size.x / 2.0, BODY_CENTER_Y) + slide
 
 
+## いま描いている体の中心（踏み込みや揺れも含む。画面の座標）。ボスの腕の関節をつなぐのに使う
+func drawn_center() -> Vector2:
+	return body_global_position() + Vector2(sin(shake * 30.0) * 7.0 * shake * shake_scale, (lunge - knock) * (-1.0 if unit.side == 0 else 1.0))
+
+
 ## 体の中心から足もと（地面）までの距離。効果のひびや炎をここから出す
 func ground_offset() -> float:
 	return BODY_RADIUS * (unit.size if unit != null else 1.0) + 8.0
@@ -144,8 +149,11 @@ func _draw() -> void:
 		body.a = 0.55
 	_draw_body(center, body)
 
-	# 目を付けて、ただの図形よりキャラクターらしくする
-	if alive:
+	# 目を付けて、ただの図形よりキャラクターらしくする（ボスの腕には付けない）
+	if unit.gimmick.has("arm_skill"):
+		if not alive:
+			_draw_cross(center)
+	elif alive:
 		var eye_y := -3.0 if unit.shape != "triangle" else -7.0
 		draw_circle(center + Vector2(-7, eye_y), 3.0, Color(0, 0, 0, 0.75))
 		draw_circle(center + Vector2(7, eye_y), 3.0, Color(0, 0, 0, 0.75))
@@ -226,6 +234,42 @@ func _draw_body(center: Vector2, body: Color) -> void:
 				var a := -PI / 2.0 + PI * i / 5.0
 				pts.append(center + Vector2(cos(a), sin(a)) * rr)
 			draw_colored_polygon(pts, body)
+		"rivet_arm":
+			# 鋲打ち腕: 三つの銃口が下を向く
+			draw_rect(Rect2(center + Vector2(-r, -r * 0.8), Vector2(r * 2.0, r * 0.95)), body)
+			for i in 3:
+				draw_rect(Rect2(center + Vector2(-r * 0.92 + r * 0.67 * i, r * 0.15), Vector2(r * 0.5, r * 0.85)), body.darkened(0.25))
+				draw_circle(center + Vector2(-r * 0.67 + r * 0.67 * i, -r * 0.33), r * 0.15, body.darkened(0.5))
+		"weld_arm":
+			# 溶接腕: 細くなった先に青い火
+			draw_colored_polygon(PackedVector2Array([
+				center + Vector2(-r * 0.85, -r * 0.9), center + Vector2(r * 0.85, -r * 0.9),
+				center + Vector2(r * 0.28, r * 0.45), center + Vector2(-r * 0.28, r * 0.45),
+			]), body)
+			draw_rect(Rect2(center + Vector2(-r * 0.7, -r * 0.55), Vector2(r * 1.4, r * 0.22)), body.darkened(0.45))
+			if hp > 0:
+				draw_colored_polygon(PackedVector2Array([
+					center + Vector2(-r * 0.24, r * 0.45), center + Vector2(r * 0.24, r * 0.45), center + Vector2(0, r * 1.25),
+				]), Color(0.65, 0.92, 1.0))
+		"sledge_arm":
+			# 鉄槌腕: 柄の先に大きな槌
+			draw_rect(Rect2(center + Vector2(-r * 0.2, -r), Vector2(r * 0.4, r)), body.darkened(0.35))
+			draw_rect(Rect2(center + Vector2(-r * 1.05, -r * 0.2), Vector2(r * 2.1, r * 1.1)), body)
+			draw_rect(Rect2(center + Vector2(-r * 1.05, r * 0.68), Vector2(r * 2.1, r * 0.22)), body.lightened(0.25))
+		"assembler":
+			# 暴走組み立て機: 角ばった炉の胴に、赤く燃える口
+			draw_colored_polygon(PackedVector2Array([
+				center + Vector2(-r * 0.62, -r), center + Vector2(r * 0.62, -r), center + Vector2(r * 1.05, -r * 0.45),
+				center + Vector2(r * 1.05, r * 0.6), center + Vector2(r * 0.7, r), center + Vector2(-r * 0.7, r),
+				center + Vector2(-r * 1.05, r * 0.6), center + Vector2(-r * 1.05, -r * 0.45),
+			]), body)
+			for x in [-0.82, 0.82]:
+				draw_circle(center + Vector2(r * x, -r * 0.05), r * 0.13, body.darkened(0.5))
+			draw_rect(Rect2(center + Vector2(-r * 0.55, r * 0.22), Vector2(r * 1.1, r * 0.5)), body.darkened(0.7))
+			if hp > 0:
+				draw_rect(Rect2(center + Vector2(-r * 0.47, r * 0.3), Vector2(r * 0.94, r * 0.34)), Color(1.0, 0.62, 0.2))
+				for i in 3:
+					draw_rect(Rect2(center + Vector2(-r * 0.27 + r * 0.24 * i, r * 0.22), Vector2(r * 0.07, r * 0.5)), body.darkened(0.7))
 		"square":
 			draw_rect(Rect2(center - Vector2(r, r) * 0.85, Vector2(r, r) * 1.7), body)
 		_:

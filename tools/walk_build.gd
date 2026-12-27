@@ -32,6 +32,10 @@ var tower: Dictionary = {}
 var tower_floor: Dictionary = {}
 ## 塔に付いて回る物（大きな車輪）。まわる中心は layout.look["spin"]
 var spin: Dictionary = {}
+## まわりつづける歯車: {"g"（立体）, "at"（中心）, "axis"（軸）, "speed"（1秒に回る角度）, "tower"（塔に付くか）}
+var turns: Array = []
+## 流れつづけるベルト: {"g"（立体）, "step"（同じ形がくり返すずれ）, "speed"（1秒に step いくつぶん動くか）}
+var movers: Array = []
 
 
 func _init(layout: Layout) -> void:
@@ -501,6 +505,28 @@ func bake(g: Geo) -> PackedByteArray:
 	for i in g.verts.size():
 		var c := encode(light(g.verts[i], g.norms[i], []))
 		out.encode_u32(i * 4, c.to_abgr32())
+	return out
+
+
+## まわる物の灯り。回っても灯りの当たり方が一緒に回らないよう、一周ぶんをならす
+func bake_turn(t: Dictionary) -> PackedByteArray:
+	var g: Geo = t["g"]
+	var out := PackedByteArray()
+	out.resize(g.verts.size() * 4)
+	var turn: Array[Basis] = []
+	for k in 8:
+		turn.append(Basis(t["axis"], TAU * k / 8.0))
+	var known: Dictionary = {}
+	for i in g.verts.size():
+		var o: Vector3 = g.verts[i] - t["at"]
+		# 軸からの遠さと面の傾きが同じなら、ならした灯りも同じ
+		var key := [snappedf(o.dot(t["axis"]), 0.05), snappedf(o.length(), 0.1), snappedf(g.norms[i].dot(t["axis"]), 0.1), snappedf(g.norms[i].dot(o.normalized()), 0.25)]
+		if not known.has(key):
+			var sum := Vector3.ZERO
+			for q in turn:
+				sum += light(t["at"] + q * o, q * g.norms[i], [])
+			known[key] = encode(sum / turn.size()).to_abgr32()
+		out.encode_u32(i * 4, known[key])
 	return out
 
 

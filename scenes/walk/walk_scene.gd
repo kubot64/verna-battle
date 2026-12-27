@@ -1,5 +1,5 @@
 extends Control
-## 歩くダンジョン（ヴェルナの3つ）。斜め見下ろしの3Dの場所を3人で歩き、見えている敵に触れると戦闘になる。
+## 歩くダンジョン。斜め見下ろしの3Dの場所を3人で歩き、見えている敵に触れると戦闘になる。
 ##
 ## - 画面を押した所へ歩く。押したまま動かすと、指のほうへ歩き続ける。矢印キーと WASD でも歩ける。
 ## - 敵の群れはダンジョンの階ごとに1つ（雑魚4つとボス）。倒した群れは消え、4つ倒すとボスの部屋の門が開く。
@@ -76,12 +76,17 @@ var _motes: MeshInstance3D
 var _drift := Vector3.ZERO
 ## 塔に付いて回る物（巻き上げ塔の車輪）
 var _spin: Node3D
+## まわりつづける歯車と、流れつづけるベルト（止まらない歯車工場）
+var _turns: Array = []
+var _movers: Array = []
 var _clock := 0.0
 ## 戦闘の仕掛けの気配（落盤・吹雪）。次に起こるまでの秒と、いまの強さ
 var _stir_wait := 5.0
 var _gust := 0.0
 var _shake := 0.0
 
+## ベルトに運ばれているだけで、歩いてはいない
+var _carried := false
 var _pressing := false
 var _press_time := 0.0
 var _press_at := Vector2.ZERO
@@ -299,6 +304,8 @@ func _make_group(i: int) -> FoeGroup:
 	g._goal = g.home
 	var enc = GameData.data.find_encounter(_run.picks[i])
 	var ids: Array = enc.enemies.duplicate()
+	# ボスの腕は、体の図の一部として描く
+	ids = ids.filter(func(id): return not GameData.data.enemies[id].gimmick.has("arm_skill"))
 	if not g.boss:
 		# 格の高い敵が先頭に立つ
 		ids.sort_custom(func(a, b): return GameData.data.enemies[a].rank > GameData.data.enemies[b].rank)
@@ -476,6 +483,11 @@ func _step_lurker(dt: float) -> void:
 ## 空中の粉。仲間のまわりだけに置き、シェーダーの中で回す（motes.gdshader）
 func _build_motes() -> void:
 	_spin = _tower.get_node_or_null("Spin") if _tower != null else null
+	for c in _view.find_children("*", "MeshInstance3D", true, false):
+		if c.has_meta("axis"):
+			_turns.append(c)
+		elif c.has_meta("step"):
+			_movers.append(c)
 	if not _layout.look.has("motes"):
 		return
 	var d: Dictionary = _layout.look["motes"]
@@ -497,6 +509,12 @@ func _step_stir(dt: float) -> void:
 		var a := sin(_clock * 0.21) * 1.4 + sin(_clock * 0.9) * 0.05
 		var turn := Basis(Vector3(sin(PI / 4), 0, cos(PI / 4)), a)
 		_spin.transform = Transform3D(turn, c - turn * c)
+	for t in _turns:
+		var at: Vector3 = t.get_meta("at")
+		var way := Basis(t.get_meta("axis"), fposmod(_clock * float(t.get_meta("speed")), TAU))
+		t.transform = Transform3D(way, at - way * at)
+	for b in _movers:
+		b.position = b.get_meta("step") * fposmod(_clock * float(b.get_meta("speed")), 1.0)
 	_shake = maxf(_shake - dt * 1.6, 0.0)
 	_gust = maxf(_gust - dt * 0.35, 0.0)
 	if _layout.look.has("stir") and dt > 0.0:
@@ -845,9 +863,22 @@ func _slide(dir: Vector2, step: float) -> Vector2:
 	return _pos
 
 
+## 動くベルトの上なら、流れる向き。でなければ ZERO
+func _belt(p: Vector2) -> Vector2:
+	for b in _layout.look.get("belts", []):
+		if (b["rect"] as Rect2).has_point(p):
+			return b["dir"]
+	return Vector2.ZERO
+
+
 func _walk(dt: float) -> void:
 	var from := _pos
 	var step := SPEED * dt
+	var belt := _belt(_pos)
+	var push: float = _layout.look.get("belt_speed", 0.0)
+	if belt != Vector2.ZERO:
+		# 流れに乗れば速く、さからえば遅い
+		step += _facing.dot(belt) * push * dt
 	var key := _keys()
 	if key != Vector2.ZERO:
 		_goal = null
@@ -884,12 +915,18 @@ func _walk(dt: float) -> void:
 	var moved := _pos - from
 	var speed := moved.length() / maxf(dt, 0.001)
 	_debug_speed = speed
-	if moved.length() > 0.0005:
+	_carried = belt != Vector2.ZERO and moved.length() <= 0.0005
+	if _carried and free_at(_pos + belt * push * dt):
+		# 立ち止まっていれば、そのまま運ばれる
+		_pos += belt * push * dt
+		if _trail[_trail.size() - 1].distance_to(_pos) > 0.08:
+			_trail.append(_pos)
+	elif moved.length() > 0.0005:
 		_facing = moved.normalized()
 		if _trail.is_empty() or _trail[_trail.size() - 1].distance_to(_pos) > 0.08:
 			_trail.append(_pos)
-			if _trail.size() > 60:
-				_trail.remove_at(0)
+	while _trail.size() > 60:
+		_trail.remove_at(0)
 	_place_party(dt, speed)
 
 
@@ -926,10 +963,12 @@ func _place_party(dt: float, speed: float) -> void:
 		var face := p - was if dt > 0.0 else _facing
 		if i == 0:
 			face = _facing
+		elif _carried and _belt(p) != Vector2.ZERO:
+			face = Vector2.ZERO
 		if face.length() > 0.004:
 			var a := atan2(face.x, face.y)
 			fig.rotation.y = lerp_angle(fig.rotation.y, a, minf(dt * 14.0, 1.0)) if dt > 0.0 else a
-		fig.animate(dt, speed if i == 0 else minf(p.distance_to(was) / maxf(dt, 0.001), 7.0))
+		fig.animate(dt, speed if i == 0 else (0.0 if face == Vector2.ZERO else minf(p.distance_to(was) / maxf(dt, 0.001), 7.0)))
 
 
 # --- 進行 ------------------------------------------------------------------

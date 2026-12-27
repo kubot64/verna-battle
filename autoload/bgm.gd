@@ -61,6 +61,17 @@ const SONGS := {
 			"D2 - - - - - A1 - F2 - - - - - C2 - G2 - - - - - D2 - A1 - - - - - E2 - D2 - - - - - A1 - F2 - - - - - C2 - Bb1 - - - - - F2 - A1 - - - - - E2 -"},
 	]},
 	# 崩れかけの坑道を歩く: 重い車輪がきしむような低い拍に、鎚を打つような短い音がこだまする
+	# 止まらない歯車工場を歩く: 機械の打つ拍子の上で、重い低音とせわしない歯車の音がかみ合う
+	"factory": {"bpm": 108, "tracks": [
+		{"wave": "triangle", "vol": 0.10, "attack": 0.008, "notes":
+			"D2 . D2 . A1 . D2 . D2 . D2 . F2 . E2 . C2 . C2 . G1 . C2 . C2 . C2 . E2 . D2 . Bb1 . Bb1 . F1 . Bb1 . Bb1 . Bb1 . D2 . C2 . A1 . A1 . E1 . A1 . A1 . C#2 . E2 . G2 ."},
+		{"wave": "triangle", "vol": 0.034, "attack": 0.5, "notes":
+			"D3+F3+A3 - - - - - - - D3+G3+Bb3 - - - - - - - C3+E3+G3 - - - - - - - C3+F3+A3 - - - - - - - Bb2+D3+F3 - - - - - - - Bb2+Eb3+G3 - - - - - - - A2+E3+G3 - - - - - - - A2+C#3+G3 - - - - - - -"},
+		{"wave": "sine", "vol": 0.036, "attack": 0.003, "notes":
+			"D5 . A4 D5 . F5 . A4 D5 . Bb4 D5 . G5 . Bb4 C5 . G4 C5 . E5 . G4 C5 . A4 C5 . F5 . A4 D5 . Bb4 D5 . F5 . Bb4 Eb5 . Bb4 Eb5 . G5 . Bb4 E5 . A4 E5 . G5 . A4 E5 . C#5 E5 . A5 . G5"},
+		{"wave": "triangle", "vol": 0.056, "attack": 0.06, "notes":
+			". . . . A3 - D4 - F4 - - - E4 - D4 - E4 - - - - - C4 - G3 - - - - - - - . . . . F4 - G4 - A4 - - - G4 - F4 - E4 - - - G4 - F4 - E4 - - - C#4 - - -"},
+	]},
 	"quarry": {"bpm": 72, "tracks": [
 		{"wave": "sine", "vol": 0.12, "attack": 0.12, "notes":
 			"E2 - - - - - - - B1 - - - - - - - C2 - - - - - - - G2 - - - - - - - A1 - - - - - - - E2 - - - - - - - F#2 - - - - - - - B1 - - - - - - -"},

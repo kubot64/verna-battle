@@ -14,6 +14,7 @@ const LAYOUTS := {
 	"collapsing_shaft": preload("res://scenes/walk/shaft_layout.gd"),
 	"frozen_pass": preload("res://scenes/walk/pass_layout.gd"),
 	"sealed_quarry": preload("res://scenes/walk/quarry_layout.gd"),
+	"gear_works": preload("res://scenes/walk/gearworks_layout.gd"),
 }
 const Geo = preload("res://scenes/walk/geo.gd")
 const DIR := "res://assets/walk/"
@@ -286,6 +287,10 @@ func put_place(id: String, view: SubViewport) -> Node3D:
 		c.material_override = m["solid"]
 	for c in house.get_node("Floor").get_children():
 		c.material_override = m["floor"]
+	if house.has_node("Movers"):
+		for c in house.get_node("Movers").get_children():
+			c.material_override = m["solid"]
+			c.extra_cull_margin = 2.0
 	var tower: Node3D = null
 	if house.has_node("Tower"):
 		tower = house.get_node("Tower")
@@ -305,6 +310,15 @@ func put_place(id: String, view: SubViewport) -> Node3D:
 				c.material_override = m["tower"]
 				# 動かして見せるので、画面の外の判定は広めにとる
 				c.extra_cull_margin = 200.0
+	if house.has_node("Turns"):
+		for c in house.get_node("Turns").get_children():
+			c.material_override = m["solid"]
+			if c.get_meta("tower"):
+				# 塔に付く歯車は、塔と一緒に動くように中へ入れる
+				c.material_override = m["tower"]
+				c.extra_cull_margin = 200.0
+				c.owner = null
+				c.reparent(tower, false)
 	view.add_child(house)
 	if l.look.has("dry"):
 		return tower

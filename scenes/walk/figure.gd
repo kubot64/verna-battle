@@ -15,12 +15,14 @@ var radius := 0.3
 var tall := 1.3
 var beast := false
 var still := false
-## 動き方: ""（人かネズミ）、"bat"、"doll"、"crab"、"jaw"
+## 動き方: ""（人かネズミ）、"bat"、"doll"、"crab"、"jaw"、"assembler" など
 var kind := ""
 var _mat: Material
 var _body: Node3D
 var _limbs: Array[Node3D] = []
 var _tail: Array[Node3D] = []
+## 背中のぜんまいの鍵（あれば回りつづける）
+var _key: Node3D
 var _phase := 0.0
 var _pace := 0.0
 var _lift := 0.0
@@ -68,6 +70,16 @@ func setup(id: String, col: Color, mat: Material) -> void:
 			_mite(c)
 		"stone_guardian":
 			_guardian(c)
+		"windup_rat":
+			_windup(c)
+		"assembly_doll":
+			_assembled(c)
+		"mender":
+			_mender(c)
+		"stoker":
+			_stoker(c)
+		"assembler":
+			_assembler(c)
 		"crystal":
 			var g := Geo.new()
 			_gems(g, Transform3D.IDENTITY, 1.05, c, 0.75)
@@ -980,6 +992,305 @@ func _guardian(c: Color) -> void:
 	_tail.append(head)
 
 
+## 歯車。面の向きが b の y
+func _cog(g: Geo, b: Transform3D, n: int, rad: float, wide: float, c: Color) -> void:
+	g.cyl(b * Geo.at(0, -wide / 2, 0), rad * 0.84, rad * 0.84, wide, n * 2, c)
+	for k in n:
+		g.box(b * Geo.at(0, 0, 0, TAU * k / n) * Geo.at(0, 0, rad * 0.90), Vector3(rad * 0.30, wide * 0.92, rad * 0.30), Geo.dim(c, 0.85))
+	g.cyl(b * Geo.at(0, -wide * 0.7, 0), rad * 0.30, rad * 0.30, wide * 1.4, 8, Geo.dim(c, 1.35))
+
+
+## 背中のぜんまいの鍵。animate で回りつづける
+func _wind_key(at: Vector3, s: float, c: Color) -> void:
+	var g := Geo.new()
+	g.rod(Vector3.ZERO, Vector3(0, 0, -0.16 * s), 0.028 * s, IRON, 5)
+	for d in [-1, 1]:
+		g.torus(Geo.at(d * 0.095 * s, 0, -0.20 * s, 0, PI / 2), 0.08 * s, 0.026 * s, 9, 4, c)
+	_key = _part(_body, g, at)
+
+
+## ぜんまいネズミ: 真鍮の丸い殻に、背中の鍵。ばねの尾
+func _windup(c: Color) -> void:
+	beast = true
+	radius = 0.32
+	tall = 0.62
+	var brass := Color(c.r * 1.05, c.g * 1.0, c.b * 0.9, 0)
+	_body = Node3D.new()
+	add_child(_body)
+	var g := Geo.new()
+	g.ball(Geo.at(0, 0.29, -0.08), Vector3(0.23, 0.21, 0.32), 10, brass)
+	g.lathe(Geo.at(0, 0.29, -0.06, 0, PI / 2), [Vector2(0.232, -0.02), Vector2(0.238, 0.02)], 12, IRON, null, 0.92)
+	g.box(Geo.at(0, 0.17, -0.06), Vector3(0.32, 0.07, 0.50), Geo.dim(IRON, 1.4))
+	g.lathe(Geo.at(0, 0.28, 0.20, 0, PI / 2), [Vector2(0.16, 0.0), Vector2(0.13, 0.12), Vector2(0.05, 0.27), Vector2(0, 0.28)], 9, Geo.dim(brass, 1.12))
+	g.ball(Geo.at(0, 0.28, 0.48), Vector3(0.04, 0.04, 0.04), 5, Color(0.55, 0.16, 0.10, 0))
+	for d in [-1, 1]:
+		g.cyl(Geo.at(d * 0.13, 0.47, 0.13, 0, PI / 2 - 0.2), 0.10, 0.10, 0.03, 9, Geo.dim(brass, 0.8))
+		g.ball(Geo.at(d * 0.085, 0.35, 0.34), Vector3(0.036, 0.040, 0.03), 5, Color(1.0, 0.42, 0.14, 1.0))
+		for k in 3:
+			g.ball(Geo.at(d * 0.215, 0.33, -0.22 + k * 0.13), Vector3(0.022, 0.022, 0.022), 4, Geo.dim(brass, 0.6))
+	_part(_body, g, Vector3.ZERO)
+	for q in [[-0.16, 0.14], [0.16, -0.24], [0.16, 0.14], [-0.16, -0.24]]:
+		var leg := Geo.new()
+		leg.rod(Vector3.ZERO, Vector3(0, -0.10, 0), 0.026, IRON, 4)
+		leg.cyl(Geo.at(-0.03, -0.09, 0, 0, 0, -PI / 2), 0.07, 0.07, 0.06, 8, Geo.dim(brass, 0.62))
+		_limbs.append(_part(self, leg, Vector3(q[0], 0.16, q[1])))
+	var prev: Node3D = _body
+	var at := Vector3(0, 0.24, -0.38)
+	for k in 4:
+		var t := Geo.new()
+		t.torus(Geo.at(0, 0, -0.05, 0, PI / 2 - 0.3), 0.055 - k * 0.008, 0.014, 8, 3, STEEL)
+		t.torus(Geo.at(0, 0, -0.11, 0, PI / 2 - 0.3), 0.050 - k * 0.008, 0.014, 8, 3, STEEL)
+		var seg := _part(prev, t, at)
+		_tail.append(seg)
+		prev = seg
+		at = Vector3(0, 0, -0.13)
+	_wind_key(Vector3(0, 0.44, -0.18), 1.15, Geo.dim(brass, 1.15))
+	_key.rotation.x = PI / 2 - 0.35
+
+
+## 組み立て人形: 胸の板がまだ無く、中の歯車が見える。右腕は大きなレンチ
+func _assembled(c: Color) -> void:
+	kind = "doll"
+	radius = 0.34
+	tall = 1.45
+	var shell := Color(c.r, c.g, c.b, 0)
+	var bone := Geo.dim(IRON, 1.7)
+	_body = Node3D.new()
+	add_child(_body)
+	for d in [-1, 1]:
+		var leg := Geo.new()
+		leg.rod(Vector3(0, 0, 0), Vector3(0, -0.32, 0), 0.045, bone, 5)
+		leg.ball(Geo.at(0, -0.16, 0), Vector3(0.07, 0.07, 0.07), 6, Color(0.60, 0.43, 0.18, 0))
+		leg.box(Geo.at(0, -0.37, 0.05), Vector3(0.18, 0.10, 0.29), shell)
+		_limbs.append(_part(self, leg, Vector3(d * 0.14, 0.42, 0)))
+	var g := Geo.new()
+	g.box(Geo.at(0, 0.46, 0), Vector3(0.36, 0.12, 0.22), shell)
+	g.rod(Vector3(0, 0.46, -0.05), Vector3(0, 0.98, -0.05), 0.05, bone, 6)
+	# 片側だけ付いた胸の板と、見えている歯車
+	for k in 3:
+		g.torus(Geo.at(0, 0.62 + k * 0.12, 0), 0.23 - absf(k - 1) * 0.02, 0.024, 10, 4, bone)
+	g.lathe(Geo.at(0, 0, 0, 0.0), [Vector2(0.20, 0.54), Vector2(0.27, 0.68), Vector2(0.27, 0.86), Vector2(0.16, 0.97), Vector2(0, 0.97)], 4, shell, null, 0.8)
+	_cog(g, Geo.at(0.05, 0.75, 0.19, 0, PI / 2), 8, 0.13, 0.06, Color(0.62, 0.44, 0.17, 0))
+	_cog(g, Geo.at(-0.11, 0.64, 0.19, 0, PI / 2), 6, 0.085, 0.06, Color(0.58, 0.32, 0.18, 0))
+	# 頭: 目が片方だけ
+	g.rod(Vector3(0, 0.95, 0), Vector3(0, 1.08, 0), 0.05, bone, 5)
+	g.lathe(Geo.at(0, 1.05, 0), [Vector2(0.15, 0.0), Vector2(0.205, 0.12), Vector2(0.18, 0.28), Vector2(0.09, 0.36), Vector2(0, 0.37)], 9, Geo.dim(shell, 1.12))
+	g.cyl(Geo.at(0.075, 1.21, 0.165, 0, PI / 2), 0.07, 0.07, 0.05, 9, Color(0.60, 0.43, 0.18, 0))
+	g.cyl(Geo.at(0.075, 1.21, 0.20, 0, PI / 2), 0.045, 0.045, 0.03, 8, Color(1.0, 0.50, 0.16, 1.0))
+	g.cyl(Geo.at(-0.085, 1.21, 0.155, 0, PI / 2), 0.055, 0.055, 0.03, 8, Color(0.03, 0.03, 0.035, 0))
+	g.box(Geo.at(0, 1.09, 0.17), Vector3(0.14, 0.03, 0.05), Color(0.03, 0.03, 0.035, 0))
+	_part(_body, g, Vector3.ZERO)
+	for d in [-1, 1]:
+		var arm := Geo.new()
+		arm.ball(Geo.at(0, 0, 0), Vector3(0.09, 0.09, 0.09), 7, shell)
+		arm.rod(Vector3.ZERO, Vector3(0, -0.36, 0), 0.042, bone, 5)
+		arm.ball(Geo.at(0, -0.20, 0), Vector3(0.062, 0.062, 0.062), 6, Color(0.60, 0.43, 0.18, 0))
+		if d == 1:
+			arm.rod(Vector3(0, -0.36, -0.06), Vector3(0, -0.30, 0.44), 0.045, STEEL, 5)
+			for e in [-1, 1]:
+				arm.box(Geo.at(0, -0.29 + e * 0.085, 0.53, 0, e * -0.25), Vector3(0.09, 0.07, 0.22), STEEL)
+			arm.box(Geo.at(0, -0.29, 0.44), Vector3(0.10, 0.22, 0.08), Geo.dim(STEEL, 0.85))
+		else:
+			arm.ball(Geo.at(0, -0.40, 0), Vector3(0.085, 0.085, 0.085), 6, shell)
+		_limbs.append(_part(_body, arm, Vector3(d * 0.31, 0.86, 0)))
+	_wind_key(Vector3(0, 0.74, -0.20), 1.3, Color(0.62, 0.44, 0.17, 0))
+	_tail.append(Node3D.new())
+	_body.add_child(_tail[0])
+
+
+## 直し屋: 丸い胴の小さな機械。片手に青い火、背に道具の箱
+func _mender(c: Color) -> void:
+	kind = "doll"
+	radius = 0.36
+	tall = 1.05
+	var shell := Color(c.r, c.g, c.b, 0)
+	var brass := Color(0.62, 0.44, 0.17, 0)
+	_body = Node3D.new()
+	add_child(_body)
+	for d in [-1, 1]:
+		var leg := Geo.new()
+		leg.rod(Vector3.ZERO, Vector3(0, -0.14, 0), 0.06, Geo.dim(IRON, 1.6), 5)
+		leg.box(Geo.at(0, -0.18, 0.03), Vector3(0.17, 0.08, 0.26), Geo.dim(IRON, 1.6))
+		_limbs.append(_part(self, leg, Vector3(d * 0.16, 0.22, 0)))
+	var g := Geo.new()
+	g.ball(Geo.at(0, 0.52, 0), Vector3(0.34, 0.34, 0.32), 11, shell)
+	g.torus(Geo.at(0, 0.52, 0), 0.335, 0.03, 14, 4, brass)
+	# 大きな丸い目
+	g.cyl(Geo.at(0, 0.62, 0.26, 0, PI / 2 - 0.2), 0.16, 0.15, 0.09, 12, brass)
+	g.cyl(Geo.at(0, 0.64, 0.33, 0, PI / 2 - 0.2), 0.11, 0.11, 0.04, 12, Color(0.30, 0.85, 0.45, 0.6))
+	g.cyl(Geo.at(0, 0.84, 0), 0.11, 0.05, 0.10, 8, brass)
+	g.rod(Vector3(0, 0.92, 0), Vector3(0.06, 1.06, -0.02), 0.016, STEEL, 4)
+	g.ball(Geo.at(0.06, 1.08, -0.02), Vector3(0.04, 0.04, 0.04), 5, Color(0.45, 0.95, 0.62, 0.8))
+	# 背の道具箱
+	g.box(Geo.at(0, 0.58, -0.36), Vector3(0.44, 0.34, 0.20), Color(0.42, 0.13, 0.09, 0))
+	g.rod(Vector3(-0.12, 0.72, -0.36), Vector3(-0.20, 1.0, -0.40), 0.03, STEEL, 5)
+	g.rod(Vector3(0.10, 0.72, -0.36), Vector3(0.14, 0.94, -0.36), 0.035, Shapes.WOOD, 5)
+	g.box(Geo.at(0.14, 0.97, -0.36), Vector3(0.17, 0.08, 0.08), Geo.dim(IRON, 2.0))
+	_part(_body, g, Vector3.ZERO)
+	for d in [-1, 1]:
+		var arm := Geo.new()
+		arm.ball(Geo.at(0, 0, 0), Vector3(0.07, 0.07, 0.07), 6, brass)
+		arm.rod(Vector3.ZERO, Vector3(d * 0.06, -0.22, 0.05), 0.04, Geo.dim(IRON, 1.6), 5)
+		if d == 1:
+			arm.rod(Vector3(0.06, -0.22, 0.05), Vector3(0.06, -0.20, 0.26), 0.04, brass, 6)
+			arm.lathe(Geo.at(0.06, -0.20, 0.26, 0, PI / 2), [Vector2(0.05, 0.0), Vector2(0.055, 0.05), Vector2(0, 0.20)], 6, Color(0.45, 0.80, 1.0, 1.0))
+		else:
+			for e in [-1, 1]:
+				arm.box(Geo.at(-0.06 + e * 0.05, -0.27, 0.10, 0, 0.5), Vector3(0.04, 0.05, 0.16), STEEL)
+		_limbs.append(_part(_body, arm, Vector3(d * 0.35, 0.56, 0)))
+	_tail.append(Node3D.new())
+	_body.add_child(_tail[0])
+
+
+## 炉番: 腹が炉になった大きな機械。背の煙突に火の粉、手に石炭すくい
+func _stoker(c: Color) -> void:
+	kind = "golem"
+	scale = Vector3.ONE * 1.28
+	radius = 0.46 * 1.28
+	tall = 1.55 * 1.28
+	var shell := Color(c.r * 0.95, c.g * 0.95, c.b * 0.95, 0)
+	var iron := Geo.dim(IRON, 1.5)
+	var brass := Color(0.60, 0.42, 0.17, 0)
+	_body = Node3D.new()
+	add_child(_body)
+	for d in [-1, 1]:
+		var leg := Geo.new()
+		leg.cyl(Geo.at(0, -0.28, 0), 0.11, 0.13, 0.30, 7, iron)
+		leg.box(Geo.at(0, -0.34, 0.04), Vector3(0.28, 0.13, 0.38), Geo.dim(shell, 0.8))
+		_limbs.append(_part(self, leg, Vector3(d * 0.21, 0.40, 0)))
+	var g := Geo.new()
+	# 樽のような炉の腹
+	g.lathe(Transform3D.IDENTITY, [Vector2(0.28, 0.36), Vector2(0.42, 0.52), Vector2(0.46, 0.80), Vector2(0.40, 1.04), Vector2(0.20, 1.16), Vector2(0, 1.16)], 10, shell, null, 0.92)
+	for y in [0.54, 1.00]:
+		g.torus(Geo.at(0, y, 0), 0.43, 0.035, 14, 4, brass)
+	g.box(Geo.at(0, 0.76, 0.41), Vector3(0.46, 0.36, 0.08), iron)
+	g.box(Geo.at(0, 0.75, 0.445), Vector3(0.36, 0.25, 0.05), Color(1.0, 0.30, 0.06, 0.45))
+	g.box(Geo.at(0, 0.69, 0.46), Vector3(0.26, 0.11, 0.05), Color(1.0, 0.50, 0.14, 0.7))
+	for k in 4:
+		g.box(Geo.at(-0.135 + k * 0.09, 0.75, 0.485), Vector3(0.028, 0.28, 0.03), IRON)
+	# 小さな頭
+	g.lathe(Geo.at(0, 1.14, 0.08), [Vector2(0.17, 0.0), Vector2(0.18, 0.12), Vector2(0.12, 0.22), Vector2(0, 0.24)], 9, Geo.dim(shell, 1.15))
+	for d in [-1, 1]:
+		g.box(Geo.at(d * 0.07, 1.24, 0.25), Vector3(0.06, 0.04, 0.03), Color(1.0, 0.62, 0.22, 1.0))
+		g.lathe(Geo.at(d * 0.44, 1.02, 0, 0, 0, d * -0.4), [Vector2(0.21, 0.0), Vector2(0.17, 0.11), Vector2(0, 0.17)], 8, iron)
+	# 背の2本の煙突
+	for d in [-1, 1]:
+		g.lathe(Geo.at(d * 0.16, 0.95, -0.36, 0, -0.12), [Vector2(0.09, 0.0), Vector2(0.08, 0.60), Vector2(0.11, 0.62), Vector2(0.11, 0.70), Vector2(0.06, 0.70)], 8, Geo.dim(iron, 1.1))
+		g.ball(Geo.at(d * 0.16, 1.63, -0.45), Vector3(0.06, 0.04, 0.06), 6, Color(1.0, 0.45, 0.12, 0.9))
+	_part(_body, g, Vector3.ZERO)
+	for d in [-1, 1]:
+		var arm := Geo.new()
+		arm.cyl(Geo.at(0, -0.30, 0), 0.085, 0.10, 0.32, 7, iron)
+		arm.ball(Geo.at(0, -0.30, 0), Vector3(0.11, 0.11, 0.11), 7, brass)
+		arm.cyl(Geo.at(0, -0.58, 0.03), 0.14, 0.11, 0.28, 8, shell)
+		if d == 1:
+			arm.rod(Vector3(0, -0.60, -0.36), Vector3(0, -0.42, 0.56), 0.035, Shapes.WOOD, 6)
+			arm.box(Geo.at(0, -0.38, 0.72, 0, -0.2), Vector3(0.30, 0.05, 0.36), Geo.dim(STEEL, 0.8))
+			for e in [-1, 1]:
+				arm.box(Geo.at(e * 0.15, -0.34, 0.72, 0, -0.2), Vector3(0.03, 0.10, 0.36), Geo.dim(STEEL, 0.7))
+		_limbs.append(_part(_body, arm, Vector3(d * 0.52, 0.98, 0)))
+
+
+## 暴走組み立て機: 台に据えられた大きな機械。近づくと3本の腕を広げる。
+## 腕は、鋲打ち（左上）、溶接（左）、鉄槌（右）
+func _assembler(c: Color) -> void:
+	kind = "assembler"
+	rooted = true
+	radius = 1.7
+	tall = 5.0
+	up = 0.0
+	_risen = 0.0
+	scale = Vector3.ONE * 1.15
+	var shell := Color(c.r * 0.78, c.g * 0.72, c.b * 0.74, 0)
+	var iron := Geo.dim(IRON, 1.6)
+	var brass := Color(0.64, 0.45, 0.18, 0)
+	var fire := Color(1.0, 0.46, 0.13, 1.0)
+	# 床に据えた脚と、回る台
+	var f := Geo.new()
+	f.cyl(Geo.at(0, 0, 0), 1.55, 1.45, 0.30, 16, iron)
+	f.torus(Geo.at(0, 0.32, 0), 1.35, 0.08, 20, 4, brass)
+	for k in 4:
+		var m := Geo.at(0, 0, 0, PI / 4 + k * PI / 2)
+		f.box(m * Geo.at(0, 0.20, 1.55), Vector3(0.55, 0.40, 0.95), Geo.dim(shell, 0.7))
+		f.ball(m * Geo.at(0, 0.42, 1.75), Vector3(0.12, 0.08, 0.12), 6, brass)
+	f.cyl(Geo.at(0, 0.3, 0), 0.95, 0.75, 0.55, 12, Geo.dim(iron, 0.8))
+	_part(self, f, Vector3.ZERO)
+	_body = Node3D.new()
+	add_child(_body)
+	var g := Geo.new()
+	# 炉を抱えた胴
+	g.lathe(Geo.at(0, 0, 0, PI / 8), [Vector2(1.00, 0.85), Vector2(1.45, 1.25), Vector2(1.50, 2.35), Vector2(1.10, 2.85), Vector2(0, 2.85)], 8, shell, Geo.dim(shell, 0.9), 0.86)
+	for y in [1.28, 2.36]:
+		g.lathe(Geo.at(0, 0, 0, PI / 8), [Vector2(1.52, y - 0.09), Vector2(1.60, y - 0.06), Vector2(1.60, y + 0.06), Vector2(1.52, y + 0.09)], 8, iron, null, 0.86)
+	g.cyl(Geo.at(0, 1.80, 1.10, 0, PI / 2), 0.80, 0.72, 0.24, 14, brass)
+	g.cyl(Geo.at(0, 1.80, 1.28, 0, PI / 2), 0.62, 0.62, 0.10, 14, Color(1.0, 0.28, 0.05, 0.42))
+	g.cyl(Geo.at(0, 1.72, 1.33, 0, PI / 2), 0.42, 0.42, 0.08, 12, Color(1.0, 0.48, 0.12, 0.62))
+	for k in 5:
+		g.box(Geo.at(-0.44 + k * 0.22, 1.80, 1.44), Vector3(0.06, 1.24 - absf(k - 2) * 0.17, 0.06), IRON)
+	g.box(Geo.at(0, 1.80, 1.45), Vector3(1.30, 0.07, 0.06), IRON)
+	# わきで回る歯車と、背の煙突
+	for d in [-1, 1]:
+		_cog(g, Geo.at(d * 1.42, 1.55, 0.15, 0, 0, PI / 2), 12, 0.52, 0.18, brass)
+		g.lathe(Geo.at(d * 0.55, 2.5, -0.85, 0, -0.10), [Vector2(0.24, 0.0), Vector2(0.20, 1.5), Vector2(0.27, 1.55), Vector2(0.27, 1.75), Vector2(0.17, 1.75)], 9, iron)
+		g.ball(Geo.at(d * 0.55, 4.18, -1.02), Vector3(0.17, 0.10, 0.17), 7, fire)
+	_part(_body, g, Vector3.ZERO)
+	# 頭: 首の伸びた、目玉がひとつの運転台
+	var head := Node3D.new()
+	head.position = Vector3(0, 2.85, 0.15)
+	_body.add_child(head)
+	var u := Geo.new()
+	u.cyl(Geo.at(0, -0.05, 0), 0.34, 0.28, 0.42, 9, iron)
+	u.lathe(Geo.at(0, 0.32, 0.05, PI / 6), [Vector2(0.46, 0.0), Vector2(0.62, 0.22), Vector2(0.60, 0.62), Vector2(0.34, 0.90), Vector2(0, 0.94)], 6, Geo.dim(shell, 1.12))
+	u.cyl(Geo.at(0, 0.72, 0.48, 0, PI / 2), 0.34, 0.30, 0.22, 12, brass)
+	u.cyl(Geo.at(0, 0.72, 0.68, 0, PI / 2), 0.23, 0.23, 0.05, 12, Color(1.0, 0.24, 0.10, 1.0))
+	u.cyl(Geo.at(0, 0.72, 0.72, 0, PI / 2), 0.09, 0.09, 0.05, 8, Color(1.0, 0.86, 0.55, 1.0))
+	u.box(Geo.at(0, 0.98, 0.42, 0, 0.35), Vector3(0.92, 0.10, 0.46), iron)
+	for d in [-1, 1]:
+		u.rod(Vector3(d * 0.42, 0.95, -0.05), Vector3(d * 0.66, 1.45, -0.15), 0.035, STEEL, 4)
+		u.ball(Geo.at(d * 0.66, 1.48, -0.15), Vector3(0.08, 0.08, 0.08), 6, Color(1.0, 0.50, 0.16, 0.9))
+	_part(head, u, Vector3.ZERO)
+	_tail.append(head)
+	_tail.append(head)
+	# 腕: [肩, 色, 上腕の長さ, 前腕の長さ]。先の形は腕ごとにちがう
+	var arms := [[Vector3(-1.05, 2.75, -0.15), Color(0.62, 0.33, 0.17, 0), 1.75, 1.45], [Vector3(-1.45, 1.95, 0.35), Color(0.24, 0.43, 0.52, 0), 1.35, 1.35], [Vector3(1.20, 2.60, 0.05), Color(0.42, 0.38, 0.35, 0), 1.80, 1.45]]
+	for i in 3:
+		var a: Array = arms[i]
+		var col: Color = a[1]
+		var upper := Geo.new()
+		upper.ball(Transform3D.IDENTITY, Vector3(0.40, 0.40, 0.40), 9, iron)
+		upper.cyl(Geo.at(0, 0, -0.28, 0, PI / 2), 0.24, 0.24, 0.56, 9, brass)
+		for e in [-1, 1]:
+			upper.box(Geo.at(e * 0.17, float(a[2]) / 2, 0), Vector3(0.13, float(a[2]), 0.30), col)
+		upper.rod(Vector3(0, 0.3, 0.12), Vector3(0, float(a[2]) - 0.2, 0.12), 0.09, STEEL, 6)
+		var n1 := _part(_body, upper, a[0])
+		var fore := Geo.new()
+		fore.cyl(Geo.at(-0.30, 0, 0, 0, 0, -PI / 2), 0.30, 0.30, 0.60, 11, brass)
+		fore.box(Geo.at(0, float(a[3]) / 2, 0), Vector3(0.30, float(a[3]), 0.36), Geo.dim(col, 1.1))
+		fore.box(Geo.at(0, float(a[3]) * 0.55, 0), Vector3(0.38, 0.16, 0.44), iron)
+		var tip := Geo.at(0, float(a[3]), 0)
+		match i:
+			0:
+				# 鋲打ち: 三つの銃口
+				fore.box(tip * Geo.at(0, 0.16, 0), Vector3(1.05, 0.40, 0.55), Geo.dim(col, 1.25))
+				for k in 3:
+					fore.cyl(tip * Geo.at(-0.34 + k * 0.34, 0.32, 0), 0.12, 0.10, 0.62, 8, iron)
+					fore.cyl(tip * Geo.at(-0.34 + k * 0.34, 0.92, 0), 0.07, 0.03, 0.12, 6, brass)
+			1:
+				# 溶接: 先に青い火
+				fore.lathe(tip, [Vector2(0.32, 0.0), Vector2(0.36, 0.22), Vector2(0.14, 0.62), Vector2(0.14, 0.78), Vector2(0, 0.78)], 9, Geo.dim(col, 1.2))
+				fore.torus(tip * Geo.at(0, 0.24, 0), 0.36, 0.05, 12, 4, brass)
+				fore.lathe(tip * Geo.at(0, 0.78, 0), [Vector2(0.10, 0.0), Vector2(0.17, 0.16), Vector2(0, 0.72)], 7, Color(0.42, 0.80, 1.0, 1.0))
+			2:
+				# 鉄槌: 大きな槌の頭
+				fore.box(tip * Geo.at(0, 0.38, 0), Vector3(0.95, 0.85, 1.55), Geo.dim(IRON, 2.1))
+				for e in [-1, 1]:
+					fore.box(tip * Geo.at(0, 0.38, e * 0.80), Vector3(1.05, 0.96, 0.16), Geo.dim(STEEL, 0.8))
+				fore.box(tip * Geo.at(0, 0.38, 0), Vector3(1.0, 0.18, 1.0), brass)
+		var n2 := _part(n1, fore, Vector3(0, a[2], 0))
+		_limbs.append(n1)
+		_limbs.append(n2)
+
+
 ## 毎コマの動き。speed は今の速さ（歩かなければ 0）
 func animate(dt: float, speed: float) -> void:
 	if still:
@@ -988,6 +1299,8 @@ func animate(dt: float, speed: float) -> void:
 	_phase += dt * (2.2 + speed * (3.4 if beast else 2.35))
 	var s := sin(_phase)
 	var walk := _pace * 0.85
+	if _key != null:
+		_key.rotate_object_local(Vector3(0, 0, 1), dt * (1.6 + speed * 1.8))
 	if kind == "bat":
 		_flap += dt * (13.0 + speed * 1.5)
 		var f := sin(_flap)
@@ -1060,6 +1373,24 @@ func animate(dt: float, speed: float) -> void:
 			_limbs[i].rotation.x = lerpf(-0.75, -0.16, e) + 0.05 * sin(_phase * 0.4 + i)
 			_limbs[i].rotation.z = d * lerpf(-0.10, 0.13, e)
 		_tail[0].rotation.x = lerpf(0.55, 0.05, e)
+		return
+	if kind == "assembler":
+		# うずくまった形から、3本の腕を広げる。広げたあとも、腕はめいめいに動きつづける
+		_risen = move_toward(_risen, up, dt * 1.05)
+		var e := _risen * _risen * (3.0 - 2.0 * _risen)
+		_body.position.y = lerpf(-0.42, 0.0, e) + sin(_phase * 1.4) * 0.015
+		_body.rotation.z = sin(_phase * 0.4) * 0.02
+		# [肩の開き, 肩の前後, ひじの曲がり, ひじの前後] の、たたんだ形と広げた形
+		var fold := [[0.35, 0.5, 0.1, 2.5], [0.5, 0.9, 0.2, 2.3], [-0.35, 0.5, -0.1, 2.5]]
+		var wide := [[0.42, -0.10, 0.85, 1.35], [1.35, 0.60, 0.10, 1.25], [-0.60, -0.05, -0.35, 1.45]]
+		for i in 3:
+			var q: Array = fold[i]
+			var w: Array = wide[i]
+			var sway := sin(_phase * (0.55 + i * 0.13) + i * 2.0) * e
+			_limbs[i * 2].rotation = Vector3(lerpf(q[1], w[1], e) + sway * 0.10, 0, lerpf(q[0], w[0], e) + sway * 0.06)
+			_limbs[i * 2 + 1].rotation = Vector3(lerpf(q[3], w[3], e) + sway * 0.22, 0, lerpf(q[2], w[2], e))
+		_tail[0].position.y = lerpf(2.45, 2.85, e)
+		_tail[0].rotation.x = lerpf(0.5, 0.06, e)
 		return
 	if kind == "wolf":
 		# 走ると背を波うたせる。止まっているときは肩で息をして、尾をゆっくり振る

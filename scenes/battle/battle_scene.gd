@@ -10,6 +10,7 @@ signal battle_resolved(won: bool)
 const BattleState = preload("res://scripts/core/battle_state.gd")
 const UnitView = preload("res://scenes/battle/unit_view.gd")
 const TargetLines = preload("res://scenes/battle/target_lines.gd")
+const ArmLinks = preload("res://scenes/battle/arm_links.gd")
 const ImpactFx = preload("res://scenes/battle/impact_fx.gd")
 const MotifFx = preload("res://scenes/battle/motif_fx.gd")
 const StormFx = preload("res://scenes/battle/storm_fx.gd")
@@ -50,6 +51,8 @@ const DELAYS := {
 	"burrow_warn": 0.9,
 	"burrow_end": 0.9,
 	"shield_break": 1.1,
+	"part_break": 1.1,
+	"parts_gone": 1.1,
 	"status_add": 0.5,
 	"status_end": 0.2,
 	"buff": 0.9,
@@ -234,6 +237,8 @@ func _log_foes() -> void:
 			_log_line("[color=#%s]　%s は地中に潜ることがある。潜ったターンは攻撃が当たらず、出てきた直後は無防備[/color]" % [WARN_COLOR.to_html(false), def.name])
 		if e.gimmick.has("shield"):
 			_log_line("[color=#%s]　%s は光る結晶に守られている。結晶を全部壊すと守りが崩れる[/color]" % [WARN_COLOR.to_html(false), def.name])
+		if e.gimmick.has("arms"):
+			_log_line("[color=#%s]　%s の腕は、壊すとその腕の技が止まる。体を倒せば勝ち[/color]" % [WARN_COLOR.to_html(false), def.name])
 
 
 ## お試し戦。乱数も成長も使い捨てで、RunState（進み具合とセーブ）には触らない
@@ -436,6 +441,14 @@ func _build_ui() -> void:
 		_add_view(unit, _enemy_row)
 	for unit in battle.party:
 		_add_view(unit, _party_row)
+	# 腕のあるボスは、体と腕を鉄の関節でつないで見せる（並びの下に描く）
+	for unit in battle.enemies:
+		if unit.gimmick.has("arms"):
+			var links := ArmLinks.new()
+			links.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+			links.setup(_views[unit.uid], battle.arms_of(unit).map(func(a): return _views[a.uid]))
+			add_child(links)
+			move_child(links, _margin.get_index())
 
 
 func _make_row() -> HBoxContainer:
@@ -1737,7 +1750,9 @@ func _refresh_info() -> void:
 	# 狙いの変え方は、最初のターンだけ添える
 	var hint := "（敵を押すと変わる）" if battle.alive(battle.enemies).size() > 1 and battle.turn == 0 else ""
 	lines.append("狙い: [b]%s[/b]%s" % [target_name, hint])
-	lines.append("気力 [color=#%s]%d / %d[/color]" % [INFO_COLOR.to_html(false), member.ki, member.max_ki])
+	# ボスの腕を狙っているときは、壊すと止まる技を添える（行は増やさない）
+	var arm_note := "　　壊すと「%s」が止まる" % battle.arm_skill_name(target) if target != null and battle.arm_skill_name(target) != "" else ""
+	lines.append("気力 [color=#%s]%d / %d[/color]%s" % [INFO_COLOR.to_html(false), member.ki, member.max_ki, arm_note])
 	_set_info("\n".join(PackedStringArray(lines)))
 
 
@@ -2203,6 +2218,22 @@ func _show_event(ev: Dictionary) -> void:
 			_flash(Color(0.7, 0.95, 1.0), 0.4, 0.3)
 			Sfx.play("chime", 0.8)
 			_log_line("[color=#%s]◆ %s[/color]" % [GUARD_COLOR.to_html(false), ev["text"]])
+		"part_break":
+			# ボスの腕が壊れた: 止まった技の名前を大きく出す
+			var pview = _views[ev["actor"]]
+			_clear_warn(ev["actor"])
+			_flash(Color(1.0, 0.75, 0.45), 0.3, 0.25)
+			_screen_shake(9.0, 0.35)
+			_spawn_fx(_spot(pview), "blunt", Color(1.0, 0.7, 0.35), 0.9, 1, 0.5)
+			_show_banner("「%s」が止まった！" % ev["skill_name"], Color(1.0, 0.84, 0.5))
+			Sfx.play("down", 0.7)
+			_log_line("[color=#%s]◆ %s[/color]" % [GUARD_COLOR.to_html(false), ev["text"]])
+		"parts_gone":
+			var bview = _views[ev["actor"]]
+			bview.glow_color = Color(1.0, 0.45, 0.25)
+			create_tween().tween_property(bview, "glow", 0.0, 1.0).from(1.3)
+			_show_banner("体ごとぶつかってくる！", Color(1.0, 0.45, 0.4))
+			_log_line("[color=#%s]▲ %s[/color]" % [WARN_COLOR.to_html(false), ev["text"]])
 		"fog_end":
 			if _views.has(ev["actor"]):
 				create_tween().tween_property(_views[ev["actor"]], "self_modulate:a", 1.0, 0.4)
@@ -2308,7 +2339,9 @@ func _show_event(ev: Dictionary) -> void:
 			down_view.set_hp(0)
 			Sfx.play("down")
 			create_tween().tween_property(down_view, "knock", 0.0, 0.4).from(18.0)
-			_log_line("　%s は倒れた" % ev["target_name"])
+			# ボスの腕は、次の part_break で「壊れた」と書く
+			if battle.arm_skill_name(down_view.unit) == "":
+				_log_line("　%s は倒れた" % ev["target_name"])
 		"ki_regen":
 			# このターンの守りの印を消す。煙幕は残りのターンを出し直す
 			_clear_guard_marks()

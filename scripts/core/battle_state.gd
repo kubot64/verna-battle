@@ -38,6 +38,8 @@ extends RefCounted
 ##   miss に "burrow": true が付くと、地中の敵への攻撃が当たらなかった
 ##   damage に "exposed": true（出てきたばかりで無防備）、"shielded": true（結晶に守られて減った）が付く
 ##   {"type": "shield_break", "actor": uid, "actor_name", "text"}（守りの結晶が全部壊れた）
+##   {"type": "part_break", "actor": 壊れた腕の uid, "actor_name", "skill_name": 止まった技の名前, "text"}（ボスの腕が壊れ、その腕の技が止まった）
+##   {"type": "parts_gone", "actor": 腕を全部失ったボスの uid, "actor_name", "text"}（ここから動き方が変わる）
 ## ダンジョンの仕掛け（dungeons.json の hazard）:
 ##   {"type": "hazard_warn", "kind": rockfall/blizzard, "text"}（次のターンに起きる）
 ##   {"type": "hazard", "kind", "skill": id, "skill_name", "text"}（このターンに起きた。落盤なら続けて味方全員への damage）
@@ -301,6 +303,9 @@ func resolve_turn(party_commands: Array) -> Array:
 				var times: int = e.actions
 				if e.gimmick.has("covered_actions") and _cover_of(e) != null:
 					times = int(e.gimmick["covered_actions"])
+				# 腕の残っているボスは、腕が代わりに動くぶん、体の動きが少ない（armed_actions）
+				if e.gimmick.has("armed_actions") and not arms_of(e).is_empty():
+					times = int(e.gimmick["armed_actions"])
 				for _i in times:
 					list.append(_choose_enemy_command(e))
 				# 1人への連続攻撃（focus）: そのターンは全部同じ味方を狙う
@@ -635,7 +640,8 @@ func _execute(cmd: Dictionary, events: Array) -> void:
 		var aimed_uid: String = _charging[actor.uid]
 		_charging.erase(actor.uid)
 		var aimed = _find_member(aimed_uid)
-		if aimed == null or not aimed.is_alive():
+		# 全員に当たる大技（狙いが ""）は、空振りしない
+		if aimed_uid != "" and (aimed == null or not aimed.is_alive()):
 			_charge_failed(actor, aimed_uid, "lost", events)
 			return
 	if cmd.has("item"):
@@ -719,6 +725,10 @@ func _execute(cmd: Dictionary, events: Array) -> void:
 		_update_chain(actor, skill, null, events)
 		for t in targets:
 			_hit(actor, skill, t, skill.power, false, events)
+		# はじけ飛ぶ技: 使った者は、そこで倒れる
+		if skill.self_down and actor.is_alive():
+			actor.hp = 0
+			events.append({"type": "down", "target": actor.uid, "target_name": actor.name})
 		return
 
 	events.append({
@@ -1026,6 +1036,30 @@ func _hit(actor, skill, target, power: int, linked: bool, events: Array) -> void
 			for e in enemies:
 				if e.is_alive() and e.gimmick.has("shield") and str(e.gimmick["shield"].get("prop", "")) == target.def_id:
 					events.append({"type": "shield_break", "actor": e.uid, "actor_name": e.name, "text": str(e.gimmick["shield"].get("break_text", ""))})
+		if target.gimmick.has("arm_skill"):
+			_arm_broken(target, events)
+
+
+## ボスの腕が壊れた: その腕の技が止まったことを知らせる。全部なくなったら、体の動き方が変わる
+func _arm_broken(arm, events: Array) -> void:
+	var stopped: String = arm_skill_name(arm)
+	events.append({"type": "part_break", "actor": arm.uid, "actor_name": arm.name, "skill_name": stopped,
+		"text": "%sが壊れた。%sはもう来ない" % [arm.name, stopped]})
+	for e in enemies:
+		if e.is_alive() and e.gimmick.get("arms", []).has(arm.def_id) and arms_of(e).is_empty():
+			events.append({"type": "parts_gone", "actor": e.uid, "actor_name": e.name, "text": str(e.gimmick.get("armless_text", ""))})
+
+
+## そのボスの、まだ壊れていない腕
+func arms_of(boss) -> Array:
+	var ids: Array = boss.gimmick.get("arms", [])
+	return enemies.filter(func(e): return e.is_alive() and ids.has(e.def_id))
+
+
+## 腕を壊すと止まる技の名前（腕でなければ空）
+func arm_skill_name(unit) -> String:
+	var skill = _data.skills.get(str(unit.gimmick.get("arm_skill", ""))) if unit != null else null
+	return skill.name if skill != null else ""
 
 
 ## 成長の計算（growth.gd）が読む、この戦闘での行動回数と受けた攻撃の回数
@@ -1216,16 +1250,23 @@ func _add_link(actor, skill, target_uid: String, events: Array) -> void:
 func _choose_enemy_command(e) -> Dictionary:
 	var skill_id := "attack"
 	var total := 0.0
-	for a in e.ai:
+	# 仲間を直す技は、傷ついた仲間がいるときだけ選ぶ
+	var choices: Array = e.ai.filter(func(a): return _data.skills[a["skill"]].target != "ally" or _needs_mending())
+	for a in choices:
 		total += float(a.get("weight", 1))
 	if total > 0.0:
 		var roll := _rng.randf() * total
-		for a in e.ai:
+		for a in choices:
 			roll -= float(a.get("weight", 1))
 			if roll <= 0.0:
 				skill_id = str(a["skill"])
 				break
 	return {"actor": e, "skill": skill_id, "target": _enemy_target(e)}
+
+
+## HPが8割を切った敵がいるか（敵どうしで直し合うとき）
+func _needs_mending() -> bool:
+	return alive(enemies).any(func(u): return not u.is_prop() and u.hp * 10 < u.max_hp * 8)
 
 
 ## 敵の狙い方に合わせて、狙う味方を選ぶ
@@ -1339,8 +1380,11 @@ func _plan_charges(events: Array) -> void:
 		if not telegraph.is_empty() or (hazard.get("kind", "") == "rockfall" and _hazard_on(turn + 1)):
 			continue
 		var skill = _data.skills.get(str(t.get("skill", "")))
-		var aim = _enemy_target(e, str(t.get("target_rule", "")))
-		if skill == null or aim == null:
+		if skill == null:
+			continue
+		# 全員に当たる大技なら、狙う味方は決めない
+		var aim = _enemy_target(e, str(t.get("target_rule", ""))) if skill.target != "all" else null
+		if aim == null and skill.target != "all":
 			continue
 		_charge_due[e.uid] = turn + maxi(int(t.get("every", 3)), 1)
 		_announce(e, skill, aim, events)

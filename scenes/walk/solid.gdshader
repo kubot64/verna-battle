@@ -6,17 +6,22 @@ uniform sampler2D grain : filter_linear_mipmap, repeat_enable;
 varying vec3 w;
 varying vec3 wn;
 varying vec3 baked;
+// まわる歯車では、ざらつきの模様も一緒に回す
+varying vec3 o;
+varying vec3 on;
 
 void vertex() {
 	w = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	wn = NORMAL;
+	wn = mat3(MODEL_MATRIX) * NORMAL;
+	o = VERTEX;
+	on = NORMAL;
 	baked = CUSTOM0.rgb;
 }
 
 void fragment() {
 	vec3 n = normalize(wn);
-	vec3 a = abs(n);
-	vec2 uv = a.y > 0.6 ? w.xz : (a.x > a.z ? w.zy : w.xy);
+	vec3 a = abs(on);
+	vec2 uv = a.y > 0.6 ? o.xz : (a.x > a.z ? o.zy : o.xy);
 	vec4 g = texture(grain, uv * 0.47);
 	vec2 b = (g.gb - 0.5) * 1.1;
 	vec3 m = normalize(n + (a.y > 0.6 ? vec3(b.x, 0.0, b.y) : (a.x > a.z ? vec3(0.0, -b.y, b.x) : vec3(b.x, -b.y, 0.0))));
